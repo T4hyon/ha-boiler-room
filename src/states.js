@@ -83,6 +83,15 @@
       ['low', '650 W', () => HC.regulator({ power: 650 })],
       ['full', '2.85 kW', () => HC.regulator({ power: 2850 })],
     ] },
+    { id: 'tap', title: 'Tap (hot-water consumer)', states: [
+      ['closed', 'Closed', () => HC.tap({ flow: 0, t: 45 })],
+      ['open', 'Open – 9.4 L/min', () => HC.tap({ flow: 9.4, t: 49 })],
+      ['mirror', 'Mirrored (inlet right)', () => HC.tap({ flow: 6.2, t: 47, mirror: true })],
+    ] },
+    { id: 'housing', title: 'Housing (components in one casing)', states: [
+      ['top', 'Label on top', () => HC.housing({ w: 220, h: 110, label: 'Fresh-water station' })],
+      ['bottom', 'Label at the bottom', () => HC.housing({ w: 220, h: 110, label: 'Solar station', labelPos: 'bottom' })],
+    ] },
     { id: 'radiator', title: 'Radiator', states: [
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],
       ['warm', 'Warming up', () => HC.radiator({ tIn: 38, tOut: 26 })],

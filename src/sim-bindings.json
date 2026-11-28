@@ -34,5 +34,7 @@
  "fw_flow": "sensor.heating_fw_flow",
  "fw_pump_speed": "sensor.heating_fw_pump_speed",
  "rod_power": "sensor.heating_rod_power",
- "hp_pv_share": "sensor.heating_hp_pv_share"
+ "hp_pv_share": "sensor.heating_hp_pv_share",
+ "pump_circ": "switch.heating_pump_circ",
+ "fw_circ": "sensor.heating_fw_circ"
 }

@@ -74,7 +74,7 @@ HC_STATES.forEach(c => {
   gal.appendChild(sec);
 });
 // size artwork consistently
-const SIZE = {vessel: 150, gauge: 100, pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 260, buffer2: 260, dhw: 250, hx: 150, regulator: 72, wire: 40, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
+const SIZE = {vessel: 150, gauge: 100, pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 260, buffer2: 260, dhw: 250, hx: 150, regulator: 72, wire: 40, tap: 76, housing: 140, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
 document.querySelectorAll('#gallery section').forEach((sec, i) => {
   const id = HC_STATES[i].id;
   sec.querySelectorAll('.art > svg').forEach(el => el.setAttribute('height', SIZE[id]));

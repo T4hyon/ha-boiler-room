@@ -14,7 +14,7 @@ TEMPS = [
     ("boiler", "Boiler", "boil"), ("hp_flow", "Heat pump flow", "hpf"), ("hp_return", "Heat pump return", "hpr"),
     ("outdoor", "Outdoor", "out"), ("flow", "Heating flow", "flow"), ("return", "Heating return", "ret"),
     ("fw_hot", "Fresh water hot", "fwHot"), ("fw_cold", "Fresh water cold", "fwCold"),
-    ("fw_return", "Fresh water primary return", "fwRet"),
+    ("fw_return", "Fresh water primary return", "fwRet"), ("fw_circ", "Circulation return", "fwCirc"),
 ]
 
 

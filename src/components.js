@@ -613,6 +613,34 @@ ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" f
   }
 
 
+  // ---------- housing: components sharing one casing ----------
+  /** dashed frame with a label tab; drawn behind pipes and components. labelPos: 'top' | 'bottom' */
+  function housing({ w = 200, h = 120, label = '', labelPos = 'top', labelAlign = 'left' } = {}) {
+    // frame occupies y 16 .. 16+h inside the symbol (room for the label tab above/below)
+    const tw = Math.max(40, label.length * 6.2 + 18);
+    const ty = labelPos === 'bottom' ? 16 + h - 1 : 1;
+    return svg(`0 0 ${w} ${h + 32}`, `
+<rect x="1" y="17" width="${w - 2}" height="${h - 2}" rx="12" fill="#ffffff" fill-opacity=".03" stroke="#9aa6b5" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="7 5"/>
+${label ? `<rect x="${labelAlign === 'right' ? w - tw - 14 : 14}" y="${ty}" width="${tw}" height="16" rx="8" fill="#232a33" stroke="#9aa6b5" stroke-opacity=".5"/>
+<text x="${(labelAlign === 'right' ? w - tw - 14 : 14) + tw / 2}" y="${ty + 11.5}" text-anchor="middle" class="hc-txt" font-size="9.5" fill="#c3ccd8">${label}</text>` : ''}`);
+  }
+
+  // ---------- tap / consumer ----------
+  /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
+  function tap({ flow = null, t = null, mirror = false } = {}) {
+    const open = num(flow) && flow > 0.05;
+    const col = tempColor(t);
+    const body = `<path d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
+<rect x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
+<path d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
+<path d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
+${open ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
+    const txt = open ? `${flow.toFixed(1)} L/min · ${ft(t)}` : 'closed';
+    return svg('0 0 70 76', `
+<g${mirror ? ' transform="translate(70 0) scale(-1 1)"' : ''}>${body}</g>
+<text x="${mirror ? 66 : 4}" y="8" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="8" font-weight="${open ? 700 : 400}" fill="${open ? C.ink : '#8f9bab'}">${txt}</text>`);
+  }
+
   function wireDemo({ on = true, pv = 1 } = {}) {
     return svg('0 0 200 40', wire('M10 20H190', { on, pv }));
   }
@@ -687,7 +715,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
@@ -700,6 +728,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       vessel: { port: [42, 144] },
       hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] }, // mirror: x -> 130 - x
       regulator: { left: [0, 36], right: [110, 36] },
+      tap: { in: [0, 30] }, // mirror: [70, 30]
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

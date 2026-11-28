@@ -104,6 +104,7 @@ Only the listed sensors are drawn; the colour gradient uses those with values (o
 | `{ "$": "slot", "eq": "dhw" }` / `"gt"` / `"lt"` | comparison → true/false |
 | `{ "avg": ["$a", "$b"] }` | average of available values |
 | `{ "all": ["$pump", { "$": "valve", "eq": "dhw" }] }` | all true |
+| `{ "any": ["$a", "$b"] }` | at least one true |
 | `{ "tc": "$slot" }` | temperature → colour |
 
 Pipes must run horizontally or vertically. Pipe attachment points per component type are

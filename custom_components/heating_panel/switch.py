@@ -10,6 +10,7 @@ from .const import DOMAIN
 SWITCHES = [
     ("auto", "Auto mode", "auto"), ("pump_solar", "Solar pump", "psol"), ("pump_boiler", "Boiler pump", "pboil"),
     ("burner", "Oil burner", "burner"), ("heat_pump", "Heat pump", "hp"), ("pump_heating", "Heating circuit pump", "phc"),
+    ("pump_circ", "DHW circulation pump", "pcirc"),
 ]
 
 

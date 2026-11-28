@@ -11,8 +11,8 @@
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
         out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
-        rod: 0, hpPv: 0, tap: 0, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
-      this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true };
+        rod: 0, hpPv: 0, tap: 0, fwCirc: 22, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
+      this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true, pcirc: false };
     }
 
     control() {
@@ -25,6 +25,7 @@
       a.burner = a.burner ? s.bt < 42 : s.bt < 33;
       a.pboil = a.burner || s.boil > s.bt + 4;
       a.phc = s.out < 16;
+      a.pcirc = this.minutes >= 360 && this.minutes < 1320 && this.minutes % 30 < 10; // DHW circulation: 10 of every 30 min, 6–22 h
       const target = 40;
       a.mix = Math.round((s.bt > s.ret + 1 ? clamp((target - s.ret) / (s.bt - s.ret), 0, 1) : 1) * 100);
     }
@@ -92,10 +93,16 @@
         s.fwHot = Math.min(s.bt - 3, 50); s.fwRet = s.fwCold + 9;
         s.bt -= 0.025 * s.fwFlow; s.bb += (s.fwRet - s.bb) * 0.03;
         s.vfw = clamp(35 + s.fwFlow * 5, 30, 100);
+      } else if (a.pcirc) {
+        // circulation only: small secondary flow keeps the hot line warm
+        s.fwFlow = 0; s.vfw = 30;
+        s.fwHot += (Math.min(s.bt - 4, 48) - s.fwHot) * 0.3; s.fwRet += (s.fwHot - 2 - s.fwRet) * 0.3;
+        s.bt -= 0.01;
       } else {
         s.fwFlow = 0; s.vfw = 0;
         s.fwHot += (25 - s.fwHot) * 0.08; s.fwRet += (25 - s.fwRet) * 0.08;
       }
+      s.fwCirc += ((a.pcirc ? s.fwHot - 4 : 22) - s.fwCirc) * 0.2;
 
       // PV heating rod: surplus after house load and heat pump
       const surplus = s.pv - 450 - (a.hp ? 1800 : 0);
@@ -124,7 +131,7 @@
         ['sensor.heating_pump_boiler_speed', { state: String(Math.round(s.vboil)), attributes: { friendly_name: 'Boiler pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pressure_heating', { state: s.ph.toFixed(2), attributes: { friendly_name: 'Heating circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
         ['sensor.heating_pressure_solar', { state: s.ps.toFixed(2), attributes: { friendly_name: 'Solar circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
-        t('fw_hot', 'Fresh water hot', s.fwHot), t('fw_cold', 'Fresh water cold', s.fwCold), t('fw_return', 'Fresh water primary return', s.fwRet),
+        t('fw_hot', 'Fresh water hot', s.fwHot), t('fw_cold', 'Fresh water cold', s.fwCold), t('fw_return', 'Fresh water primary return', s.fwRet), t('fw_circ', 'Circulation return', s.fwCirc),
         ['sensor.heating_fw_flow', { state: s.fwFlow.toFixed(1), attributes: { friendly_name: 'Fresh water flow', unit_of_measurement: 'L/min' } }],
         ['sensor.heating_fw_pump_speed', { state: String(Math.round(s.vfw)), attributes: { friendly_name: 'Fresh water pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_hp_pv_share', { state: String(Math.round(s.hpPv * 100)), attributes: { friendly_name: 'Heat pump PV share', unit_of_measurement: '%' } }],
@@ -133,7 +140,7 @@
         ['sensor.heating_sun', { state: String(Math.round(s.sun * 100)), attributes: { friendly_name: 'Irradiance', unit_of_measurement: '%' } }],
         ['sensor.heating_sim_time', { state: `${String(Math.floor(this.minutes / 60)).padStart(2, '0')}:${String(this.minutes % 60).padStart(2, '0')}`, attributes: { friendly_name: 'Simulation time' } }],
         sw('auto', 'Auto mode', a.auto), sw('pump_solar', 'Solar pump', a.psol), sw('pump_boiler', 'Boiler pump', a.pboil),
-        sw('burner', 'Oil burner', a.burner), sw('heat_pump', 'Heat pump', a.hp), sw('pump_heating', 'Heating circuit pump', a.phc),
+        sw('burner', 'Oil burner', a.burner), sw('heat_pump', 'Heat pump', a.hp), sw('pump_heating', 'Heating circuit pump', a.phc), sw('pump_circ', 'DHW circulation pump', a.pcirc),
         ['select.heating_valve_hp', { state: a.vhp, attributes: { friendly_name: 'Heat pump diverter valve', options: ['buffer', 'dhw'] } }],
         ['number.heating_mixer', { state: String(a.mix), attributes: { friendly_name: 'Mixing valve', min: 0, max: 100, step: 1, unit_of_measurement: '%' } }],
       ].map(([id, e]) => [id, { entity_id: id, ...e }]));
@@ -143,7 +150,7 @@
     call(domain, service, data) {
       const id = data.entity_id, a = this.a;
       const key = { 'switch.heating_auto': 'auto', 'switch.heating_pump_solar': 'psol', 'switch.heating_pump_boiler': 'pboil',
-        'switch.heating_burner': 'burner', 'switch.heating_heat_pump': 'hp', 'switch.heating_pump_heating': 'phc' }[id];
+        'switch.heating_burner': 'burner', 'switch.heating_heat_pump': 'hp', 'switch.heating_pump_heating': 'phc', 'switch.heating_pump_circ': 'pcirc' }[id];
       if (domain === 'switch' && key) a[key] = service === 'toggle' ? !a[key] : service === 'turn_on';
       if (domain === 'select' && id === 'select.heating_valve_hp') a.vhp = data.option;
       if (domain === 'number' && id === 'number.heating_mixer') a.mix = clamp(Math.round(+data.value), 0, 100);

@@ -614,6 +614,34 @@ ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" f
   }
 
 
+  // ---------- housing: components sharing one casing ----------
+  /** dashed frame with a label tab; drawn behind pipes and components. labelPos: 'top' | 'bottom' */
+  function housing({ w = 200, h = 120, label = '', labelPos = 'top', labelAlign = 'left' } = {}) {
+    // frame occupies y 16 .. 16+h inside the symbol (room for the label tab above/below)
+    const tw = Math.max(40, label.length * 6.2 + 18);
+    const ty = labelPos === 'bottom' ? 16 + h - 1 : 1;
+    return svg(`0 0 ${w} ${h + 32}`, `
+<rect x="1" y="17" width="${w - 2}" height="${h - 2}" rx="12" fill="#ffffff" fill-opacity=".03" stroke="#9aa6b5" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="7 5"/>
+${label ? `<rect x="${labelAlign === 'right' ? w - tw - 14 : 14}" y="${ty}" width="${tw}" height="16" rx="8" fill="#232a33" stroke="#9aa6b5" stroke-opacity=".5"/>
+<text x="${(labelAlign === 'right' ? w - tw - 14 : 14) + tw / 2}" y="${ty + 11.5}" text-anchor="middle" class="hc-txt" font-size="9.5" fill="#c3ccd8">${label}</text>` : ''}`);
+  }
+
+  // ---------- tap / consumer ----------
+  /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
+  function tap({ flow = null, t = null, mirror = false } = {}) {
+    const open = num(flow) && flow > 0.05;
+    const col = tempColor(t);
+    const body = `<path d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
+<rect x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
+<path d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
+<path d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
+${open ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
+    const txt = open ? `${flow.toFixed(1)} L/min · ${ft(t)}` : 'closed';
+    return svg('0 0 70 76', `
+<g${mirror ? ' transform="translate(70 0) scale(-1 1)"' : ''}>${body}</g>
+<text x="${mirror ? 66 : 4}" y="8" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="8" font-weight="${open ? 700 : 400}" fill="${open ? C.ink : '#8f9bab'}">${txt}</text>`);
+  }
+
   function wireDemo({ on = true, pv = 1 } = {}) {
     return svg('0 0 200 40', wire('M10 20H190', { on, pv }));
   }
@@ -688,7 +716,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
@@ -701,6 +729,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       vessel: { port: [42, 144] },
       hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] }, // mirror: x -> 130 - x
       regulator: { left: [0, 36], right: [110, 36] },
+      tap: { in: [0, 30] }, // mirror: [70, 30]
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -722,7 +751,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap'];
 
   function validateLayout(L) {
     const errors = [];
@@ -794,6 +823,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     any: { label: 'entity', test: () => true },
   };
 
+  const TYPE_PROP_KIND = { tap: { flow: 'number', t: 'temperature' } };
+
   function deriveSlots(L) {
     const slots = new Map();
     const add = (key, kind, owner, optional) => {
@@ -814,10 +845,15 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       }
       if (v.avg) return walk(v.avg, prop, owner, opt);
       if (v.all) return walk(v.all, 'active', owner, opt);
+      if (v.any) return walk(v.any, 'active', owner, opt);
       if (v.tc) return walk(v.tc, 'tc', owner, opt);
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
-    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) walk(v, k, c.id, OPTIONAL_PROPS.has(k));
+    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) {
+      const special = (TYPE_PROP_KIND[c.type] || {})[k];
+      if (special && typeof v === 'string' && v[0] === '$') add(v.slice(1), special, c.id, false);
+      else walk(v, k, c.id, OPTIONAL_PROPS.has(k));
+    }
     for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
     (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true); });
     for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
@@ -991,6 +1027,7 @@ aside[hidden]{display:none}
         }
         if (x.avg) { const a = this._r(x.avg).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
         if (x.all) return this._r(x.all).every(Boolean);
+        if (x.any) return this._r(x.any).some(Boolean);
         if (x.tc) return HC.tempColor(this._r(x.tc));
         return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, this._r(v)]));
       }
@@ -1055,7 +1092,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         const pipeSvg = pipes.map(({ p, i, d, t, on, sp, pv }) => p.kind === 'wire'
           ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
           : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`).join('');
-        const compSvg = comps.map(({ c, p }) => {
+        const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
+          try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
+        }).join('');
+        const compSvg = comps.filter(({ c }) => c.type !== 'housing').map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
@@ -1069,7 +1109,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
         }).join('');
-        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${pipeSvg}${compSvg}</svg>`;
+        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${compSvg}</svg>`;
         this._bindMotion();
         this._syncAnimations();
       });
@@ -1077,6 +1117,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._cfg.layout.components) {
+        if (c.type === 'housing') continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }

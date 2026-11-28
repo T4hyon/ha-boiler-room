@@ -20,8 +20,8 @@ class HeatingSim:
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
                       vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
-                      rod=0.0, hpPv=0.0, tap=0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
-        self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True)
+                      rod=0.0, hpPv=0.0, tap=0, fwCirc=22.0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
+        self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True, pcirc=False)
         self._listeners: list[Callable[[], None]] = []
 
     # --- listeners (entities call async_write_ha_state) ---
@@ -44,6 +44,8 @@ class HeatingSim:
         a["burner"] = s["bt"] < 42 if a["burner"] else s["bt"] < 33
         a["pboil"] = a["burner"] or s["boil"] > s["bt"] + 4
         a["phc"] = s["out"] < 16
+        # DHW circulation: 10 of every 30 min, 6–22 h
+        a["pcirc"] = 360 <= self.minutes < 1320 and self.minutes % 30 < 10
         target = 40
         pos = _clamp((target - s["ret"]) / (s["bt"] - s["ret"]), 0, 1) if s["bt"] > s["ret"] + 1 else 1
         a["mix"] = round(pos * 100)
@@ -139,11 +141,18 @@ class HeatingSim:
             s["bt"] -= 0.025 * s["fwFlow"]
             s["bb"] += (s["fwRet"] - s["bb"]) * 0.03
             s["vfw"] = _clamp(35 + s["fwFlow"] * 5, 30, 100)
+        elif a["pcirc"]:
+            s["fwFlow"] = 0.0
+            s["vfw"] = 30.0
+            s["fwHot"] += (min(s["bt"] - 4, 48) - s["fwHot"]) * 0.3
+            s["fwRet"] += (s["fwHot"] - 2 - s["fwRet"]) * 0.3
+            s["bt"] -= 0.01
         else:
             s["fwFlow"] = 0.0
             s["vfw"] = 0.0
             s["fwHot"] += (25 - s["fwHot"]) * 0.08
             s["fwRet"] += (25 - s["fwRet"]) * 0.08
+        s["fwCirc"] += ((s["fwHot"] - 4 if a["pcirc"] else 22) - s["fwCirc"]) * 0.2
 
         # PV heating rod: surplus after house load and heat pump
         surplus = s["pv"] - 450 - (1800 if a["hp"] else 0)

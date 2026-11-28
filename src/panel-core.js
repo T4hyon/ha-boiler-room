@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap'];
 
   function validateLayout(L) {
     const errors = [];
@@ -87,6 +87,8 @@
     any: { label: 'entity', test: () => true },
   };
 
+  const TYPE_PROP_KIND = { tap: { flow: 'number', t: 'temperature' } };
+
   function deriveSlots(L) {
     const slots = new Map();
     const add = (key, kind, owner, optional) => {
@@ -107,10 +109,15 @@
       }
       if (v.avg) return walk(v.avg, prop, owner, opt);
       if (v.all) return walk(v.all, 'active', owner, opt);
+      if (v.any) return walk(v.any, 'active', owner, opt);
       if (v.tc) return walk(v.tc, 'tc', owner, opt);
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
-    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) walk(v, k, c.id, OPTIONAL_PROPS.has(k));
+    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) {
+      const special = (TYPE_PROP_KIND[c.type] || {})[k];
+      if (special && typeof v === 'string' && v[0] === '$') add(v.slice(1), special, c.id, false);
+      else walk(v, k, c.id, OPTIONAL_PROPS.has(k));
+    }
     for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
     (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true); });
     for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
@@ -284,6 +291,7 @@ aside[hidden]{display:none}
         }
         if (x.avg) { const a = this._r(x.avg).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
         if (x.all) return this._r(x.all).every(Boolean);
+        if (x.any) return this._r(x.any).some(Boolean);
         if (x.tc) return HC.tempColor(this._r(x.tc));
         return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, this._r(v)]));
       }
@@ -348,7 +356,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         const pipeSvg = pipes.map(({ p, i, d, t, on, sp, pv }) => p.kind === 'wire'
           ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
           : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`).join('');
-        const compSvg = comps.map(({ c, p }) => {
+        const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
+          try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
+        }).join('');
+        const compSvg = comps.filter(({ c }) => c.type !== 'housing').map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
@@ -362,7 +373,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
         }).join('');
-        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${pipeSvg}${compSvg}</svg>`;
+        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${compSvg}</svg>`;
         this._bindMotion();
         this._syncAnimations();
       });
@@ -370,6 +381,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._cfg.layout.components) {
+        if (c.type === 'housing') continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }

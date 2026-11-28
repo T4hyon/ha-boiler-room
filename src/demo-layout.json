@@ -17,6 +17,31 @@
  },
  "components": [
   {
+   "id": "house_solar",
+   "type": "housing",
+   "x": 112,
+   "y": 206,
+   "props": {
+    "w": 256,
+    "h": 158,
+    "label": "Solar station",
+    "labelPos": "bottom"
+   }
+  },
+  {
+   "id": "house_fws",
+   "type": "housing",
+   "x": 158,
+   "y": 440,
+   "props": {
+    "w": 360,
+    "h": 182,
+    "label": "Fresh-water station",
+    "labelPos": "bottom",
+    "labelAlign": "right"
+   }
+  },
+  {
    "id": "collector",
    "type": "collector",
    "x": 20,
@@ -300,12 +325,17 @@
     "mirror": true,
     "label": "Fresh water",
     "primary": {
-     "$": "fw_flow",
+     "$": "fw_pump_speed",
      "gt": 0
     },
     "secondary": {
-     "$": "fw_flow",
-     "gt": 0
+     "any": [
+      {
+       "$": "fw_flow",
+       "gt": 0
+      },
+      "$pump_circ"
+     ]
     },
     "tPin": "$buffer_top",
     "tPout": "$fw_return",
@@ -325,7 +355,7 @@
    "more": "fw_pump_speed",
    "props": {
     "on": {
-     "$": "fw_flow",
+     "$": "fw_pump_speed",
      "gt": 0
     },
     "speed": {
@@ -333,6 +363,29 @@
      "scale": 0.01
     },
     "dir": "up"
+   }
+  },
+  {
+   "id": "pump_circ",
+   "type": "pump",
+   "x": 165,
+   "y": 480,
+   "more": "pump_circ",
+   "props": {
+    "on": "$pump_circ",
+    "dir": "down"
+   }
+  },
+  {
+   "id": "tap",
+   "type": "tap",
+   "x": 100,
+   "y": 400,
+   "more": "fw_flow",
+   "props": {
+    "flow": "$fw_flow",
+    "t": "$fw_hot",
+    "mirror": true
    }
   }
  ],
@@ -821,7 +874,7 @@
    ],
    "t": "$buffer_top",
    "active": {
-    "$": "fw_flow",
+    "$": "fw_pump_speed",
     "gt": 0
    },
    "speed": {
@@ -846,7 +899,7 @@
    ],
    "t": "$fw_return",
    "active": {
-    "$": "fw_flow",
+    "$": "fw_pump_speed",
     "gt": 0
    },
    "speed": {
@@ -867,46 +920,12 @@
    ],
    "t": "$fw_return",
    "active": {
-    "$": "fw_flow",
+    "$": "fw_pump_speed",
     "gt": 0
    },
    "speed": {
     "$": "fw_pump_speed",
     "scale": 0.01
-   }
-  },
-  {
-   "pts": [
-    [
-     250,
-     505
-    ],
-    [
-     232,
-     505
-    ]
-   ],
-   "t": "$fw_hot",
-   "active": {
-    "$": "fw_flow",
-    "gt": 0
-   }
-  },
-  {
-   "pts": [
-    [
-     232,
-     585
-    ],
-    [
-     250,
-     585
-    ]
-   ],
-   "t": "$fw_cold",
-   "active": {
-    "$": "fw_flow",
-    "gt": 0
    }
   },
   {
@@ -942,6 +961,106 @@
     "scale": 0.0005
    },
    "pv": 1
+  },
+  {
+   "pts": [
+    [
+     250,
+     505
+    ],
+    [
+     242,
+     505
+    ],
+    [
+     242,
+     430
+    ],
+    [
+     205,
+     430
+    ]
+   ],
+   "t": "$fw_hot",
+   "active": {
+    "any": [
+     {
+      "$": "fw_flow",
+      "gt": 0
+     },
+     "$pump_circ"
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     205,
+     430
+    ],
+    [
+     170,
+     430
+    ]
+   ],
+   "t": "$fw_hot",
+   "active": {
+    "$": "fw_flow",
+    "gt": 0
+   }
+  },
+  {
+   "pts": [
+    [
+     205,
+     430
+    ],
+    [
+     205,
+     480
+    ]
+   ],
+   "t": "$fw_circ",
+   "active": "$pump_circ"
+  },
+  {
+   "pts": [
+    [
+     205,
+     560
+    ],
+    [
+     205,
+     585
+    ],
+    [
+     236,
+     585
+    ]
+   ],
+   "t": "$fw_circ",
+   "active": "$pump_circ"
+  },
+  {
+   "pts": [
+    [
+     236,
+     660
+    ],
+    [
+     236,
+     585
+    ],
+    [
+     250,
+     585
+    ]
+   ],
+   "t": "$fw_cold",
+   "active": {
+    "$": "fw_flow",
+    "gt": 0
+   }
   }
  ],
  "chips": [
@@ -988,6 +1107,10 @@
   [
    "fw_flow",
    "Hot water tap"
+  ],
+  [
+   "pump_circ",
+   "Circulation"
   ]
  ]
 }
