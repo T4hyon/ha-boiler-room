@@ -1,0 +1,16 @@
+# Local Home Assistant for developing/testing the heating panel.
+#   cd dev && docker compose up -d   ->  http://localhost:8123
+# The integration is mounted from the repo, so edits are picked up on HA restart
+# (frontend changes: rebuild with `node src/build.js`, then hard-refresh the browser).
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: ha-heating-dev
+    volumes:
+      - ./config:/config
+      - ../custom_components/heating_panel:/config/custom_components/heating_panel
+    ports:
+      - "8123:8123"
+    environment:
+      - TZ=Europe/Vienna
+    restart: unless-stopped

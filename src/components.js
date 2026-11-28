@@ -1,0 +1,460 @@
+/* Heating schematic component library — pure functions: state -> SVG string.
+ * Every component returns a complete <svg> with its own viewBox, so it can be
+ * used standalone or nested (<svg x y width height>) inside a larger schematic.
+ * Port coordinates (where pipes attach) are listed in HC.ports.
+ */
+(function (root) {
+  const C = {
+    hot: '#e8412f', cold: '#2f7fe0', ink: '#e6ebf1', muted: '#6c7786',
+    line: '#9aa6b5', ok: '#3ddc84', warn: '#ffb020', fault: '#ff4d4f',
+    dark: '#161b22', panel: '#2a313b',
+  };
+  let _id = 0;
+  const uid = (p) => `${p}${++_id}`;
+
+  // ---------- temperature -> colour ----------
+  const STOPS = [
+    [5, [38, 98, 214]], [20, [47, 127, 224]], [30, [92, 96, 205]],
+    [38, [146, 72, 176]], [46, [204, 62, 96]], [58, [232, 65, 47]], [80, [255, 120, 40]],
+  ];
+  function tempColor(t) {
+    if (t == null || isNaN(t)) return '#5b6573';
+    if (t <= STOPS[0][0]) return rgb(STOPS[0][1]);
+    for (let i = 1; i < STOPS.length; i++) {
+      const [t1, c1] = STOPS[i];
+      const [t0, c0] = STOPS[i - 1];
+      if (t <= t1) {
+        const f = (t - t0) / (t1 - t0);
+        return rgb(c0.map((v, k) => v + (c1[k] - v) * f));
+      }
+    }
+    return rgb(STOPS[STOPS.length - 1][1]);
+  }
+  /** number formatting tolerant of missing values (null/undefined/NaN -> '–') */
+  const f = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : '–');
+  const num = (v) => typeof v === 'number' && isFinite(v);
+  function rgb(a) { return `rgb(${a.map((v) => Math.round(v)).join(',')})`; }
+
+  // ---------- shared CSS (animations) ----------
+  const STYLE = `<style>
+.hc-rot,.hc-spin{transform-box:fill-box;transform-origin:center}
+.hc-spin{animation:hc-spin var(--d,1s) linear infinite}
+@keyframes hc-spin{to{transform:rotate(360deg)}}
+.hc-flow{animation:hc-flow var(--d,.8s) linear infinite}
+.hc-rev{animation-direction:reverse}
+@keyframes hc-flow{to{stroke-dashoffset:-12}}
+.hc-flick{transform-box:fill-box;transform-origin:50% 100%;animation:hc-flick .22s ease-in-out infinite alternate}
+@keyframes hc-flick{from{transform:scale(1.04,.9)}to{transform:scale(.95,1.08)}}
+.hc-pulse{animation:hc-pulse 1.1s ease-in-out infinite}
+@keyframes hc-pulse{50%{opacity:.2}}
+.hc-rise{animation:hc-rise 2.6s ease-in infinite;opacity:0}
+@keyframes hc-rise{0%{transform:translateY(4px);opacity:0}35%{opacity:.75}100%{transform:translateY(-16px);opacity:0}}
+@keyframes hc-sweep{from{transform:skewX(-20deg) translateX(0)}to{transform:skewX(-20deg) translateX(330px)}}
+.hc-sweep{animation:hc-sweep 3.2s ease-in-out infinite}
+.hc-txt{font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+</style>`;
+
+  const svg = (vb, body, w, h) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}"${w ? ` width="${w}"` : ''}${h ? ` height="${h}"` : ''}>${STYLE}${body}</svg>`;
+
+  // ---------- pipe ----------
+  /** flow: 0 none, 1 forward, -1 reverse; speed 0..1 */
+  function pipePath(d, { color = C.hot, flow = 0, speed = 1, width = 7 } = {}) {
+    let s = `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="${width + 3}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="${Math.max(1, width / 4)}" stroke-linejoin="round" stroke-linecap="round" transform="translate(0,-${width / 5})"/>`;
+    if (flow) {
+      const dur = (0.9 / Math.max(0.15, num(speed) ? speed : 0.8)).toFixed(2);
+      s += `<path class="hc-flow${flow < 0 ? ' hc-rev' : ''}" style="--d:${dur}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="${width * 0.38}" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    return s;
+  }
+
+  // ---------- circulation pump ----------
+  /** speed: 0..1 (omit for plain on/off pumps → full ring); showPct: small % label */
+  function pump({ on = false, speed, fault = false, dir = 'right', showPct = true } = {}) {
+    const g = uid('pg');
+    const rot = { right: 0, down: 90, left: 180, up: 270 }[dir] || 0;
+    const blades = [0, 1, 2, 3, 4, 5].map((k) =>
+      `<path d="M40 40 Q46 31 44 21.5 Q40.5 28 40 40Z" transform="rotate(${k * 60} 40 40)"/>`).join('');
+    const running = on && !fault;
+    const frac = speed == null ? 1 : Math.max(0, Math.min(1, speed));
+    const dur = (0.9 / Math.max(0.15, speed == null ? 1 : frac)).toFixed(2);
+    const R = 27, CIRC = 2 * Math.PI * R;
+    let ring = `<circle cx="40" cy="40" r="${R}" fill="none" stroke="#3a424e" stroke-width="4.5"/>`;
+    if (fault) ring += `<circle class="hc-pulse" cx="40" cy="40" r="${R}" fill="none" stroke="${C.fault}" stroke-width="4.5"/>`;
+    else if (running && frac > 0) ring += `<circle cx="40" cy="40" r="${R}" fill="none" stroke="${C.ok}" stroke-width="4.5" stroke-linecap="round"
+      stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 40 40)" filter="url(#${g}g)"/>`;
+    const vert = rot === 90 || rot === 270;
+    const [lx, ly] = vert ? [67, 33.5] : [25, 70];
+    const pct = showPct && running && speed != null
+      ? `<rect x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text>` : '';
+    return svg(vert ? '0 0 98 80' : '0 0 80 86', `
+<defs>
+ <radialGradient id="${g}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#7b8696"/><stop offset=".65" stop-color="#3a424e"/><stop offset="1" stop-color="#232931"/></radialGradient>
+ <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<path d="M0 40H12M68 40H80" stroke="#4a5361" stroke-width="7" transform="rotate(${rot} 40 40)"/>
+<circle cx="40" cy="42" r="29" fill="#000" opacity=".35"/>
+<circle cx="40" cy="40" r="29.5" fill="url(#${g})"/>
+${ring}
+<circle cx="40" cy="40" r="20.5" fill="${C.dark}" stroke="#0a0d11" stroke-width="1.5"/>
+<g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:${dur}s" fill="${running ? '#7d8a9c' : '#3a4350'}">
+ <circle cx="40" cy="40" r="19.5" fill="none"/>${blades}<circle cx="40" cy="40" r="4.2" fill="#8b97a6"/>
+</g>
+<polygon points="30.5,25.5 30.5,54.5 57.5,40" fill="#fff" fill-opacity="${running ? .1 : .04}" stroke="#fff" stroke-opacity="${running ? 1 : .5}" stroke-width="2.6" stroke-linejoin="round" transform="rotate(${rot} 40 40)"/>
+${pct}`);
+  }
+
+  // ---------- valves ----------
+  const VSTROKE = 'stroke="#e3e9f0" stroke-width="1.4" stroke-linejoin="round"';
+  function actuator(label = 'M', x = 40) {
+    return `<line x1="${x}" y1="50" x2="${x}" y2="24" stroke="${C.line}" stroke-width="2.2"/>
+<rect x="${x - 13}" y="7" width="26" height="18" rx="4" fill="#3a424e" stroke="${C.line}" stroke-width="1.2"/>
+<text x="${x}" y="20.5" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${label}</text>`;
+  }
+  const stub = (d, c) => `<path d="${d}" stroke="${c}" stroke-width="7" stroke-linecap="butt"/>`;
+
+  /** 3-way diverting valve. path: 'A' (A<->AB) | 'B' (B<->AB) */
+  function valve3({ path = 'A', color = C.hot, motor = true } = {}) {
+    const on = (p) => (p === path || p === 'AB');
+    const fill = (p) => (on(p) ? color : '#252c36');
+    const sc = (p) => (on(p) ? color : '#3b4451');
+    return svg('0 0 80 96', `
+${stub('M2 50H16', sc('A'))}${stub('M64 50H78', sc('B'))}${stub('M40 78V94', color)}
+${motor ? actuator('M') : ''}
+<polygon points="14,35 14,65 40,50" fill="${fill('A')}" ${VSTROKE}/>
+<polygon points="66,35 66,65 40,50" fill="${fill('B')}" ${VSTROKE}/>
+<polygon points="25,78 55,78 40,50" fill="${fill('AB')}" ${VSTROKE}/>
+<circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
+<text x="6" y="44" class="hc-txt" font-size="8" fill="${C.muted}">A</text>
+<text x="70" y="44" class="hc-txt" font-size="8" fill="${C.muted}">B</text>
+<text x="46" y="92" class="hc-txt" font-size="8" fill="${C.muted}">AB</text>`);
+  }
+
+  /** 3-way mixing valve. pos 0..1 = share of A (hot) in AB */
+  function mixer({ pos = 0.5, tA = 60, tB = 30 } = {}) {
+    const known = num(pos);
+    if (!known) pos = 0.5;
+    const cA = tempColor(tA), cB = tempColor(tB);
+    const tAB = num(tA) && num(tB) ? tB + (tA - tB) * pos : null;
+    const cAB = tempColor(tAB);
+    return svg('0 0 80 96', `
+${stub('M2 50H16', cA)}${stub('M64 50H78', cB)}${stub('M40 78V94', cAB)}
+${actuator('M')}
+<polygon points="14,35 14,65 40,50" fill="#252c36" ${VSTROKE}/>
+<polygon points="14,35 14,65 40,50" fill="${cA}" opacity="${(0.15 + 0.85 * pos).toFixed(2)}"/>
+<polygon points="66,35 66,65 40,50" fill="#252c36" ${VSTROKE}/>
+<polygon points="66,35 66,65 40,50" fill="${cB}" opacity="${(0.15 + 0.85 * (1 - pos)).toFixed(2)}"/>
+<polygon points="25,78 55,78 40,50" fill="${cAB}" ${VSTROKE}/>
+<polygon points="14,35 14,65 40,50" fill="none" ${VSTROKE}/><polygon points="66,35 66,65 40,50" fill="none" ${VSTROKE}/>
+<circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
+<rect x="55" y="9" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<text x="67.5" y="19" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${known ? Math.round(pos * 100) : '–'}%</text>`);
+  }
+
+  /** 2-way zone valve */
+  function valve2({ open = true, color = C.hot, motor = true } = {}) {
+    const f = open ? color : '#252c36';
+    return svg('0 0 80 80', `
+${stub('M2 50H16', open ? color : '#3b4451')}${stub('M64 50H78', open ? color : '#3b4451')}
+${motor ? actuator('M') : ''}
+<polygon points="14,35 14,65 40,50" fill="${f}" ${VSTROKE}/>
+<polygon points="66,35 66,65 40,50" fill="${f}" ${VSTROKE}/>
+<circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
+${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-width="2.4" stroke-linecap="round"/>'}`);
+  }
+
+  // ---------- storage tanks ----------
+  function coilPath(x0, x1, y, turns, pitch, right) {
+    const sx = right ? x0 + 22 : x0 - 22;
+    let d = `M${sx} ${y} L${x0} ${y}`;
+    for (let i = 0; i < turns * 2; i++) d += ` L${i % 2 ? x0 : x1} ${y + pitch * (i + 1) / 2}`;
+    d += ` L${sx} ${y + pitch * turns}`;
+    return d;
+  }
+  /**
+   * temps: [top, middle, bottom] in °C
+   * coils: [{y: fraction 0..1 of body height, turns, t: coil temp, active}]
+   */
+  function tank({ w = 150, h = 300, temps = [55, 42, 30], label = '', sub = '', coils = [], showTemps = true, labelY = 0.34 } = {}) {
+    const g = uid('tk');
+    const X = 30, Y = 10, rx = Math.min(w / 2 - 6, 64);
+    const [tt, tm0, tb] = temps;
+    const tm = num(tm0) ? tm0 : (num(tt) && num(tb) ? (tt + tb) / 2 : tm0);
+    const sensorY = [0.18, 0.5, 0.82].map((f) => Y + h * f);
+    let coilSvg = '';
+    coils.forEach((c) => {
+      const y = Y + h * c.y;
+      const d = c.side === 'right'
+        ? coilPath(X + w - 16, X + 18, y, c.turns || 3, c.pitch || 12, 1)
+        : coilPath(X + 16, X + w - 18, y, c.turns || 3, c.pitch || 12);
+      const col = tempColor(c.t);
+      coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+      coilSvg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+      coilSvg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/>`;
+      if (c.active) coilSvg += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
+    });
+    let sens = '';
+    if (showTemps) temps.forEach((t, i) => {
+      sens += `<line x1="${X + w - 4}" y1="${sensorY[i]}" x2="${X + w + 12}" y2="${sensorY[i]}" stroke="${C.line}" stroke-width="1"/>
+<circle cx="${X + w - 2}" cy="${sensorY[i]}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text x="${X + w + 15}" y="${sensorY[i] + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${f(t)}°</text>`;
+    });
+    return svg(`0 0 ${w + 80} ${h + 20}`, `
+<defs>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="${tempColor(tt)}"/><stop offset=".18" stop-color="${tempColor(tt)}"/>
+  <stop offset=".5" stop-color="${tempColor(tm)}"/>
+  <stop offset=".82" stop-color="${tempColor(tb)}"/><stop offset="1" stop-color="${tempColor(tb)}"/>
+ </linearGradient>
+ <linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".18" stop-color="#fff" stop-opacity=".06"/>
+  <stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
+ </linearGradient>
+ <clipPath id="${g}c"><rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>
+</defs>
+<rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" fill="#000" opacity=".35"/>
+<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g})"/>
+<g clip-path="url(#${g}c)">${coilSvg}</g>
+<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
+${label ? `<text x="${X + w / 2}" y="${Y + h * labelY}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
+${sub ? `<text x="${X + w / 2}" y="${Y + h * labelY + 18}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
+${sens}`);
+  }
+
+  // ---------- flat-plate solar collector ----------
+  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0 } = {}) {
+    const g = uid('sc');
+    const risers = [];
+    for (let x = 30; x <= 120; x += 15) risers.push(`M${x} 158V36`);
+    const hdrs = 'M24 36H126M24 158H126';
+    const night = sun <= 0;
+    return svg('0 0 160 200', `
+<defs>
+ <linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="0" y1="158" x2="0" y2="36"><stop offset="0" stop-color="${tempColor(tBot)}"/><stop offset="1" stop-color="${tempColor(tTop)}"/></linearGradient>
+ <linearGradient id="${g}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#101826' : '#1b2c48'}"/><stop offset="1" stop-color="${night ? '#0b111b' : '#132036'}"/></linearGradient>
+</defs>
+<rect x="13" y="23" width="128" height="160" rx="7" fill="#000" opacity=".35"/>
+<rect x="10" y="20" width="130" height="160" rx="7" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
+<rect x="17" y="27" width="116" height="146" rx="3" fill="url(#${g}a)"/>
+<path d="${risers.join('')}" fill="none" stroke="url(#${g})" stroke-width="4" stroke-linecap="round"/>
+<path d="${hdrs}" fill="none" stroke="url(#${g})" stroke-width="6" stroke-linecap="round"/>
+${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
+<polygon points="17,120 75,27 100,27 17,160" fill="#fff" opacity=".06"/>
+<polygon points="17,173 33,173 133,60 133,40" fill="#fff" opacity=".04"/>
+<path d="M140 36H156" stroke="${tempColor(tTop)}" stroke-width="7"/><path d="M140 158H156" stroke="${tempColor(tBot)}" stroke-width="7"/>
+${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
+      : `<g transform="translate(132 20)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
+<text x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${f(tTop)}° / ${f(tBot)}°</text>`);
+  }
+
+  // ---------- radiator ----------
+  function radiator({ tIn = 45, tOut = 35, flow = true } = {}) {
+    const g = uid('rd');
+    const hot = tIn >= 33 && flow;
+    const fins = [];
+    for (let i = 0; i < 7; i++) fins.push(`<rect x="${22 + i * 19}" y="34" width="10" height="52" rx="5" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>`);
+    const waves = hot ? [35, 62, 89, 116, 143].map((x, i) =>
+      `<path class="hc-rise" style="animation-delay:${(i * 0.53).toFixed(2)}s" d="M${x} 22 q5 -4 0 -8 q-5 -4 0 -8" fill="none" stroke="${tempColor(tIn)}" stroke-width="2.6" stroke-linecap="round"/>`).join('') : '';
+    return svg('0 0 180 112', `
+<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tIn)}"/><stop offset="1" stop-color="${tempColor(tOut)}"/></linearGradient></defs>
+${waves}
+<path d="M2 36H12" stroke="${tempColor(tIn)}" stroke-width="7"/><path d="M168 86H178" stroke="${tempColor(tOut)}" stroke-width="7"/>
+<rect x="13" y="29" width="155" height="66" rx="9" fill="#000" opacity=".35"/>
+<rect x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
+<rect x="10" y="26" width="155" height="22" rx="9" fill="#fff" opacity=".1"/>
+${fins.join('')}
+<text x="88" y="108" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${f(tIn)}° → ${f(tOut)}°</text>`);
+  }
+
+  // ---------- boiler ----------
+  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil' } = {}) {
+    const L = side === 'left';
+    const gas = fuel === 'gas';
+    if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
+    const g = uid('bo');
+    const burning = on && !fault;
+    const flames = !burning ? '' : gas
+      ? [58, 66, 74, 82, 90, 98, 106].map((x, i) => `
+<path class="hc-flick" style="animation-delay:${(i * 0.05).toFixed(2)}s" d="M${x} 160 C${x - 4} 154 ${x - 3} 148 ${x} ${140 + (i % 2) * 4} C${x + 3} 148 ${x + 4} 154 ${x} 160Z" fill="url(#${g}b)"/>`).join('')
+      : [62, 76, 90, 104].map((x, i) => `
+<path class="hc-flick" style="animation-delay:${i * 0.07}s" d="M${x} 160 C${x - 8} 150 ${x - 5} 140 ${x} ${128 + (i % 2) * 6} C${x + 5} 140 ${x + 8} 150 ${x} 160Z" fill="url(#${g}f)"/>`).join('');
+    return svg('0 0 160 200', `
+<defs>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
+ <linearGradient id="${g}p" gradientUnits="userSpaceOnUse" x1="0" y1="108" x2="0" y2="158"><stop offset="0" stop-color="${tempColor(tFlow)}"/><stop offset="1" stop-color="${tempColor(tRet)}"/></linearGradient>
+ <radialGradient id="${g}f" cx=".5" cy=".85" r=".8"><stop offset="0" stop-color="#fff7c2"/><stop offset=".35" stop-color="#ffc233"/><stop offset=".75" stop-color="#ff6a1a"/><stop offset="1" stop-color="#d2301a" stop-opacity=".2"/></radialGradient>
+ <radialGradient id="${g}b" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".35" stop-color="#6cc0ff"/><stop offset=".8" stop-color="#2f6be0"/><stop offset="1" stop-color="#ffb040" stop-opacity=".5"/></radialGradient>
+ <radialGradient id="${g}g" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="${gas ? .4 : .55}"/><stop offset="1" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
+<rect x="13" y="23" width="130" height="165" rx="10" fill="#000" opacity=".35"/>
+<rect x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
+<rect x="22" y="32" width="62" height="24" rx="4" fill="#0c1117" stroke="#3e4754"/>
+<text x="53" y="49" text-anchor="middle" class="hc-txt" font-size="13" font-weight="700" fill="${fault ? C.fault : burning ? '#ffb44a' : '#7f8a99'}">${fault ? 'F 28' : f(tFlow, 0) + ' °C'}</text>
+<circle cx="102" cy="44" r="4" fill="${fault ? C.fault : burning ? C.ok : C.muted}"${fault ? ' class="hc-pulse"' : ''}/>
+<circle cx="118" cy="44" r="4" fill="#3b4451"/>
+<rect x="22" y="98" width="106" height="74" rx="8" fill="#0a0e13" stroke="#56606d" stroke-width="1.4"/>
+${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
+${flames}
+${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
+${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M156 156H46Q36 156 36 146V122Q36 112 46 112H156';
+  const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+  return `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round"/>${dots}`; })()}
+<text x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
+  }
+
+  // ---------- heat pump (monobloc outdoor unit) ----------
+  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4 } = {}) {
+    const g = uid('hp');
+    const running = mode === 'heat';
+    const defrost = mode === 'defrost';
+    const blades = [0, 120, 240].map((a) => `<path d="M0 0 C10 -6 24 -22 20 -40 C10 -40 2 -22 0 0Z" transform="rotate(${a})"/>`).join('');
+    const grille = [14, 24, 34, 44, 52].map((r) => `<circle r="${r}" fill="none" stroke="#5a6574" stroke-opacity=".55" stroke-width="1"/>`).join('');
+    const status = { off: ['Off', C.muted], heat: ['Heating', '#ff9a4a'], defrost: ['Defrost', '#8fd3ff'] }[mode];
+    return svg('0 0 260 180', `
+<defs>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5361"/><stop offset="1" stop-color="#2a3039"/></linearGradient>
+ <radialGradient id="${g}f" r=".5"><stop offset="0" stop-color="#9fdcff" stop-opacity=".45"/><stop offset="1" stop-color="#9fdcff" stop-opacity=".08"/></radialGradient>
+</defs>
+<rect x="11" y="13" width="230" height="155" rx="10" fill="#000" opacity=".35"/>
+<rect x="8" y="10" width="230" height="155" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
+<rect x="20" y="24" width="88" height="54" rx="6" fill="#0c1117" stroke="#3e4754"/>
+<text x="30" y="44" class="hc-txt" font-size="11" fill="#8f9bab">COP</text>
+<text x="30" y="68" class="hc-txt" font-size="22" font-weight="700" fill="${running ? C.ink : '#5f6a79'}">${running ? f(cop) : '–'}</text>
+<circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
+<text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
+<text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${f(tOut)}°</text>
+<path d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
+<path d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/>
+<circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
+${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 152H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
+<text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${f(tFlow)}°</text>
+<text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${f(tRet)}°</text>
+<g transform="translate(184 88)">
+ <circle r="58" fill="#1a1f27" stroke="#6b7685" stroke-opacity=".6" stroke-width="2"/>
+ <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:.55s" fill="${running ? '#aab6c4' : '#5b6675'}"><circle r="42" fill="none"/>${blades}</g>
+ <circle r="9" fill="#7d8999" stroke="#1a1f27" stroke-width="2"/>
+ ${grille}
+ <path d="M-56 0H56M0 -56V56" stroke="#5a6574" stroke-opacity=".5" stroke-width="1"/>
+ ${defrost ? `<circle r="56" fill="url(#${g}f)"/><g stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" class="hc-pulse">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><line y1="-16" y2="16"/><line x1="-5" y1="-11" x2="0" y2="-16"/><line x1="5" y1="-11" x2="0" y2="-16"/><line x1="-5" y1="11" x2="0" y2="16"/><line x1="5" y1="11" x2="0" y2="16"/></g>`).join('')}</g>` : ''}
+</g>`);
+  }
+
+  // ---------- PV panel ----------
+  function pv({ power = 0, sun = 0, peak = 6000 } = {}) {
+    const g = uid('pv');
+    if (!num(power)) power = null;
+    const producing = power > 20;
+    const cells = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++)
+      cells.push(`<rect x="${22 + c * 27}" y="${22 + r * 24}" width="25" height="22" rx="1.5" fill="url(#${g}c)"/>`);
+    const kw = power == null ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
+    const pct = Math.max(0, Math.min(1, power / peak));
+    return svg('0 0 210 160', `
+<defs>
+ <linearGradient id="${g}c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${producing ? '#2c4f8f' : '#1b2a45'}"/><stop offset="1" stop-color="${producing ? '#16305f' : '#0f1828'}"/></linearGradient>
+ <linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <clipPath id="${g}k"><rect x="18" y="18" width="166" height="102" rx="3"/></clipPath>
+</defs>
+<rect x="17" y="17" width="172" height="110" rx="6" fill="#000" opacity=".35"/>
+<rect x="14" y="14" width="172" height="110" rx="6" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
+<rect x="18" y="18" width="164" height="102" rx="3" fill="#0b1220"/>
+${cells.join('')}
+<path d="M18 120 L182 18" stroke="#fff" stroke-opacity=".05" stroke-width="30" clip-path="url(#${g}k)"/>
+${producing ? `<g clip-path="url(#${g}k)"><rect class="hc-sweep" x="-60" y="18" width="60" height="102" fill="url(#${g}s)" transform="skewX(-20)"/></g>` : ''}
+${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
+      : `<g transform="translate(184 16)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
+<rect x="40" y="132" width="120" height="24" rx="12" fill="#0e131a" stroke="#3e4754"/>
+<rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
+<path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
+<text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>`);
+  }
+
+  /** electric line (e.g. PV -> heat pump) */
+  function wire(d, { on = false, speed = 1 } = {}) {
+    let s = `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s += `<path d="${d}" fill="none" stroke="${on ? '#d9a91c' : '#4d4a3c'}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (on) s += `<path class="hc-flow" style="--d:${(0.6 / Math.max(0.15, speed)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff6c8" stroke-width="2.4" stroke-dasharray="0 12" stroke-linecap="round"/>`;
+    return s;
+  }
+
+  // ---------- pipe crossing demo ----------
+  function crossing({ flowH = 0, flowV = 0, tH = 55, tV = 30 } = {}) {
+    return svg('0 0 260 150', `
+${pipePath('M130 10V140', { color: tempColor(tV), flow: flowV })}
+${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: flowH })}`);
+  }
+
+  // ---------- temperature badge ----------
+  function badge({ t = 42.5, name = '' } = {}) {
+    const w = name ? 132 : 76;
+    return svg(`0 0 ${w} 30`, `
+<rect x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#0e131a" stroke="#3e4754"/>
+<circle cx="15" cy="15" r="5.5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text x="27" y="19.5" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${f(t)}°</text>
+${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
+  }
+
+  /** position a component svg inside a parent svg at (x,y), native size */
+  function place(markup, x, y) {
+    const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(markup);
+    return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
+  }
+
+  /**
+   * Orthogonal pipe router with automatic line jumps.
+   * pipes: [{pts:[[x,y],...], ...}] in draw order; a later pipe hops over every
+   * earlier pipe it crosses (T-junctions, i.e. shared endpoints, are not hops).
+   * Returns the SVG path string for each pipe.
+   */
+  function routeWithHops(pipes, r = 9) {
+    const segs = [];
+    return pipes.map((p) => {
+      const own = [];
+      let d = `M${p.pts[0][0]} ${p.pts[0][1]}`;
+      for (let i = 1; i < p.pts.length; i++) {
+        const [x1, y1] = p.pts[i - 1], [x2, y2] = p.pts[i];
+        const horiz = y1 === y2;
+        const dir = horiz ? Math.sign(x2 - x1) : Math.sign(y2 - y1);
+        const hits = [];
+        for (const s of segs) {
+          if (horiz && s.v) {
+            const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
+            if (s.x > lo + r && s.x < hi - r && y1 > s.a + 0.5 && y1 < s.b - 0.5) hits.push(s.x);
+          } else if (!horiz && !s.v) {
+            const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
+            if (s.y > lo + r && s.y < hi - r && x1 > s.a + 0.5 && x1 < s.b - 0.5) hits.push(s.y);
+          }
+        }
+        hits.sort((a, b) => (a - b) * dir);
+        for (const c of hits) {
+          d += horiz ? ` L${c - dir * r} ${y1} A${r} ${r} 0 0 ${dir > 0 ? 1 : 0} ${c + dir * r} ${y1}`
+                     : ` L${x1} ${c - dir * r} A${r} ${r} 0 0 ${dir > 0 ? 1 : 0} ${x1} ${c + dir * r}`;
+        }
+        d += ` L${x2} ${y2}`;
+        own.push(horiz ? { v: false, y: y1, a: Math.min(x1, x2), b: Math.max(x1, x2) }
+                       : { v: true, x: x1, a: Math.min(y1, y2), b: Math.max(y1, y2) });
+      }
+      segs.push(...own);
+      return d;
+    });
+  }
+
+  root.HC = {
+    fmt: f, place, routeWithHops,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire,
+    ports: {
+      pump: { in: [0, 40], out: [80, 40] },
+      valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
+      mixer: { A: [0, 50], B: [80, 50], AB: [40, 94] },
+      valve2: { in: [0, 50], out: [80, 50] },
+      radiator: { in: [0, 36], out: [180, 86] },
+      boiler: { flow: [156, 112], return: [156, 156] }, // side:'left' -> [0,112],[0,156]
+      collector: { out: [156, 36], in: [156, 158] },
+      heatpump: { flow: [0, 134], return: [0, 152] },
+    },
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

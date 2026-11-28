@@ -1,0 +1,778 @@
+{
+ "version": 1,
+ "title_hint": "Demo system",
+ "width": 1310,
+ "height": 850,
+ "header": {
+  "clock": "$sim_time",
+  "auto": "$auto"
+ },
+ "slots": {
+  "sim_time": {
+   "label": "Clock (simulator)"
+  },
+  "auto": {
+   "label": "Auto mode switch"
+  }
+ },
+ "components": [
+  {
+   "id": "collector",
+   "type": "collector",
+   "x": 20,
+   "y": 20,
+   "more": "collector",
+   "props": {
+    "tTop": "$collector",
+    "tBot": "$buffer_bottom",
+    "sun": {
+     "$": "sun",
+     "scale": 0.01
+    },
+    "flow": "$pump_solar"
+   }
+  },
+  {
+   "id": "pump_solar",
+   "type": "pump",
+   "x": 260,
+   "y": 250,
+   "more": "pump_solar",
+   "props": {
+    "on": "$pump_solar",
+    "speed": {
+     "$": "pump_solar_speed",
+     "scale": 0.01
+    },
+    "dir": "up"
+   }
+  },
+  {
+   "id": "buffer",
+   "type": "tank",
+   "x": 420,
+   "y": 180,
+   "more": "buffer_top",
+   "props": {
+    "w": 150,
+    "h": 300,
+    "label": "800 l Buffer",
+    "showTemps": false,
+    "temps": [
+     "$buffer_top",
+     "$buffer_mid",
+     "$buffer_bottom"
+    ],
+    "coils": [
+     {
+      "y": 0.6,
+      "turns": 3,
+      "pitch": 16,
+      "t": "$collector",
+      "active": "$pump_solar"
+     }
+    ]
+   }
+  },
+  {
+   "id": "dhw",
+   "type": "tank",
+   "x": 20,
+   "y": 470,
+   "more": "dhw_top",
+   "props": {
+    "w": 110,
+    "h": 240,
+    "label": "DHW 300 l",
+    "labelY": 0.12,
+    "showTemps": false,
+    "temps": [
+     "$dhw_top",
+     {
+      "avg": [
+       "$dhw_top",
+       "$dhw_bottom"
+      ]
+     },
+     "$dhw_bottom"
+    ],
+    "coils": [
+     {
+      "y": 0.55,
+      "turns": 3,
+      "pitch": 15,
+      "side": "right",
+      "t": "$hp_flow",
+      "active": {
+       "all": [
+        "$heat_pump",
+        {
+         "$": "valve_hp",
+         "eq": "dhw"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "boiler",
+   "type": "boiler",
+   "x": 760,
+   "y": 250,
+   "more": "burner",
+   "props": {
+    "on": "$burner",
+    "flow": "$pump_boiler",
+    "speed": {
+     "$": "pump_boiler_speed",
+     "scale": 0.01
+    },
+    "tFlow": "$boiler",
+    "tRet": {
+     "avg": [
+      "$buffer_mid",
+      "$buffer_bottom"
+     ]
+    },
+    "side": "left",
+    "fuel": "oil",
+    "label": "Oil boiler 14 kW"
+   }
+  },
+  {
+   "id": "pump_boiler",
+   "type": "pump",
+   "x": 660,
+   "y": 230,
+   "more": "pump_boiler",
+   "props": {
+    "on": "$pump_boiler",
+    "speed": {
+     "$": "pump_boiler_speed",
+     "scale": 0.01
+    },
+    "dir": "left"
+   }
+  },
+  {
+   "id": "heatpump",
+   "type": "heatpump",
+   "x": 1000,
+   "y": 560,
+   "more": "heat_pump",
+   "props": {
+    "mode": {
+     "$": "heat_pump",
+     "map": {
+      "true": "heat",
+      "false": "off"
+     }
+    },
+    "cop": "$hp_cop",
+    "tFlow": "$hp_flow",
+    "tRet": "$hp_return",
+    "tOut": "$outdoor"
+   }
+  },
+  {
+   "id": "valve_hp",
+   "type": "valve3",
+   "x": 840,
+   "y": 520,
+   "more": "valve_hp",
+   "props": {
+    "path": {
+     "$": "valve_hp",
+     "map": {
+      "buffer": "A",
+      "dhw": "B"
+     }
+    },
+    "color": {
+     "tc": "$hp_flow"
+    }
+   }
+  },
+  {
+   "id": "mixer",
+   "type": "mixer",
+   "x": 760,
+   "y": 40,
+   "more": "mixer",
+   "props": {
+    "pos": {
+     "$": "mixer",
+     "scale": 0.01
+    },
+    "tA": "$buffer_top",
+    "tB": "$return"
+   }
+  },
+  {
+   "id": "pump_heating",
+   "type": "pump",
+   "x": 900,
+   "y": 136,
+   "more": "pump_heating",
+   "props": {
+    "on": "$pump_heating",
+    "speed": {
+     "$": "pump_heating_speed",
+     "scale": 0.01
+    },
+    "dir": "right"
+   }
+  },
+  {
+   "id": "radiator",
+   "type": "radiator",
+   "x": 1080,
+   "y": 140,
+   "more": "flow",
+   "props": {
+    "tIn": "$flow",
+    "tOut": "$return",
+    "flow": "$pump_heating"
+   }
+  },
+  {
+   "id": "pv",
+   "type": "pv",
+   "x": 1070,
+   "y": 300,
+   "more": "pv_power",
+   "props": {
+    "power": "$pv_power",
+    "sun": {
+     "$": "sun",
+     "scale": 0.01
+    }
+   }
+  },
+  {
+   "id": "b_bt",
+   "type": "badge",
+   "x": 487,
+   "y": 212,
+   "more": "buffer_top",
+   "props": {
+    "t": "$buffer_top"
+   }
+  },
+  {
+   "id": "b_bm",
+   "type": "badge",
+   "x": 487,
+   "y": 316,
+   "more": "buffer_mid",
+   "props": {
+    "t": "$buffer_mid"
+   }
+  },
+  {
+   "id": "b_bb",
+   "type": "badge",
+   "x": 487,
+   "y": 440,
+   "more": "buffer_bottom",
+   "props": {
+    "t": "$buffer_bottom"
+   }
+  },
+  {
+   "id": "b_dt",
+   "type": "badge",
+   "x": 67,
+   "y": 525,
+   "more": "dhw_top",
+   "props": {
+    "t": "$dhw_top"
+   }
+  },
+  {
+   "id": "b_db",
+   "type": "badge",
+   "x": 67,
+   "y": 670,
+   "more": "dhw_bottom",
+   "props": {
+    "t": "$dhw_bottom"
+   }
+  },
+  {
+   "id": "b_out",
+   "type": "badge",
+   "x": 1170,
+   "y": 10,
+   "more": "outdoor",
+   "props": {
+    "t": "$outdoor",
+    "name": "Outdoor"
+   }
+  }
+ ],
+ "pipes": [
+  {
+   "pts": [
+    [
+     176,
+     56
+    ],
+    [
+     340,
+     56
+    ],
+    [
+     340,
+     370
+    ],
+    [
+     450,
+     370
+    ]
+   ],
+   "t": "$collector",
+   "active": "$pump_solar",
+   "speed": {
+    "$": "pump_solar_speed",
+    "scale": 0.01
+   }
+  },
+  {
+   "pts": [
+    [
+     450,
+     418
+    ],
+    [
+     300,
+     418
+    ],
+    [
+     300,
+     330
+    ]
+   ],
+   "t": "$buffer_bottom",
+   "active": "$pump_solar"
+  },
+  {
+   "pts": [
+    [
+     300,
+     250
+    ],
+    [
+     300,
+     178
+    ],
+    [
+     176,
+     178
+    ]
+   ],
+   "t": "$buffer_bottom",
+   "active": "$pump_solar"
+  },
+  {
+   "pts": [
+    [
+     760,
+     362
+    ],
+    [
+     750,
+     362
+    ],
+    [
+     750,
+     270
+    ],
+    [
+     740,
+     270
+    ]
+   ],
+   "t": "$boiler",
+   "active": "$pump_boiler"
+  },
+  {
+   "pts": [
+    [
+     660,
+     270
+    ],
+    [
+     600,
+     270
+    ]
+   ],
+   "t": "$boiler",
+   "active": "$pump_boiler"
+  },
+  {
+   "pts": [
+    [
+     600,
+     406
+    ],
+    [
+     760,
+     406
+    ]
+   ],
+   "t": {
+    "avg": [
+     "$buffer_mid",
+     "$buffer_bottom"
+    ]
+   },
+   "active": "$pump_boiler"
+  },
+  {
+   "pts": [
+    [
+     525,
+     190
+    ],
+    [
+     525,
+     90
+    ],
+    [
+     760,
+     90
+    ]
+   ],
+   "t": "$buffer_top",
+   "active": {
+    "all": [
+     "$pump_heating",
+     {
+      "$": "mixer",
+      "gt": 0
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     800,
+     134
+    ],
+    [
+     800,
+     176
+    ],
+    [
+     900,
+     176
+    ]
+   ],
+   "t": "$flow",
+   "active": "$pump_heating"
+  },
+  {
+   "pts": [
+    [
+     980,
+     176
+    ],
+    [
+     1080,
+     176
+    ]
+   ],
+   "t": "$flow",
+   "active": "$pump_heating"
+  },
+  {
+   "pts": [
+    [
+     1260,
+     226
+    ],
+    [
+     1290,
+     226
+    ]
+   ],
+   "t": "$return",
+   "active": "$pump_heating"
+  },
+  {
+   "pts": [
+    [
+     1290,
+     226
+    ],
+    [
+     1290,
+     90
+    ],
+    [
+     840,
+     90
+    ]
+   ],
+   "t": "$return",
+   "active": {
+    "all": [
+     "$pump_heating",
+     {
+      "$": "mixer",
+      "lt": 100
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     1000,
+     694
+    ],
+    [
+     880,
+     694
+    ],
+    [
+     880,
+     614
+    ]
+   ],
+   "t": "$hp_flow",
+   "active": "$heat_pump"
+  },
+  {
+   "pts": [
+    [
+     840,
+     570
+    ],
+    [
+     700,
+     570
+    ],
+    [
+     700,
+     300
+    ],
+    [
+     600,
+     300
+    ]
+   ],
+   "t": "$hp_flow",
+   "active": {
+    "all": [
+     "$heat_pump",
+     {
+      "$": "valve_hp",
+      "eq": "buffer"
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     600,
+     340
+    ],
+    [
+     680,
+     340
+    ],
+    [
+     680,
+     800
+    ]
+   ],
+   "t": "$hp_return",
+   "active": {
+    "all": [
+     "$heat_pump",
+     {
+      "$": "valve_hp",
+      "eq": "buffer"
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     920,
+     570
+    ],
+    [
+     960,
+     570
+    ],
+    [
+     960,
+     780
+    ],
+    [
+     220,
+     780
+    ],
+    [
+     220,
+     612
+    ],
+    [
+     160,
+     612
+    ]
+   ],
+   "t": "$hp_flow",
+   "active": {
+    "all": [
+     "$heat_pump",
+     {
+      "$": "valve_hp",
+      "eq": "dhw"
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     160,
+     657
+    ],
+    [
+     190,
+     657
+    ],
+    [
+     190,
+     800
+    ],
+    [
+     680,
+     800
+    ]
+   ],
+   "t": "$hp_return",
+   "active": {
+    "all": [
+     "$heat_pump",
+     {
+      "$": "valve_hp",
+      "eq": "dhw"
+     }
+    ]
+   }
+  },
+  {
+   "pts": [
+    [
+     680,
+     800
+    ],
+    [
+     990,
+     800
+    ],
+    [
+     990,
+     712
+    ],
+    [
+     1000,
+     712
+    ]
+   ],
+   "t": "$hp_return",
+   "active": "$heat_pump"
+  },
+  {
+   "pts": [
+    [
+     1175,
+     456
+    ],
+    [
+     1175,
+     572
+    ]
+   ],
+   "kind": "wire",
+   "active": {
+    "$": "pv_power",
+    "gt": 20
+   }
+  },
+  {
+   "pts": [
+    [
+     1290,
+     226
+    ],
+    [
+     1290,
+     830
+    ],
+    [
+     525,
+     830
+    ],
+    [
+     525,
+     490
+    ]
+   ],
+   "t": "$return",
+   "active": {
+    "all": [
+     "$pump_heating",
+     {
+      "$": "mixer",
+      "gt": 0
+     }
+    ]
+   }
+  }
+ ],
+ "chips": [
+  [
+   "pump_solar",
+   "Solar pump"
+  ],
+  [
+   "burner",
+   "Oil burner"
+  ],
+  [
+   "pump_boiler",
+   "Boiler pump"
+  ],
+  [
+   "heat_pump",
+   "Heat pump"
+  ],
+  [
+   "pv_power",
+   "PV"
+  ],
+  [
+   "valve_hp",
+   "HP valve"
+  ],
+  [
+   "mixer",
+   "Mixer"
+  ],
+  [
+   "pump_heating",
+   "Heating pump"
+  ]
+ ]
+}

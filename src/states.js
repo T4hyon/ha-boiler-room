@@ -1,0 +1,82 @@
+// Catalogue of components x states used by both the gallery and the SVG export.
+(function (root) {
+  const HC = root.HC;
+  root.HC_STATES = [
+    { id: 'pump', title: 'Circulation pump', states: [
+      ['off', 'Off', () => HC.pump({ on: false })],
+      ['on-30', 'Running 30 %', () => HC.pump({ on: true, speed: 0.3 })],
+      ['on-70', 'Running 70 %', () => HC.pump({ on: true, speed: 0.7 })],
+      ['on-100', 'Running 100 %', () => HC.pump({ on: true, speed: 1 })],
+      ['on-onoff', 'On/off pump (no speed signal)', () => HC.pump({ on: true })],
+      ['on-down', 'Running 55 %, rotated ↓', () => HC.pump({ on: true, speed: 0.55, dir: 'down' })],
+      ['fault', 'Fault', () => HC.pump({ fault: true })],
+    ] },
+    { id: 'valve3', title: '3-way diverting valve', states: [
+      ['a', 'A ↔ AB (hot)', () => HC.valve3({ path: 'A', color: HC.tempColor(58) })],
+      ['b', 'B ↔ AB (cold)', () => HC.valve3({ path: 'B', color: HC.tempColor(28) })],
+      ['manual', 'Manual, no actuator', () => HC.valve3({ path: 'A', color: HC.tempColor(45), motor: false })],
+    ] },
+    { id: 'mixer', title: 'Mixing valve (motorised)', states: [
+      ['0', 'Closed – 0 %', () => HC.mixer({ pos: 0 })],
+      ['40', 'Mixing – 40 %', () => HC.mixer({ pos: 0.4 })],
+      ['100', 'Fully open – 100 %', () => HC.mixer({ pos: 1 })],
+    ] },
+    { id: 'valve2', title: 'Zone valve', states: [
+      ['open', 'Open', () => HC.valve2({ open: true, color: HC.tempColor(50) })],
+      ['closed', 'Closed', () => HC.valve2({ open: false })],
+    ] },
+    { id: 'buffer', title: 'Buffer tank', states: [
+      ['cold', 'Discharged', () => HC.tank({ temps: [27, 24, 22], label: '800 l Buffer' })],
+      ['strat', 'Stratified', () => HC.tank({ temps: [58, 41, 29], label: '800 l Buffer' })],
+      ['hot', 'Fully charged', () => HC.tank({ temps: [68, 64, 57], label: '800 l Buffer' })],
+      ['coil', 'Solar coil charging', () => HC.tank({ temps: [52, 46, 38], label: '800 l Buffer', coils: [{ y: 0.6, turns: 3, pitch: 18, t: 61, active: true }] })],
+    ] },
+    { id: 'dhw', title: 'DHW tank (two coils)', states: [
+      ['idle', 'Idle', () => HC.tank({ w: 110, h: 240, temps: [48, 40, 22], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 42 }, { y: 0.64, turns: 3, pitch: 15, t: 25 }] })],
+      ['solar', 'Solar coil active', () => HC.tank({ w: 110, h: 240, temps: [50, 44, 36], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 42 }, { y: 0.64, turns: 3, pitch: 15, t: 62, active: true }] })],
+      ['top', 'Upper coil (boiler) active', () => HC.tank({ w: 110, h: 240, temps: [58, 45, 30], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 70, active: true }, { y: 0.64, turns: 3, pitch: 15, t: 30 }] })],
+    ] },
+    { id: 'collector', title: 'Solar collector', states: [
+      ['night', 'Night', () => HC.collector({ tTop: 6, tBot: 5, sun: 0 })],
+      ['stagnant', 'Sun, pump off (heating up)', () => HC.collector({ tTop: 78, tBot: 52, sun: 1 })],
+      ['producing', 'Producing', () => HC.collector({ tTop: 64, tBot: 38, sun: 0.9, flow: true })],
+    ] },
+    { id: 'pv', title: 'PV panel', states: [
+      ['night', 'Night', () => HC.pv({ power: 0, sun: 0 })],
+      ['low', 'Cloudy – 650 W', () => HC.pv({ power: 650, sun: 0.3 })],
+      ['full', 'Full sun – 5.4 kW', () => HC.pv({ power: 5400, sun: 1 })],
+    ] },
+    { id: 'radiator', title: 'Radiator', states: [
+      ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],
+      ['warm', 'Warming up', () => HC.radiator({ tIn: 38, tOut: 26 })],
+      ['hot', 'Hot', () => HC.radiator({ tIn: 58, tOut: 44 })],
+    ] },
+    { id: 'boiler', title: 'Oil boiler', states: [
+      ['off', 'Standby', () => HC.boiler({ on: false, tFlow: 32, tRet: 30 })],
+      ['heatup', 'Burner on, pump off', () => HC.boiler({ on: true, tFlow: 62, tRet: 40 })],
+      ['on', 'Burner on, pump running', () => HC.boiler({ on: true, flow: true, tFlow: 68, tRet: 45 })],
+      ['afterrun', 'Pump after-run', () => HC.boiler({ on: false, flow: true, speed: 0.6, tFlow: 55, tRet: 44 })],
+      ['fault', 'Fault', () => HC.boiler({ fault: true, tFlow: 40, tRet: 38 })],
+    ] },
+    { id: 'gasboiler', title: 'Gas boiler', states: [
+      ['off', 'Standby', () => HC.boiler({ fuel: 'gas', on: false, tFlow: 30, tRet: 29 })],
+      ['on', 'Burner on, pump running', () => HC.boiler({ fuel: 'gas', on: true, flow: true, tFlow: 62, tRet: 42 })],
+      ['fault', 'Fault', () => HC.boiler({ fuel: 'gas', fault: true, tFlow: 35, tRet: 34 })],
+    ] },
+    { id: 'heatpump', title: 'Heat pump (monobloc)', states: [
+      ['off', 'Off', () => HC.heatpump({ mode: 'off', tFlow: 28, tRet: 27, tOut: 4 })],
+      ['heat', 'Heating', () => HC.heatpump({ mode: 'heat', cop: 3.8, tFlow: 39, tRet: 32, tOut: 4 })],
+      ['defrost', 'Defrost', () => HC.heatpump({ mode: 'defrost', tFlow: 30, tRet: 31, tOut: -2 })],
+    ] },
+    { id: 'pipe', title: 'Pipes & crossing', states: [
+      ['idle', 'Idle', () => HC.crossing({})],
+      ['fwd', 'Flow →, ↓', () => HC.crossing({ flowH: 1, flowV: 1 })],
+      ['rev', 'Flow ←, ↑', () => HC.crossing({ flowH: -1, flowV: -1 })],
+    ] },
+    { id: 'badge', title: 'Temperature labels', states: [
+      ['cold', '18.4 °C', () => HC.badge({ t: 18.4, name: 'Return' })],
+      ['mid', '36.0 °C', () => HC.badge({ t: 36, name: 'Buffer mid' })],
+      ['hot', '64.2 °C', () => HC.badge({ t: 64.2, name: 'Flow' })],
+    ] },
+  ];
+})(typeof window !== 'undefined' ? window : globalThis);

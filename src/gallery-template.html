@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heating schematic components</title>
+<style>
+:root{--bg:#121820;--card:#1a212b;--edge:#2a3340;--ink:#e6ebf1;--mut:#8b97a6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+header{padding:28px 32px 8px}
+h1{font-size:22px;margin:0 0 4px}
+header p{margin:0;color:var(--mut);max-width:760px}
+.scale{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--mut);font-size:12px}
+.scale i{display:block;width:280px;height:10px;border-radius:5px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:12px}
+button{background:#232b36;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+button:hover{border-color:#4a5666}
+section{padding:18px 32px}
+h2{font-size:15px;margin:0 0 10px;color:#c9d2dd;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:14px}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:14px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-width:150px}
+.card .art{display:flex;align-items:center;justify-content:center;min-height:120px}
+.card .cap{margin-top:8px;font-size:12px;color:var(--mut);text-align:center}
+.paused *{animation-play-state:paused!important}
+.play{display:grid;grid-template-columns:260px 1fr;gap:18px;background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:16px}
+.ctl label{display:block;font-size:12px;color:var(--mut);margin:10px 0 2px}
+.ctl input[type=range]{width:100%}
+.ctl .v{float:right;color:var(--ink)}
+.stage{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:center}
+@media(max-width:700px){.play{grid-template-columns:1fr}header,section{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Heating schematic components</h1>
+ <p>Vector symbols in the style of your screenshot, generated from state. Every graphic is a pure function <code>state → SVG</code>, so the same code later drives the Home Assistant card.</p>
+ <div class="scale"><span>10 °C</span><i id="scale"></i><span>70 °C</span><span>temperature → colour</span></div>
+ <div class="bar"><button id="pause">Pause animations</button></div>
+</header>
+
+<section>
+ <h2>Try it</h2>
+ <div class="play">
+  <div class="ctl">
+   <label>Buffer top <span class="v" id="vt"></span></label><input id="t1" type="range" min="10" max="80" value="60">
+   <label>Buffer middle <span class="v" id="vm"></span></label><input id="t2" type="range" min="10" max="80" value="42">
+   <label>Buffer bottom <span class="v" id="vb"></span></label><input id="t3" type="range" min="10" max="80" value="28">
+   <label>Pump speed <span class="v" id="vs"></span></label><input id="sp" type="range" min="0" max="100" value="70">
+   <label>Mixer position <span class="v" id="vx"></span></label><input id="mx" type="range" min="0" max="100" value="45">
+   <label><input id="dv" type="checkbox"> 3-way valve to B</label>
+  </div>
+  <div class="stage" id="stage"></div>
+ </div>
+</section>
+
+<div id="gallery"></div>
+
+<script>/*__LIB__*/</script>
+<script>
+const s = document.getElementById('scale');
+s.style.background = 'linear-gradient(90deg,' + Array.from({length: 13}, (_, i) => HC.tempColor(10 + i * 5)).join(',') + ')';
+
+const gal = document.getElementById('gallery');
+HC_STATES.forEach(c => {
+  const sec = document.createElement('section');
+  sec.innerHTML = `<h2>${c.title}</h2><div class="row">${c.states.map(([id, cap, fn]) =>
+    `<div class="card"><div class="art">${fn()}</div><div class="cap">${cap}</div></div>`).join('')}</div>`;
+  gal.appendChild(sec);
+});
+// size artwork consistently
+const SIZE = {pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 300, dhw: 250, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
+document.querySelectorAll('#gallery section').forEach((sec, i) => {
+  const id = HC_STATES[i].id;
+  sec.querySelectorAll('.art svg').forEach(el => el.setAttribute('height', SIZE[id]));
+});
+
+const $ = id => document.getElementById(id);
+function render() {
+  const t = [+$('t1').value, +$('t2').value, +$('t3').value], sp = +$('sp').value / 100, mx = +$('mx').value / 100, toB = $('dv').checked;
+  $('vt').textContent = t[0] + ' °C'; $('vm').textContent = t[1] + ' °C'; $('vb').textContent = t[2] + ' °C';
+  $('vs').textContent = Math.round(sp * 100) + ' %'; $('vx').textContent = Math.round(mx * 100) + ' %';
+  const h = (svg, px) => svg.replace('<svg ', `<svg height="${px}" `);
+  $('stage').innerHTML = [
+    h(HC.tank({temps: t, label: '800 l Buffer'}), 280),
+    h(HC.pump({on: sp > 0, speed: sp}), 96),
+    h(HC.mixer({pos: mx, tA: t[0], tB: 28}), 100),
+    h(HC.valve3({path: toB ? 'B' : 'A', color: HC.tempColor(toB ? 30 : t[0])}), 95),
+    h(HC.radiator({tIn: 28 + (t[0] - 28) * mx, tOut: 26 + (t[0] - 28) * mx * 0.55, flow: sp > 0}), 110),
+  ].join('');
+}
+document.querySelectorAll('.ctl input').forEach(i => i.addEventListener('input', render));
+render();
+$('pause').onclick = () => { document.body.classList.toggle('paused'); $('pause').textContent = document.body.classList.contains('paused') ? 'Play animations' : 'Pause animations'; };
+</script>
+</body>
+</html>

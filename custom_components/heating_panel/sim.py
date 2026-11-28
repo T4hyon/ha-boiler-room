@@ -1,0 +1,131 @@
+"""Toy heating-system simulator. Mirrors sim.js used by the browser preview.
+
+Not physics-accurate: it only produces plausible, changing numbers so the
+panel has something to show. One tick = 2 simulated minutes.
+"""
+from __future__ import annotations
+
+import math
+import random
+from typing import Callable
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+class HeatingSim:
+    def __init__(self) -> None:
+        self.minutes = 9 * 60
+        self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
+                      out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
+                      vsol=0.0, vhc=0.0, vboil=0.0)
+        self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True)
+        self._listeners: list[Callable[[], None]] = []
+
+    # --- listeners (entities call async_write_ha_state) ---
+    def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.append(cb)
+        return lambda: self._listeners.remove(cb)
+
+    def notify(self) -> None:
+        for cb in list(self._listeners):
+            cb()
+
+    # --- simple controller ("Auto mode") ---
+    def control(self) -> None:
+        s, a = self.s, self.a
+        a["psol"] = s["col"] > s["bb"] + 3 if a["psol"] else s["col"] > s["bb"] + 7
+        dhw_need = s["dt"] < 52 if (a["hp"] and a["vhp"] == "dhw") else s["dt"] < 45
+        buf_need = s["bt"] < 47 if (a["hp"] and a["vhp"] == "buffer") else s["bt"] < 40
+        a["hp"] = dhw_need or buf_need
+        a["vhp"] = "dhw" if dhw_need else "buffer"
+        a["burner"] = s["bt"] < 42 if a["burner"] else s["bt"] < 33
+        a["pboil"] = a["burner"] or s["boil"] > s["bt"] + 4
+        a["phc"] = s["out"] < 16
+        target = 40
+        pos = _clamp((target - s["ret"]) / (s["bt"] - s["ret"]), 0, 1) if s["bt"] > s["ret"] + 1 else 1
+        a["mix"] = round(pos * 100)
+
+    def tick(self) -> None:
+        s, a = self.s, self.a
+        self.minutes = (self.minutes + 2) % 1440
+        h = self.minutes / 60
+        s["sun"] = max(0.0, math.sin(math.pi * (h - 6.5) / 12))
+        s["out"] = 0.5 + 6 * s["sun"]
+        s["pv"] = 6000 * s["sun"] * (0.85 + 0.15 * random.random()) if s["sun"] > 0.02 else 0.0
+        if a["auto"]:
+            self.control()
+
+        # pump speeds (%): solar PWM follows the collector/buffer delta
+        s["vsol"] = _clamp(30 + (s["col"] - s["bb"] - 3) * 7, 30, 100) if a["psol"] else 0.0
+        s["vhc"] = _clamp(45 + (s["flow"] - 30) * 3, 35, 85) if a["phc"] else 0.0
+        s["vboil"] = 100.0 if a["pboil"] else 0.0
+
+        # collector
+        s["col"] += s["sun"] * 1.7 - (s["col"] - s["out"]) * 0.012
+        if a["psol"]:
+            q = (s["col"] - s["bb"]) * 0.16
+            s["col"] -= q
+            s["bb"] += q * 0.2
+            s["bm"] += q * 0.06
+
+        # boiler
+        if a["burner"]:
+            s["boil"] += 2.4
+        s["boil"] = min(78, s["boil"] - (s["boil"] - 18) * 0.012)
+        if a["pboil"]:
+            q = (s["boil"] - s["bt"]) * 0.12
+            s["boil"] -= q
+            s["bt"] += q * 0.16
+
+        # heat pump
+        if a["hp"]:
+            sink = s["db"] if a["vhp"] == "dhw" else s["bm"]
+            s["hpr"] = sink
+            s["hpf"] = min(58, s["hpf"] + (sink + 7 - s["hpf"]) * 0.3)
+            q = (s["hpf"] - sink) * 0.05
+            if a["vhp"] == "dhw":
+                s["dt"] += q * 0.7
+                s["db"] += q * 0.5
+            else:
+                s["bm"] += q * 0.6
+                s["bt"] += q * 0.45
+            s["cop"] = max(1.6, 5.4 - (s["hpf"] - s["out"]) * 0.05)
+        else:
+            s["hpf"] += (20 - s["hpf"]) * 0.05
+            s["hpr"] += (20 - s["hpr"]) * 0.05
+            s["cop"] = 0.0
+
+        # heating circuit
+        pos = a["mix"] / 100
+        if a["phc"]:
+            s["flow"] = s["ret"] + (s["bt"] - s["ret"]) * pos
+            s["ret"] = s["flow"] - (s["flow"] - 21) * 0.2
+            draw = pos * (s["bt"] - s["ret"])
+            s["bt"] -= draw * 0.035
+            s["bm"] -= draw * 0.01
+            s["bb"] += (s["ret"] - s["bb"]) * pos * 0.04
+        else:
+            s["flow"] += (22 - s["flow"]) * 0.05
+            s["ret"] += (21 - s["ret"]) * 0.05
+
+        # stratification, losses, hot-water draw
+        s["bm"] += ((s["bt"] + s["bb"]) / 2 - s["bm"]) * 0.04
+        if s["bm"] > s["bt"]:
+            m = (s["bm"] + s["bt"]) / 2
+            s["bt"], s["bm"] = m + 0.1, m
+        if s["bb"] > s["bm"]:
+            m = (s["bb"] + s["bm"]) / 2
+            s["bm"], s["bb"] = m + 0.1, m
+        for k in ("bt", "bm", "bb", "dt", "db"):
+            s[k] -= (s[k] - 18) * 0.0015
+        s["db"] += (s["dt"] - s["db"]) * 0.008
+        if random.random() < 0.04:
+            s["dt"] -= 1.2
+            s["db"] -= 3
+        s["db"] = min(s["db"], s["dt"])
+
+    @property
+    def sim_time(self) -> str:
+        return f"{self.minutes // 60:02d}:{self.minutes % 60:02d}"

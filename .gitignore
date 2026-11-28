@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+dist/
+dev/config/*
+!dev/config/configuration.yaml
+.DS_Store
+node_modules/

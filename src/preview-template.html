@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heating panel preview</title>
+<style>
+/* Mock of the Home Assistant shell (sidebar + more-info dialog) around the real <heating-panel>.
+   Everything inside the panel is the same code that ships in the integration. */
+:root{color-scheme:dark;--primary-background-color:#111418;--app-header-background-color:#1c1f24;--card-background-color:#1c2129;--primary-color:#03a9f4;--primary-text-color:#e6ebf1;--secondary-text-color:#9aa4b1;--divider-color:rgba(255,255,255,.08)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--primary-background-color);color:var(--primary-text-color);font:14px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}
+.shell{display:flex;height:100%}
+nav{width:256px;flex:none;background:#1a1d22;border-right:1px solid var(--divider-color);display:flex;flex-direction:column;transition:transform .2s}
+nav .brand{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;font-size:20px;border-bottom:1px solid var(--divider-color)}
+nav .brand svg{width:26px;height:26px}
+nav a{display:flex;align-items:center;gap:20px;height:44px;margin:2px 8px;padding:0 12px;border-radius:8px;color:var(--secondary-text-color);text-decoration:none;font-size:14px;cursor:default}
+nav a svg{width:22px;height:22px;fill:currentColor;flex:none}
+nav a.active{background:rgba(3,169,244,.14);color:var(--primary-color)}
+nav .sp{flex:1}
+nav .hc{display:flex;gap:8px;align-items:center;margin-top:10px;color:#e6ebf1;cursor:pointer}
+nav .hbtn{display:block;width:100%;margin-top:8px;height:34px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#2b313a;color:#e6ebf1;font:inherit;font-size:13px;cursor:pointer}
+nav .hint{margin:12px;padding:10px 12px;border-radius:8px;background:#22272e;color:var(--secondary-text-color);font-size:12px;line-height:1.45}
+main{flex:1;height:100%;position:relative}
+heating-panel{height:100%}
+.scrim{display:none}
+@media(max-width:870px){
+ nav{position:fixed;inset:0 auto 0 0;z-index:20;transform:translateX(-100%)}
+ .menu-open nav{transform:none}
+ .menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:19}
+}
+dialog{border:0;border-radius:24px;padding:0;width:min(420px,calc(100vw - 32px));background:#1e2329;color:var(--primary-text-color);box-shadow:0 12px 48px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.mi-head{display:flex;align-items:center;gap:8px;padding:12px 12px 4px 20px}
+.mi-head h3{flex:1;margin:0;font-size:20px;font-weight:400}
+.mi-head button{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:inherit;font-size:22px;cursor:pointer}
+.mi-head button:hover{background:rgba(255,255,255,.08)}
+.mi-body{padding:8px 24px 24px}
+.mi-id{font-size:12px;color:var(--secondary-text-color);margin-bottom:16px}
+.mi-big{font-size:44px;font-weight:300;font-variant-numeric:tabular-nums}
+.mi-big small{font-size:20px;color:var(--secondary-text-color)}
+.spark{width:100%;height:90px;margin-top:8px}
+.tgl{display:flex;justify-content:center;margin:12px 0}
+.tgl button{width:130px;height:210px;border-radius:32px;border:0;background:#2b3139;position:relative;cursor:pointer;color:inherit;font:inherit}
+.tgl button span{position:absolute;left:8px;right:8px;height:93px;border-radius:26px;background:#4b5562;transition:all .2s;display:grid;place-items:center;font-size:15px}
+.tgl button.off span{bottom:8px}
+.tgl button.on span{top:8px;background:var(--primary-color);color:#04202e}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{height:48px;border-radius:12px;border:1px solid var(--divider-color);background:#262c34;color:inherit;font:inherit;font-size:15px;cursor:pointer;text-align:left;padding:0 16px}
+.opts button.sel{border-color:var(--primary-color);background:rgba(3,169,244,.14)}
+input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
+.ed{width:min(900px,calc(100vw - 32px))}
+.ed textarea{width:100%;height:min(60vh,560px);background:#12161c;color:#d6dde6;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.hbtn2{height:40px;padding:0 16px;border-radius:20px;border:0;background:var(--primary-color);color:#04202e;font:inherit;font-weight:600;cursor:pointer}
+.hbtn2.sec{background:#2b313a;color:#e6ebf1;border:1px solid rgba(255,255,255,.15)}
+.mi-note{font-size:12px;color:var(--secondary-text-color);margin-top:14px}
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+ <nav>
+  <div class="brand"><svg viewBox="0 0 24 24"><path fill="#18bcf2" d="M12 2 2 11h3v9h14v-9h3z"/><circle cx="12" cy="13.5" r="2.2" fill="#fff"/></svg>Home Assistant</div>
+  <a><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Overview</a>
+  <a><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Energy</a>
+  <a><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zm6 6h4v10h-4zm6-4h4v14h-4z"/></svg>History</a>
+  <a class="active"><svg viewBox="0 0 24 24"><path d="M5 6h2v12H5zm4 0h2v12H9zm4 0h2v12h-2zm4 0h2v12h-2zM3 8h18v2H3zm0 6h18v2H3z"/></svg>Heating</a>
+  <a><svg viewBox="0 0 24 24"><path d="M5 4h14v4H5zm0 6h14v4H5zm0 6h14v4H5z"/></svg>Logbook</a>
+  <div class="sp"></div>
+  <div class="hint">
+   <b style="color:#e6ebf1">Preview controls</b><br>
+   Sidebar, dialogs and backend are mock-ups. The panel is the real integration code, fed by a simulated system (1&nbsp;s = 2&nbsp;min).
+   <label class="hc"><input type="checkbox" id="ro"> Read-only option</label>
+   <button class="hbtn" id="edit">Edit layout.json…</button>
+   <button class="hbtn" id="reset">Reset preview</button>
+  </div>
+  <a><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1a7 7 0 0 0-1-2.4l1.5-1.5-1.4-1.4-1.5 1.5a7 7 0 0 0-2.5-1V3h-2v2.1a7 7 0 0 0-2.4 1L6 4.7 4.6 6.1l1.5 1.5a7 7 0 0 0-1 2.4H3v2h2.1a7 7 0 0 0 1 2.4l-1.5 1.5L6 17.3l1.5-1.5a7 7 0 0 0 2.5 1V19h2v-2.1a7 7 0 0 0 2.4-1l1.5 1.5 1.4-1.4-1.5-1.5a7 7 0 0 0 1-2.5H21z"/></svg>Settings</a>
+ </nav>
+ <div class="scrim" id="scrim"></div>
+ <main><heating-panel id="panel"></heating-panel></main>
+</div>
+
+<dialog id="ed" class="ed">
+ <div class="mi-head"><h3>config/heating_panel/layout.json</h3><button id="ed-close" aria-label="Close">×</button></div>
+ <div class="mi-body"><textarea id="ed-text" spellcheck="false"></textarea>
+ <div class="mi-note">In Home Assistant you edit this file with the File editor or VS Code add-on, then press "Reload layout file" in setup mode (or call <code>heating_panel.reload</code>). Try breaking it to see the error report.</div>
+ <div style="display:flex;gap:8px;margin-top:12px"><button class="hbtn2" id="ed-save">Save &amp; reload</button><button class="hbtn2 sec" id="ed-demo">Restore demo layout</button></div></div>
+</dialog>
+<dialog id="mi">
+ <div class="mi-head"><h3 id="mi-title"></h3><button id="mi-close" aria-label="Close">×</button></div>
+ <div class="mi-body" id="mi-body"></div>
+</dialog>
+
+<script>/*__LIB__*/</script>
+<script>
+{
+  const sim = new HeatingSim();
+  const panel = document.getElementById('panel');
+  const history = {};
+  let states = {};
+
+  // ---- mock of the integration backend (websocket API) ----
+  const DEMO_LAYOUT = /*__DEMO_LAYOUT__*/null;
+  const SIM_BINDINGS = /*__SIM_BINDINGS__*/null;
+  const LS = { get(k) { try { return JSON.parse(localStorage.getItem('hp-' + k)); } catch (e) { return null; } },
+               set(k, v) { try { localStorage.setItem('hp-' + k, JSON.stringify(v)); } catch (e) {} } };
+  const backend = {
+    layoutText: LS.get('layout') || JSON.stringify(DEMO_LAYOUT, null, 1),
+    bindings: LS.get('bindings') || { ...SIM_BINDINGS },
+    readOnly: LS.get('ro') ?? false,
+    layout: null, errors: [], subs: new Set(),
+    load() {
+      try { this.layout = JSON.parse(this.layoutText); this.errors = []; }
+      catch (e) { this.layout = null; this.errors = [`heating_panel/layout.json is not valid JSON: ${e.message}`]; }
+      this.notify();
+    },
+    snapshot() { return { title: 'Heating', read_only: this.readOnly, layout_file: 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, errors: this.errors }; },
+    notify() { for (const cb of this.subs) cb(this.snapshot()); },
+    async ws(msg) {
+      switch (msg.type) {
+        case 'heating_panel/get': return this.snapshot();
+        case 'heating_panel/reload': this.load(); return null;
+        case 'heating_panel/set_binding':
+          if (msg.entity_id) this.bindings[msg.slot] = msg.entity_id; else delete this.bindings[msg.slot];
+          LS.set('bindings', this.bindings); this.notify(); return null;
+        default: throw { code: 'unknown_command', message: msg.type };
+      }
+    },
+  };
+  backend.load();
+
+  const hass = () => ({
+    states,
+    language: 'en',
+    user: { name: 'Preview', is_admin: true },
+    callService: async (domain, service, data) => { sim.call(domain, service, data); step(false); refreshDialog(); },
+    callWS: (msg) => backend.ws(msg),
+    connection: { subscribeMessage: async (cb, msg) => { backend.subs.add(cb); return () => backend.subs.delete(cb); } },
+  });
+
+  function step(advance = true) {
+    if (advance) sim.tick();
+    states = sim.entities();
+    for (const [id, st] of Object.entries(states)) {
+      if (!id.startsWith('sensor.')) continue;
+      const h = history[id] || (history[id] = []);
+      h.push(parseFloat(st.state)); if (h.length > 90) h.shift();
+    }
+    panel.hass = hass();
+  }
+
+  const mq = matchMedia('(max-width: 870px)');
+  const setNarrow = () => { panel.narrow = mq.matches; if (!mq.matches) shell.classList.remove('menu-open'); };
+  const shell = document.getElementById('shell');
+  mq.addEventListener('change', setNarrow);
+  panel.panel = { config: {} };
+  const ro = document.getElementById('ro'); ro.checked = backend.readOnly;
+  ro.onchange = () => { backend.readOnly = ro.checked; LS.set('ro', ro.checked); backend.notify(); };
+  const ed = document.getElementById('ed'), edText = document.getElementById('ed-text');
+  document.getElementById('edit').onclick = () => { edText.value = backend.layoutText; ed.showModal(); };
+  document.getElementById('ed-close').onclick = () => ed.close();
+  document.getElementById('ed-save').onclick = () => { backend.layoutText = edText.value; LS.set('layout', backend.layoutText); backend.load(); ed.close(); };
+  document.getElementById('ed-demo').onclick = () => { edText.value = JSON.stringify(DEMO_LAYOUT, null, 1); };
+  document.getElementById('reset').onclick = () => {
+    backend.layoutText = JSON.stringify(DEMO_LAYOUT, null, 1); backend.bindings = { ...SIM_BINDINGS }; backend.readOnly = false; ro.checked = false;
+    LS.set('layout', null); LS.set('bindings', null); LS.set('ro', false); backend.load();
+  };
+  setNarrow();
+  for (let i = 0; i < 20; i++) sim.tick();
+  step(false);
+  setInterval(step, 1000);
+
+  // Home Assistant events the panel fires
+  document.addEventListener('hass-toggle-menu', () => shell.classList.toggle('menu-open'));
+  document.getElementById('scrim').addEventListener('click', () => shell.classList.remove('menu-open'));
+
+  const dlg = document.getElementById('mi');
+  let openId = null;
+  document.addEventListener('hass-more-info', (e) => { openId = e.detail.entityId; refreshDialog(); if (!dlg.open) dlg.showModal(); });
+  document.getElementById('mi-close').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => { openId = null; });
+  setInterval(() => { if (openId && openId.startsWith('sensor.')) refreshDialog(); }, 1000);
+
+  function refreshDialog() {
+    if (!openId) return;
+    const st = states[openId];
+    const body = document.getElementById('mi-body');
+    document.getElementById('mi-title').textContent = st ? st.attributes.friendly_name : openId;
+    if (!st) { body.textContent = 'Entity not available.'; return; }
+    const domain = openId.split('.')[0], a = st.attributes;
+    let html = `<div class="mi-id"></div>`;
+    if (domain === 'sensor') {
+      const h = history[openId] || [];
+      const lo = Math.min(...h), hi = Math.max(...h), span = hi - lo || 1;
+      const pts = h.map((v, i) => `${(i / Math.max(1, h.length - 1)) * 360},${80 - ((v - lo) / span) * 70}`).join(' ');
+      html += `<div class="mi-big">${st.state}<small> ${a.unit_of_measurement || ''}</small></div>
+        <svg class="spark" viewBox="0 0 360 90" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#03a9f4" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+        <div class="mi-note">Last ${h.length} samples (simulated)</div>`;
+    } else if (domain === 'switch') {
+      html += `<div class="tgl"><button class="${st.state}" id="mi-tgl"><span>${st.state === 'on' ? 'On' : 'Off'}</span></button></div>`;
+    } else if (domain === 'select') {
+      html += `<div class="opts">${a.options.map((o) => `<button data-o="${o}" class="${o === st.state ? 'sel' : ''}">${o === 'dhw' ? 'Domestic hot water' : 'Buffer tank'}</button>`).join('')}</div>`;
+    } else if (domain === 'number') {
+      html += `<div class="mi-big">${st.state}<small> %</small></div><input id="mi-num" type="range" min="${a.min}" max="${a.max}" step="${a.step}" value="${st.state}">`;
+    }
+    if (domain !== 'sensor' && openId !== 'switch.heating_auto') html += `<div class="mi-note">Changing this switches the simulator's Auto mode off.</div>`;
+    body.innerHTML = html;
+    body.querySelector('.mi-id').textContent = openId;
+    const call = (d, s, data) => hass().callService(d, s, Object.assign({ entity_id: openId }, data));
+    body.querySelector('#mi-tgl')?.addEventListener('click', () => call('switch', 'toggle', {}));
+    body.querySelectorAll('[data-o]').forEach((b) => b.addEventListener('click', () => call('select', 'select_option', { option: b.dataset.o })));
+    body.querySelector('#mi-num')?.addEventListener('change', (e) => call('number', 'set_value', { value: e.target.value }));
+  }
+}
+</script>
+</body>
+</html>

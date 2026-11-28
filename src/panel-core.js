@@ -1,0 +1,564 @@
+/* <heating-panel> — Home Assistant custom panel.
+ *
+ * Data flow
+ *   layout.json (file in /config, no entity ids)  ─┐
+ *   bindings (slot -> entity_id, stored by HA)    ─┼─> integration ──websocket──> panel ──> SVG
+ *   options (title, read_only)                    ─┘
+ *
+ * The layout references inputs as "$slot". Slots are derived from the layout, and each
+ * gets a kind (temperature, on/off, percent, ...) from where it is used, so the setup
+ * mode can offer a filtered entity picker per slot.
+ */
+(function (root) {
+  const HC = root.HC;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+
+  // ---------------------------------------------------------------- layout schema
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge'];
+
+  function validateLayout(L) {
+    const errors = [];
+    if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'] };
+    if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
+    if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
+    if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.') };
+    const ids = new Set();
+    L.components.forEach((c, i) => {
+      const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
+      if (!c || typeof c !== 'object') return errors.push(`${at}: not an object.`);
+      if (!c.id) errors.push(`${at}: missing "id".`);
+      else if (ids.has(c.id)) errors.push(`${at}: duplicate id.`);
+      ids.add(c.id);
+      if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
+      if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+    });
+    (L.pipes || []).forEach((p, i) => {
+      const bad = pipeProblem(p);
+      if (bad) errors.push(`pipes[${i}]: ${bad}`);
+    });
+    return { fatal: false, errors };
+  }
+  function pipeProblem(p) {
+    if (!p || !Array.isArray(p.pts) || p.pts.length < 2) return '"pts" needs at least two points.';
+    for (let k = 0; k < p.pts.length; k++) {
+      const q = p.pts[k];
+      if (!Array.isArray(q) || !isNum(q[0]) || !isNum(q[1])) return `point ${k} is not [x, y].`;
+      if (k && q[0] !== p.pts[k - 1][0] && q[1] !== p.pts[k - 1][1]) return `segment ${k - 1}→${k} is diagonal; pipes must run horizontally or vertically.`;
+    }
+    if (p.kind && !['pipe', 'wire'].includes(p.kind)) return `unknown kind "${p.kind}".`;
+    return null;
+  }
+
+  // ---------------------------------------------------------------- slots
+  const PROP_KIND = {
+    t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
+    tOut: 'temperature', tFlow: 'temperature', tRet: 'temperature', temps: 'temperature', tc: 'temperature',
+    on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
+    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', cop: 'number', path: 'state', clock: 'any',
+  };
+  const OPTIONAL_PROPS = new Set(['speed', 'sun', 'cop', 'clock', 'auto', 'chip']);
+  const KINDS = {
+    temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
+    binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
+    percent: { label: 'percentage', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && st.attributes.unit_of_measurement === '%' },
+    power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
+    number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
+    state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
+    any: { label: 'entity', test: () => true },
+  };
+
+  function deriveSlots(L) {
+    const slots = new Map();
+    const add = (key, kind, owner, optional) => {
+      let s = slots.get(key);
+      if (!s) slots.set(key, s = { key, kind, owners: new Set(), optional: true, label: key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) });
+      if (s.kind === 'any' && kind !== 'any') s.kind = kind;
+      s.owners.add(owner);
+      if (!optional) s.optional = false;
+    };
+    const walk = (v, prop, owner, opt) => {
+      if (typeof v === 'string' && v[0] === '$') return add(v.slice(1), PROP_KIND[prop] || 'any', owner, opt);
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, prop, owner, opt || (prop === 'temps' && i === 1)));
+      if (!v || typeof v !== 'object') return;
+      if ('$' in v) {
+        const kind = v.eq !== undefined ? 'state' : (v.gt !== undefined || v.lt !== undefined) ? 'number'
+          : v.map && prop !== 'mode' ? 'state' : PROP_KIND[prop] || 'any';
+        return add(v.$, kind, owner, opt);
+      }
+      if (v.avg) return walk(v.avg, prop, owner, opt);
+      if (v.all) return walk(v.all, 'active', owner, opt);
+      if (v.tc) return walk(v.tc, 'tc', owner, opt);
+      for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
+    };
+    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) walk(v, k, c.id, OPTIONAL_PROPS.has(k));
+    for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
+    (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); });
+    for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
+    for (const [k] of L.chips || []) add(k, 'any', 'chips', true);
+    for (const [k, o] of Object.entries(L.slots || {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
+    return slots;
+  }
+
+  // ---------------------------------------------------------------- styles
+  const ICON = {
+    menu: 'M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z',
+    setup: 'M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z',
+    lock: 'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z',
+  };
+  const CSS = `
+:host{display:block;height:100%;background:var(--primary-background-color,#111418);color:var(--primary-text-color,#e6ebf1);
+ font-family:var(--paper-font-body1_-_font-family,Roboto,'Segoe UI',Helvetica,Arial,sans-serif);--hp-accent:var(--primary-color,#03a9f4)}
+*{box-sizing:border-box}
+.toolbar{height:56px;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;background:var(--app-header-background-color,#1c1f24);
+ color:var(--app-header-text-color,#fff);border-bottom:1px solid var(--divider-color,rgba(255,255,255,.08))}
+.title{font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon-btn{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}
+.icon-btn:hover{background:rgba(255,255,255,.08)} .icon-btn svg{width:22px;height:22px;fill:currentColor}
+.pill{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);border-radius:18px;padding:6px 12px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
+.pill.primary{background:var(--hp-accent);border-color:var(--hp-accent);color:#04202e;font-weight:600}
+.pill i{width:28px;height:16px;border-radius:8px;background:#555d69;position:relative}
+.pill i:after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .2s}
+.pill.on i{background:var(--hp-accent)} .pill.on i:after{left:14px}
+.ro{display:flex;align-items:center;gap:4px;font-size:12px;opacity:.7} .ro svg{width:14px;height:14px;fill:currentColor}
+.clock{font-size:13px;opacity:.75;font-variant-numeric:tabular-nums}
+.body{display:flex;height:calc(100% - 56px)}
+.content{flex:1;padding:16px;overflow:auto;position:relative}
+.card{background:#151b23;border-radius:var(--ha-card-border-radius,12px);border:1px solid rgba(255,255,255,.07);padding:8px;max-width:1400px;margin:0 auto;overflow-x:auto}
+.card>svg{display:block;width:100%;height:auto;min-width:760px}
+.hc-flow-js{animation:none}
+.comp{cursor:pointer} .comp:hover{filter:drop-shadow(0 0 6px rgba(255,255,255,.35))}
+.pipe.idle{opacity:.45}
+.outline{fill:none;stroke-width:2.5;pointer-events:none}
+.outline.missing{stroke:#ff6b6b;stroke-dasharray:8 6} .outline.ok{stroke:#3ddc84;stroke-opacity:.45} .outline.sel{stroke:var(--hp-accent);stroke-width:3.5}
+.banner{max-width:1400px;margin:0 auto 12px;padding:10px 14px;border-radius:10px;font-size:13px;line-height:1.45}
+.banner.err{background:#3a1d21;border:1px solid #7a3138} .banner.warn{background:#33301b;border:1px solid #6d6227}
+.banner ul{margin:6px 0 0;padding-left:18px} .banner button{margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;max-width:1400px;margin:12px auto 0}
+.chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:18px;background:var(--card-background-color,#1c2129);border:1px solid rgba(255,255,255,.08);cursor:pointer;font-size:13px;color:inherit;font-family:inherit}
+.chip b{font-weight:600} .chip .dot{width:8px;height:8px;border-radius:50%;background:#5b6573}
+.chip.on .dot{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.note{max-width:1400px;margin:10px auto 0;font-size:12px;opacity:.6}
+.pop{position:absolute;z-index:5;min-width:220px;max-width:300px;background:#232a33;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:13px}
+.pop h4{margin:0 0 6px;font-size:14px;font-weight:600} .pop .row{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+.pop .row span:first-child{opacity:.7} .pop .row b{font-variant-numeric:tabular-nums}
+aside{width:360px;flex:none;border-left:1px solid var(--divider-color,rgba(255,255,255,.08));background:var(--card-background-color,#1a1f26);display:flex;flex-direction:column;min-height:0}
+aside[hidden]{display:none}
+.side-head{padding:14px 16px 10px;border-bottom:1px solid rgba(255,255,255,.08)}
+.side-head h3{margin:0;font-size:16px;font-weight:600} .side-head .sub{font-size:12px;opacity:.7;margin-top:4px}
+.bar{height:6px;border-radius:3px;background:#2b323c;margin-top:8px;overflow:hidden} .bar i{display:block;height:100%;background:#3ddc84}
+.side-body{flex:1;overflow:auto;padding:8px 8px 16px}
+.sec{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.55;margin:14px 8px 6px}
+.slot{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer;width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.slot:hover{background:rgba(255,255,255,.05)}
+.slot .st{width:10px;height:10px;border-radius:50%;flex:none;background:#3ddc84} .slot.missing .st{background:#ff6b6b} .slot.opt .st{background:#5b6573}
+.slot .txt{flex:1;min-width:0} .slot .name{font-size:14px} .slot .ent{font-size:12px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .val{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums;white-space:nowrap}
+.linkbtn{border:0;background:transparent;color:var(--hp-accent);font:inherit;font-size:13px;cursor:pointer;padding:6px 8px}
+.search{width:calc(100% - 16px);margin:8px;height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#12161c;color:inherit;font:inherit;font-size:15px;padding:0 12px}
+.search:focus{outline:2px solid var(--hp-accent);border-color:transparent}
+.chk{display:flex;align-items:center;gap:8px;font-size:12px;opacity:.8;margin:0 10px 6px}
+.side-foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
+.empty{padding:20px 12px;opacity:.6;font-size:13px}
+@media(max-width:870px){
+ aside{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+}`;
+
+  // ---------------------------------------------------------------- panel
+  class HeatingPanel extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' });
+      this._setup = false; this._sel = null; this._pick = null; this._q = ''; this._all = false;
+      this._sig = {}; this._motion = new Map();
+      this.shadowRoot.innerHTML = `<style>${CSS}</style>
+<div class="toolbar" id="tb"></div>
+<div class="body"><div class="content" id="content"><div id="banner"></div><div class="card" id="card"></div>
+<div class="chips" id="chips"></div><div class="note" id="note"></div><div class="pop" id="pop" hidden></div></div>
+<aside id="side" hidden></aside></div>`;
+      this.$ = (id) => this.shadowRoot.getElementById(id);
+      this.shadowRoot.addEventListener('click', (e) => this._onClick(e));
+      this.shadowRoot.addEventListener('input', (e) => {
+        if (e.target.id === 'q') { this._q = e.target.value; this._renderPickList(); }
+        if (e.target.id === 'all') { this._all = e.target.checked; this._renderPickList(); }
+      });
+    }
+
+    set hass(h) { const first = !this._hass; this._hass = h; if (first) this._connect(); this._schedule(); }
+    get hass() { return this._hass; }
+    set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
+    set panel(p) { this._panel = p; }
+
+    async _connect() {
+      try {
+        this._setCfg(await this._hass.callWS({ type: 'heating_panel/get' }));
+        this._unsub = await this._hass.connection.subscribeMessage((c) => this._setCfg(c), { type: 'heating_panel/subscribe' });
+      } catch (e) {
+        this._setCfg({ title: 'Heating', errors: [`Cannot reach the heating_panel integration (${esc(e && (e.message || e.code) || e)}). Is it set up under Settings → Devices & services?`] });
+      }
+    }
+    disconnectedCallback() {
+      if (this._loop) cancelAnimationFrame(this._loop); this._loop = null;
+    }
+    connectedCallback() { if (this._motion.size) this._bindMotion(); }
+
+    _setCfg(cfg) {
+      this._cfg = cfg || {};
+      const L = this._cfg.layout;
+      const v = L ? validateLayout(L) : { fatal: true, errors: [] };
+      this._layoutOk = !v.fatal;
+      this._errors = [...(this._cfg.errors || []), ...v.errors];
+      this._slots = this._layoutOk ? deriveSlots(L) : new Map();
+      if (this._layoutOk) {
+        this._pipes = (L.pipes || []).map((p, i) => ({ p, i })).filter(({ p }) => !pipeProblem(p));
+        const paths = HC.routeWithHops(this._pipes.map((x) => x.p));
+        this._pipes.forEach((x, k) => { x.d = paths[k]; });
+      }
+      this._sig = {};
+      const pop = this.$('pop'); if (pop) pop.hidden = true;
+      this.$('card').hidden = !this._layoutOk;
+      this._renderSide();
+      this._schedule();
+    }
+
+    get _bindings() { return (this._cfg && this._cfg.bindings) || {}; }
+    get _isAdmin() { return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
+    get _readOnly() { return !!(this._cfg && this._cfg.read_only); }
+
+    _schedule() {
+      if (this._raf) return;
+      this._raf = requestAnimationFrame(() => { this._raf = null; this._render(); });
+    }
+
+    // ---- values ----
+    _state(key) { const id = this._bindings[key]; return id && this._hass && this._hass.states[id]; }
+    _val(key) {
+      const st = this._state(key);
+      if (!st || st.state === 'unavailable' || st.state === 'unknown') return null;
+      const v = st.state;
+      if (v === 'on') return true;
+      if (v === 'off') return false;
+      if (/^-?\d+(\.\d+)?$/.test(v)) {
+        const n = parseFloat(v);
+        return st.attributes.unit_of_measurement === 'kW' ? n * 1000 : n;
+      }
+      return v;
+    }
+    _r(x) {
+      const out = this._r0(x);
+      return out === undefined ? null : out;
+    }
+    _r0(x) {
+      if (typeof x === 'string' && x[0] === '$') return this._val(x.slice(1));
+      if (Array.isArray(x)) return x.map((v) => this._r(v));
+      if (x && typeof x === 'object') {
+        if ('$' in x) {
+          let v = this._val(x.$);
+          if (v === null) return null;
+          if (x.map) v = x.map[String(v)];
+          if (x.scale != null && isNum(v)) v *= x.scale;
+          if (x.eq !== undefined) v = v === x.eq;
+          if (x.gt !== undefined) v = v > x.gt;
+          if (x.lt !== undefined) v = v < x.lt;
+          return v;
+        }
+        if (x.avg) { const a = this._r(x.avg).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
+        if (x.all) return this._r(x.all).every(Boolean);
+        if (x.tc) return HC.tempColor(this._r(x.tc));
+        return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, this._r(v)]));
+      }
+      return x;
+    }
+    _fmtState(st) {
+      if (!st) return '–';
+      const u = st.attributes.unit_of_measurement;
+      return `${st.state}${u ? ` ${u}` : ''}`;
+    }
+    _missingRequired() {
+      return [...this._slots.values()].filter((s) => !s.optional && !this._hass?.states[this._bindings[s.key]]);
+    }
+
+    // ---- render ----
+    _render() {
+      if (!this._hass || !this._cfg) return;
+      this._renderToolbar();
+      this._renderBanner();
+      if (this._layoutOk) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; }
+      this._renderNote();
+    }
+    _once(part, sig, fn) { if (this._sig[part] === sig) return; this._sig[part] = sig; fn(); }
+
+    _renderToolbar() {
+      const L = this._cfg.layout || {}, H = L.header || {};
+      const clock = H.clock ? this._r(H.clock) : null, auto = H.auto ? this._r(H.auto) : null;
+      const sig = JSON.stringify([this._cfg.title, clock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin]);
+      this._once('tb', sig, () => {
+        this.$('tb').innerHTML = `
+${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg viewBox="0 0 24 24"><path d="${ICON.menu}"/></svg></button>` : ''}
+<div class="title">${esc(this._cfg.title || 'Heating')}${this._setup ? ' · Setup' : ''}</div>
+${clock != null && !this._setup ? `<span class="clock">${esc(clock)}</span>` : ''}
+${this._readOnly && !this._setup ? `<span class="ro" title="Read-only: the panel shows values but switches nothing"><svg viewBox="0 0 24 24"><path d="${ICON.lock}"/></svg>Read-only</span>` : ''}
+${auto != null && !this._setup && !this._readOnly ? `<button class="pill ${auto ? 'on' : ''}" data-action="auto"><i></i>Auto</button>` : ''}
+${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done">Done</button>'
+    : `<button class="icon-btn" data-action="setup" title="Setup: assign entities"><svg viewBox="0 0 24 24"><path d="${ICON.setup}"/></svg></button>`) : ''}`;
+      });
+    }
+
+    _renderBanner() {
+      const missing = this._layoutOk ? this._missingRequired() : [];
+      const sig = JSON.stringify([this._errors, missing.length, this._setup]);
+      this._once('banner', sig, () => {
+        let h = '';
+        if (this._errors.length) h += `<div class="banner err"><b>Layout problems</b> (fix <code>${esc(this._cfg.layout_file || 'layout.json')}</code>, then reload):<ul>${this._errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${this._isAdmin ? '<button class="pill" data-action="reload">Reload layout</button>' : ''}</div>`;
+        if (missing.length && !this._setup) h += `<div class="banner warn">${missing.length} required input${missing.length > 1 ? 's are' : ' is'} not assigned yet. The affected parts are shown without values.${this._isAdmin ? ' <button class="pill" data-action="setup">Open setup</button>' : ''}</div>`;
+        this.$('banner').innerHTML = h;
+      });
+    }
+
+    _renderSchematic() {
+      const L = this._cfg.layout;
+      const comps = L.components.map((c) => ({ c, p: this._r(c.props || {}) }));
+      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed) }));
+      const status = this._setup ? this._compStatus() : null;
+      const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20)]), status, this._sel]);
+      this._once('card', sig, () => {
+        const pipeSvg = pipes.map(({ p, i, d, t, on, sp }) => p.kind === 'wire'
+          ? `<g data-cid="pipe${i}">${HC.wire(d, { on })}</g>`
+          : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`).join('');
+        const compSvg = comps.map(({ c, p }) => {
+          let art, w = 80, h = 40;
+          try {
+            if (!TYPES.includes(c.type)) throw new Error('type');
+            const m = HC[c.type](p);
+            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
+            art = HC.place(m, c.x, c.y);
+          } catch (e) {
+            art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
+          }
+          const st = status && status[c.id];
+          const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
+          return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
+        }).join('');
+        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${pipeSvg}${compSvg}</svg>`;
+        this._bindMotion();
+        this._syncAnimations();
+      });
+    }
+    _compStatus() {
+      const st = {};
+      for (const c of this._cfg.layout.components) {
+        const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
+        st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
+      }
+      return st;
+    }
+
+    _renderChips() {
+      const chips = (this._cfg.layout.chips || []).map(([k, label]) => [k, label, this._val(k), this._state(k)]);
+      const sig = JSON.stringify(chips.map((c) => [c[0], c[1], c[2]]));
+      this._once('chips', sig, () => {
+        this.$('chips').innerHTML = chips.map(([k, label, v, st]) => {
+          const shown = typeof v === 'boolean' ? (v ? 'on' : 'off') : v == null ? '–'
+            : st && st.attributes.unit_of_measurement === 'W' && v >= 1000 ? `${(v / 1000).toFixed(1)} kW` : this._fmtState(st);
+          return `<button class="chip ${v === true ? 'on' : ''}" data-slot="${esc(k)}"><span class="dot"></span>${esc(label)} <b>${esc(shown)}</b></button>`;
+        }).join('');
+      });
+    }
+    _renderNote() {
+      const auto = this._cfg.layout && this._cfg.layout.header && this._cfg.layout.header.auto ? this._r(this._cfg.layout.header.auto) : null;
+      const txt = this._setup ? 'Click a component to assign its inputs. Values update live.'
+        : this._readOnly ? 'Read-only mode: click a component to see its values.'
+          : auto ? 'Auto mode drives the actuators. Clicking a component opens its entity.' : '';
+      this._once('note', txt, () => { this.$('note').textContent = txt; });
+    }
+
+    // ---- setup side panel ----
+    _renderSide() {
+      const side = this.$('side');
+      if (!this._setup || !this._layoutOk) { side.hidden = true; return; }
+      side.hidden = false;
+      const slots = [...this._slots.values()];
+      const req = slots.filter((s) => !s.optional);
+      const done = req.filter((s) => this._hass && this._hass.states[this._bindings[s.key]]).length;
+      const head = `<div class="side-head"><h3>Assign entities</h3><div class="sub">${done} of ${req.length} required inputs assigned · ${slots.length - req.length} optional</div><div class="bar"><i style="width:${req.length ? (100 * done / req.length).toFixed(0) : 100}%"></i></div></div>`;
+      const row = (s) => {
+        const id = this._bindings[s.key], st = id && this._hass && this._hass.states[id];
+        const cls = st ? '' : s.optional ? 'opt' : 'missing';
+        return `<button class="slot ${cls}" data-pick="${esc(s.key)}"><span class="st"></span><span class="txt"><div class="name">${esc(s.label)}${s.optional ? ' <small style="opacity:.5">optional</small>' : ''}</div>
+<div class="ent">${id ? esc(st ? `${st.attributes.friendly_name || id} · ${id}` : `${id} (not found)`) : `Not assigned · ${esc(KINDS[s.kind].label)}`}</div></span><span class="val">${st ? esc(this._fmtState(st)) : ''}</span></button>`;
+      };
+      let body;
+      if (this._pick) {
+        const s = this._slots.get(this._pick);
+        body = `<div class="side-head"><button class="linkbtn" data-action="back">‹ Back</button><h3>${esc(s.label)}</h3><div class="sub">${esc(this._usedBy(s))} · showing: ${esc(KINDS[s.kind].label)}</div></div>
+<input class="search" id="q" placeholder="Search entities" value="${esc(this._q)}" autocomplete="off">
+<label class="chk"><input type="checkbox" id="all" ${this._all ? 'checked' : ''}> Show all entities</label>
+<div class="side-body" id="plist"></div>
+<div class="side-foot">${this._bindings[s.key] ? `<button class="pill" data-clear="${esc(s.key)}">Remove assignment</button>` : ''}</div>`;
+        side.innerHTML = body;
+        this._renderPickList();
+        const q = this.$('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+        return;
+      }
+      if (this._sel) {
+        const c = this._cfg.layout.components.find((x) => x.id === this._sel);
+        const mine = slots.filter((s) => s.owners.has(this._sel));
+        body = `${head}<div class="side-body"><button class="linkbtn" data-action="all">‹ All inputs</button>
+<div class="sec">${esc(c ? `${c.id} · ${c.type}` : this._sel)}</div>${mine.length ? mine.map(row).join('') : '<div class="empty">This component has no inputs.</div>'}</div>`;
+      } else {
+        const missing = slots.filter((s) => !s.optional && !(this._hass && this._hass.states[this._bindings[s.key]]));
+        const rest = slots.filter((s) => !missing.includes(s));
+        const orphans = Object.keys(this._bindings).filter((k) => !this._slots.has(k));
+        body = `${head}<div class="side-body">
+${missing.length ? `<div class="sec">Missing</div>${missing.map(row).join('')}` : ''}
+<div class="sec">Inputs</div>${rest.map(row).join('')}
+${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((k) => `<div class="slot opt"><span class="st"></span><span class="txt"><div class="name">${esc(k)}</div><div class="ent">${esc(this._bindings[k])}</div></span><button class="linkbtn" data-clear="${esc(k)}">Remove</button></div>`).join('')}` : ''}
+</div>`;
+      }
+      side.innerHTML = `${body}<div class="side-foot"><button class="pill" data-action="reload">Reload layout file</button><button class="pill primary" data-action="done">Done</button></div>`;
+    }
+    _renderPickList() {
+      const list = this.$('plist'); if (!list) return;
+      const s = this._slots.get(this._pick), test = KINDS[s.kind].test, q = this._q.trim().toLowerCase();
+      const cur = this._bindings[s.key];
+      const items = Object.entries(this._hass.states)
+        .filter(([id, st]) => (this._all || test(id, st)) && (!q || id.toLowerCase().includes(q) || String(st.attributes.friendly_name || '').toLowerCase().includes(q)))
+        .sort((a, b) => (a[0] === cur ? -1 : b[0] === cur ? 1 : a[0].localeCompare(b[0]))).slice(0, 80);
+      list.innerHTML = items.length ? items.map(([id, st]) => `<button class="slot ${id === cur ? '' : 'opt'}" data-choose="${esc(id)}"><span class="st"></span><span class="txt"><div class="name">${esc(st.attributes.friendly_name || id)}</div><div class="ent">${esc(id)}</div></span><span class="val">${esc(this._fmtState(st))}</span></button>`).join('')
+        : `<div class="empty">No matching ${esc(KINDS[s.kind].label)}. Tick "Show all entities" to choose any entity.</div>`;
+    }
+
+    _usedBy(s) {
+      const own = [...s.owners];
+      const comps = own.filter((o) => !/^pipe \d+$/.test(o) && o !== 'chips' && o !== 'header');
+      const pipes = own.length - comps.length - own.filter((o) => o === 'chips' || o === 'header').length;
+      return `Used by ${comps.join(', ') || 'no component'}${pipes ? ` and ${pipes} pipe${pipes > 1 ? 's' : ''}` : ''}`;
+    }
+
+    async _setBinding(slot, entityId) {
+      try { await this._hass.callWS({ type: 'heating_panel/set_binding', slot, entity_id: entityId }); } catch (e) { alertInPanel(this, `Could not save: ${e.message || e.code || e}`); }
+    }
+
+    // ---- popover (read-only info) ----
+    _showPop(compId, ev) {
+      const pop = this.$('pop'), content = this.$('content');
+      const slots = [...this._slots.values()].filter((s) => s.owners.has(compId) || s.key === compId);
+      const c = this._cfg.layout.components.find((x) => x.id === compId);
+      const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
+      pop.innerHTML = `<h4>${esc(title)}</h4>${slots.map((s) => `<div class="row"><span>${esc(s.label)}</span><b>${esc(this._fmtState(this._state(s.key)))}</b></div>`).join('') || '<div class="row"><span>No inputs</span></div>'}`;
+      const r = content.getBoundingClientRect();
+      pop.hidden = false;
+      const x = Math.min(ev.clientX - r.left + content.scrollLeft + 12, content.scrollWidth - pop.offsetWidth - 8);
+      pop.style.left = `${Math.max(8, x)}px`; pop.style.top = `${ev.clientY - r.top + content.scrollTop + 12}px`;
+    }
+
+    // ---- events ----
+    _onClick(e) {
+      const path = e.composedPath();
+      const pick = (attr) => path.find((n) => n.dataset && n.dataset[attr] !== undefined);
+      const pop = this.$('pop');
+      if (!path.includes(pop)) pop.hidden = true;
+      const a = pick('action');
+      if (a) {
+        const act = a.dataset.action;
+        if (act === 'menu') return this._fire('hass-toggle-menu', {});
+        if (act === 'auto') return this._hass.callService('switch', 'toggle', { entity_id: this._bindings.auto });
+        if (act === 'setup') { this._setup = true; this._sel = null; this._pick = null; this._sig = {}; this._renderSide(); return this._schedule(); }
+        if (act === 'done') { this._setup = false; this._sel = null; this._pick = null; this._sig = {}; this._renderSide(); return this._schedule(); }
+        if (act === 'reload') return this._hass.callWS({ type: 'heating_panel/reload' }).catch((err) => alertInPanel(this, err.message || err));
+        if (act === 'back') { this._pick = null; return this._renderSide(); }
+        if (act === 'all') { this._sel = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
+      }
+      const pk = pick('pick'); if (pk) { this._pick = pk.dataset.pick; this._q = ''; this._all = false; return this._renderSide(); }
+      const ch = pick('choose'); if (ch) { const slot = this._pick; this._pick = null; return this._setBinding(slot, ch.dataset.choose); }
+      const cl = pick('clear'); if (cl) { this._pick = null; return this._setBinding(cl.dataset.clear, null); }
+      const chip = pick('slot');
+      if (chip) {
+        const key = chip.dataset.slot;
+        if (this._setup) { this._pick = key; this._q = ''; return this._renderSide(); }
+        if (this._readOnly || !this._bindings[key]) return this._showPop(key, e);
+        return this._fire('hass-more-info', { entityId: this._bindings[key] });
+      }
+      const comp = path.find((n) => n.classList && n.classList.contains('comp'));
+      if (comp) {
+        const cid = comp.dataset.cid;
+        if (this._setup) { this._sel = cid; this._pick = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
+        const c = this._cfg.layout.components.find((x) => x.id === cid);
+        const ent = c && c.more && this._bindings[c.more];
+        if (this._readOnly || !ent) return this._showPop(cid, e);
+        return this._fire('hass-more-info', { entityId: ent });
+      }
+    }
+    _fire(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })); }
+
+    // ---- motion engine ----
+    // Variable-speed motion (impellers, fans, flow dots) is integrated in JS:
+    // phase += rate * dt, with the rate easing toward its target. Each moving part
+    // has a stable key (component id + kind + index), so its phase survives
+    // re-renders and speed changes; pumps spin up and coast down smoothly.
+    _bindMotion() {
+      for (const st of this._motion.values()) st.el = null;
+      this.shadowRoot.querySelectorAll('[data-cid]').forEach((w) => {
+        const n = { rot: 0, flow: 0 };
+        w.querySelectorAll('.hc-rot, .hc-flow').forEach((el) => {
+          const rot = el.classList.contains('hc-rot');
+          const kind = rot ? 'rot' : 'flow';
+          const key = `${w.dataset.cid}:${kind}:${n[kind]++}`;
+          const d = parseFloat(el.style.getPropertyValue('--d')) || 0;
+          let target = 0;
+          if (rot) {
+            if (el.classList.contains('hc-spin') && d) target = 360 / d;
+            el.classList.remove('hc-spin');
+          } else {
+            target = d ? 12 / d : 0;
+            if (el.classList.contains('hc-rev')) target = -target;
+            el.classList.remove('hc-flow', 'hc-rev');
+            el.classList.add('hc-flow-js');
+          }
+          let st = this._motion.get(key);
+          if (!st) { st = { phase: Math.random() * (rot ? 360 : 12), rate: rot ? 0 : target }; this._motion.set(key, st); }
+          Object.assign(st, { el, rot, target });
+          this._applyMotion(st);
+        });
+      });
+      for (const [k, st] of this._motion) if (!st.el && Math.abs(st.rate) < 0.5) this._motion.delete(k);
+      if (!this._loop && this.isConnected) {
+        let last = performance.now();
+        const frame = (t) => {
+          const dt = Math.min(0.1, (t - last) / 1000); last = t;
+          for (const st of this._motion.values()) {
+            const tau = st.rot ? 0.7 : 0.25; // spin-up / coast-down time constant (s)
+            st.rate += (st.target - st.rate) * Math.min(1, dt / tau);
+            st.phase += st.rate * dt;
+            if (st.el) this._applyMotion(st);
+          }
+          this._loop = this.isConnected ? requestAnimationFrame(frame) : null;
+        };
+        this._loop = requestAnimationFrame(frame);
+      }
+    }
+    _applyMotion(st) {
+      if (st.rot) st.el.style.transform = `rotate(${(st.phase % 360).toFixed(2)}deg)`;
+      else st.el.style.strokeDashoffset = (-(st.phase % 12)).toFixed(2);
+    }
+    // constant-speed decorative animations (flames, pulses, heat waves): phase = global clock
+    _syncAnimations() {
+      const now = performance.now() / 1000;
+      this.shadowRoot.querySelectorAll('.hc-flick, .hc-pulse, .hc-rise, .hc-sweep').forEach((el) => {
+        const d = parseFloat(getComputedStyle(el).animationDuration);
+        if (!d) return;
+        const own = parseFloat(el.style.animationDelay) || 0;
+        el.style.animationDelay = `${(own - (now % d)).toFixed(3)}s`;
+      });
+    }
+  }
+
+  function alertInPanel(panel, msg) {
+    const b = panel.$('banner');
+    b.insertAdjacentHTML('afterbegin', `<div class="banner err">${esc(msg)}</div>`);
+    panel._sig.banner = 'x';
+  }
+
+  if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
+  root.HeatingPanelLib = { validateLayout, deriveSlots, KINDS, TYPES };
+})(typeof window !== 'undefined' ? window : globalThis);

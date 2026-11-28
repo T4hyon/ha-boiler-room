@@ -1,0 +1,9 @@
+# Minimal Home Assistant config for testing the heating panel.
+# The panel itself is set up in the UI:
+#   Settings → Devices & services → Add integration → "Heating Panel"
+default_config:
+
+logger:
+  default: warning
+  logs:
+    custom_components.heating_panel: debug

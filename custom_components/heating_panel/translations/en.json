@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heating panel",
+        "description": "Adds an animated heating schematic to the sidebar. The drawing is a JSON file in your config folder; if it does not exist yet, a demo layout is created there.",
+        "data": {
+          "title": "Sidebar title",
+          "layout_file": "Layout file (relative to /config)",
+          "read_only": "Read-only (the panel shows values but switches nothing)",
+          "simulate": "Create a simulated demo heating system"
+        }
+      }
+    },
+    "error": { "bad_path": "Use a relative path inside /config ending in .json" },
+    "abort": { "already_configured": "The heating panel is already set up." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Heating panel options",
+        "data": {
+          "title": "Sidebar title",
+          "layout_file": "Layout file (relative to /config)",
+          "read_only": "Read-only (the panel shows values but switches nothing)",
+          "simulate": "Create a simulated demo heating system"
+        }
+      }
+    },
+    "error": { "bad_path": "Use a relative path inside /config ending in .json" }
+  },
+  "services": {
+    "reload": { "name": "Reload layout", "description": "Re-read the layout JSON file and update all open heating panels." }
+  }
+}

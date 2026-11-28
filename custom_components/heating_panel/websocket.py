@@ -1,0 +1,77 @@
+"""Websocket API used by the panel."""
+from __future__ import annotations
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+
+from .const import DOMAIN
+
+
+def _mgr(hass: HomeAssistant):
+    return hass.data.get(DOMAIN)
+
+
+@callback
+def async_register(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_set_binding)
+    websocket_api.async_register_command(hass, ws_reload)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_panel/get"})
+@callback
+def ws_get(hass, connection, msg):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    connection.send_result(msg["id"], mgr.snapshot())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_panel/subscribe"})
+@callback
+def ws_subscribe(hass, connection, msg):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+
+    @callback
+    def forward() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], mgr.snapshot()))
+
+    connection.subscriptions[msg["id"]] = mgr.add_listener(forward)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heating_panel/set_binding",
+        vol.Required("slot"): str,
+        vol.Optional("entity_id"): vol.Any(None, str),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_binding(hass, connection, msg):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    await mgr.async_set_binding(msg["slot"], msg.get("entity_id"))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_panel/reload"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_reload(hass, connection, msg):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    await mgr.async_load_layout()
+    connection.send_result(msg["id"])
