@@ -27,5 +27,11 @@
  "valve_hp": "select.heating_valve_hp",
  "mixer": "number.heating_mixer",
  "pressure_heating": "sensor.heating_pressure_heating",
- "pressure_solar": "sensor.heating_pressure_solar"
+ "pressure_solar": "sensor.heating_pressure_solar",
+ "fw_hot": "sensor.heating_fw_hot",
+ "fw_cold": "sensor.heating_fw_cold",
+ "fw_return": "sensor.heating_fw_return",
+ "fw_flow": "sensor.heating_fw_flow",
+ "fw_pump_speed": "sensor.heating_fw_pump_speed",
+ "rod_power": "sensor.heating_rod_power"
 }

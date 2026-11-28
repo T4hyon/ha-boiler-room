@@ -19,7 +19,8 @@ class HeatingSim:
         self.minutes = 9 * 60
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
-                      vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2)
+                      vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
+                      rod=0.0, tap=0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
         self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True)
         self._listeners: list[Callable[[], None]] = []
 
@@ -125,6 +126,31 @@ class HeatingSim:
             s["dt"] -= 1.2
             s["db"] -= 3
         s["db"] = min(s["db"], s["dt"])
+
+        # fresh-water station: random tapping; primary pump follows the tap flow
+        if s["tap"] > 0:
+            s["tap"] -= 1
+        elif random.random() < 0.05:
+            s["tap"] = 2 + random.randrange(5)
+        if s["tap"] > 0:
+            s["fwFlow"] = 6 + random.random() * 6
+            s["fwHot"] = min(s["bt"] - 3, 50)
+            s["fwRet"] = s["fwCold"] + 9
+            s["bt"] -= 0.025 * s["fwFlow"]
+            s["bb"] += (s["fwRet"] - s["bb"]) * 0.03
+            s["vfw"] = _clamp(35 + s["fwFlow"] * 5, 30, 100)
+        else:
+            s["fwFlow"] = 0.0
+            s["vfw"] = 0.0
+            s["fwHot"] += (25 - s["fwHot"]) * 0.08
+            s["fwRet"] += (25 - s["fwRet"]) * 0.08
+
+        # PV heating rod: surplus after house load and heat pump
+        surplus = s["pv"] - 450 - (1800 if a["hp"] else 0)
+        s["rod"] = min(3000, surplus) if (s["bt"] < 80 and surplus > 100) else 0.0
+        if s["rod"]:
+            s["bt"] += s["rod"] / 3000 * 0.35
+            s["bm"] += s["rod"] / 3000 * 0.15
 
         # pressures (bar): thermal expansion of the water + sensor noise
         s["ph"] = 1.35 + ((s["bt"] + s["bm"] + s["bb"]) / 3 - 30) * 0.012 + (random.random() - 0.5) * 0.02

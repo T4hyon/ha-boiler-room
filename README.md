@@ -86,7 +86,7 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "sensorStyle": "badge",                                      // badge (inside) | side | none
   "coils": [ { "t": "$hp_flow", "active": "$hp_dhw" },          // 0, 1 or 2 coils; y/turns/pitch optional
              { "t": "$collector", "active": "$pump_solar", "side": "right" } ],
-  "heater": { "on": "$heating_rod", "y": 0.45 }                // optional electric heating rod
+  "heater": { "power": "$rod_power", "maxPower": 3000 }         // optional heating rod: "on" (switch) or "power" (W)
 }
 ```
 

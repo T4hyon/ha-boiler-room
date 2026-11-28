@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator'];
 
   function validateLayout(L) {
     const errors = [];
@@ -346,7 +346,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
         const pipeSvg = pipes.map(({ p, i, d, t, on, sp }) => p.kind === 'wire'
-          ? `<g data-cid="pipe${i}">${HC.wire(d, { on })}</g>`
+          ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8 })}</g>`
           : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`).join('');
         const compSvg = comps.map(({ c, p }) => {
           let art, w = 80, h = 40;

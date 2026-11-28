@@ -232,21 +232,32 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
       if (c.active) coilSvg += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
     });
 
-    // electric heating rod
+    // electric heating rod — heater: { on, power (W), maxPower (W), y, side, showPower }
     let rod = '', flange = '';
     if (heater) {
-      const on = !!heater.on, right = heater.side === 'right';
+      const pw = num(heater.power) ? heater.power : null;
+      const maxP = heater.maxPower || 3000;
+      const on = pw != null ? pw > 20 : !!heater.on;
+      const k = !on ? 0 : pw != null ? Math.max(0.15, Math.min(1, pw / maxP)) : 1;
+      const right = heater.side === 'right';
       const y = Y + h * (heater.y != null ? heater.y : 0.42);
       const x0 = right ? X + w : X, dir = right ? -1 : 1, len = Math.min(w * 0.6, 90);
       let d = `M${x0} ${y} h${dir * 10}`;
-      for (let k = 0; k < Math.floor((len - 14) / 8); k++) d += ` l${dir * 4} ${k % 2 ? 5 : -5} l${dir * 4} ${k % 2 ? -5 : 5}`;
-      const col = on ? '#ff7a1a' : '#7d8794';
-      rod = `${on ? `<path class="hc-pulse" d="${d}" fill="none" stroke="#ffb15c" stroke-width="7" stroke-linejoin="round" opacity=".35"/>` : ''}
+      for (let i = 0; i < Math.floor((len - 14) / 8); i++) d += ` l${dir * 4} ${i % 2 ? 5 : -5} l${dir * 4} ${i % 2 ? -5 : 5}`;
+      // colour: grey (off) -> dark orange (low) -> bright yellow-orange (full)
+      const col = !on ? '#7d8794' : rgb([255, 90 + 120 * k, 26 + 40 * k]);
+      rod = `${on ? `<path d="${d}" fill="none" stroke="#ffb15c" stroke-width="${6 + 8 * k}" stroke-linejoin="round" opacity="${(0.15 + 0.35 * k).toFixed(2)}" filter="url(#${g}b)"/>` : ''}
 <path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="5" stroke-linejoin="round"/>
 <path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
       const fx = right ? X + w - 4 : X - 10;
       flange = `<rect x="${fx}" y="${y - 10}" width="14" height="20" rx="3" fill="#4a5361" stroke="#9aa6b5" stroke-opacity=".6"/>
 <path d="M${fx + 8} ${y - 6}l-4 6h3l-2 5 5-7h-3l2-4z" fill="${on ? '#ffcc33' : '#7d8794'}"/>`;
+      if (pw != null && heater.showPower !== false) {
+        const txt = pw >= 1000 ? `${(pw / 1000).toFixed(2)} kW` : `${Math.round(pw)} W`;
+        const bx = right ? X + w - 72 : X + 8;
+        flange += `<rect x="${bx}" y="${y - 31}" width="64" height="17" rx="8.5" fill="#0e131a" fill-opacity=".88" stroke="${on ? '#d9a91c' : '#3e4754'}"/>
+<text x="${bx + 32}" y="${y - 19}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${on ? '#ffd76a' : '#8f9bab'}">${txt}</text>`;
+      }
     }
 
     // sensors
@@ -273,6 +284,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
   <stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
  </linearGradient>
  <clipPath id="${g}c"><rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>
+ <filter id="${g}b" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.5"/></filter>
 </defs>
 <rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" fill="#000" opacity=".35"/>
 <rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g})"/>
@@ -291,8 +303,9 @@ ${sens}`);
    * Secondary (e.g. drinking water) on the right: in bottom [130,115], out top [130,35].
    * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C.
    */
-  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1 } = {}) {
+  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false } = {}) {
     const g = uid('hx');
+    // mirror: primary on the right, secondary on the left (ports mirrored at x = 130 - x)
     const plates = [];
     const n = 11;
     for (let i = 0; i < n; i++) {
@@ -308,6 +321,7 @@ ${on ? `<path class="hc-flow${rev ? ' hc-rev' : ''}" style="--d:${(0.9 / Math.ma
  <linearGradient id="${g}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tSout)}"/><stop offset="1" stop-color="${tempColor(tSin)}"/></linearGradient>
  <linearGradient id="${g}b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5b6573"/><stop offset=".5" stop-color="#8d98a6"/><stop offset="1" stop-color="#4a5361"/></linearGradient>
 </defs>
+<g${mirror ? ' transform="translate(130 0) scale(-1 1)"' : ''}>
 ${pipe('M0 35H36', tPin, primary, speedP)}
 ${pipe('M36 115H0', tPout, primary, speedP)}
 ${pipe('M130 115H94', tSin, secondary, speedS)}
@@ -318,10 +332,11 @@ ${pipe('M94 35H130', tSout, secondary, speedS)}
 <g opacity="${primary || secondary ? 1 : 0.6}">${plates.join('')}</g>
 <rect x="34" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="34" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 <rect x="87" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="87" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
-<text x="1" y="27" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPin)}</text>
-<text x="1" y="130" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPout)}</text>
-<text x="129" y="27" text-anchor="end" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSout)}</text>
-<text x="129" y="130" text-anchor="end" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSin)}</text>
+</g>
+<text x="${mirror ? 129 : 1}" y="27" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPin)}</text>
+<text x="${mirror ? 129 : 1}" y="130" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPout)}</text>
+<text x="${mirror ? 1 : 129}" y="27" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSout)}</text>
+<text x="${mirror ? 1 : 129}" y="130" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSin)}</text>
 ${label ? `<text x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
@@ -562,6 +577,25 @@ ${compact ? '' : `<text x="50" y="82" text-anchor="middle" class="hc-txt" font-s
 ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" font-size="6.5" fill="#8f9bab">${label}</text>` : ''}`);
   }
 
+  // ---------- PV power controller for a heating rod (e.g. Ohmpilot, ELWA) ----------
+  /** power in W, maxPower in W. Wire ports: left [0, 36], right [110, 36]. */
+  function regulator({ power = null, maxPower = 3000, label = 'PV heater' } = {}) {
+    const g = uid('rg');
+    const known = num(power), on = known && power > 20;
+    const k = known ? Math.max(0, Math.min(1, power / maxPower)) : 0;
+    const txt = !known ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
+    return svg('0 0 110 72', `
+<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5361"/><stop offset="1" stop-color="#2b313b"/></linearGradient></defs>
+<path d="M0 36H12M98 36H110" stroke="${on ? '#d9a91c' : '#4d4a3c'}" stroke-width="3"/>
+<rect x="13" y="7" width="86" height="62" rx="8" fill="#000" opacity=".35"/>
+<rect x="10" y="4" width="90" height="62" rx="8" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45"/>
+<path d="M22 13l-6 10h5l-3 8 8-11h-5l3-7z" fill="${on ? '#ffcc33' : '#6b7480'}"/>
+<text x="33" y="22" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>
+<text x="55" y="44" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="${on ? '#ffd76a' : '#8f9bab'}">${txt}</text>
+<rect x="18" y="52" width="74" height="6" rx="3" fill="#161b22"/>
+<rect x="18" y="52" width="${(74 * k).toFixed(1)}" height="6" rx="3" fill="#ffb020"/>`);
+  }
+
   // ---------- pipe crossing demo ----------
   function crossing({ flowH = 0, flowV = 0, tH = 55, tV = 30 } = {}) {
     return svg('0 0 260 150', `
@@ -632,7 +666,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
@@ -643,7 +677,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       collector: { out: [156, 36], in: [156, 158] },
       heatpump: { flow: [0, 134], return: [0, 152] },
       vessel: { port: [42, 144] },
-      hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] },
+      hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] }, // mirror: x -> 130 - x
+      regulator: { left: [0, 36], right: [110, 36] },
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

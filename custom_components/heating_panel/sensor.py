@@ -13,6 +13,8 @@ TEMPS = [
     ("buffer_bottom", "Buffer bottom", "bb"), ("dhw_top", "DHW top", "dt"), ("dhw_bottom", "DHW bottom", "db"),
     ("boiler", "Boiler", "boil"), ("hp_flow", "Heat pump flow", "hpf"), ("hp_return", "Heat pump return", "hpr"),
     ("outdoor", "Outdoor", "out"), ("flow", "Heating flow", "flow"), ("return", "Heating return", "ret"),
+    ("fw_hot", "Fresh water hot", "fwHot"), ("fw_cold", "Fresh water cold", "fwCold"),
+    ("fw_return", "Fresh water primary return", "fwRet"),
 ]
 
 
@@ -29,7 +31,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ("pump_solar_speed", "Solar pump speed", "vsol"),
         ("pump_heating_speed", "Heating pump speed", "vhc"),
         ("pump_boiler_speed", "Boiler pump speed", "vboil"),
+        ("fw_pump_speed", "Fresh water pump speed", "vfw"),
     )]
+    ents += [FlowSensor(sim), RodSensor(sim)]
     async_add_entities(ents)
 
 
@@ -118,3 +122,29 @@ class PressureSensor(SimEntity, SensorEntity):
     @property
     def native_value(self):
         return round(self.sim.s[self._field], 2)
+
+
+class FlowSensor(SimEntity, SensorEntity):
+    _attr_native_unit_of_measurement = "L/min"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, sim):
+        super().__init__(sim, "sensor", "fw_flow", "Fresh water flow")
+
+    @property
+    def native_value(self):
+        return round(self.sim.s["fwFlow"], 1)
+
+
+class RodSensor(SimEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self, sim):
+        super().__init__(sim, "sensor", "rod_power", "Heating rod power")
+
+    @property
+    def native_value(self):
+        return round(self.sim.s["rod"])

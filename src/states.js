@@ -36,6 +36,8 @@
     { id: 'buffer2', title: 'Storage tank – coils and heating rod', states: [
       ['coil', 'Buffer, solar coil active', () => HC.tank({ label: '800 l Buffer', sensors: { top: 52, mid: 45, bottom: 38 }, coils: [{ t: 62, active: true }] })],
       ['rod', 'Buffer, heating rod on', () => HC.tank({ label: '800 l Buffer', sensors: { top: 58, bottom: 34 }, heater: { on: true } })],
+      ['rod-low', 'PV rod, 600 W', () => HC.tank({ label: '800 l Buffer', sensors: { top: 55, bottom: 32 }, heater: { power: 600, side: 'right' } })],
+      ['rod-full', 'PV rod, 2.9 kW', () => HC.tank({ label: '800 l Buffer', sensors: { top: 62, bottom: 36 }, heater: { power: 2900, side: 'right' } })],
       ['coilrod', 'Coil + heating rod (off)', () => HC.tank({ label: '800 l Buffer', sensors: { top: 50, bottom: 30 }, coils: [{ t: 40 }], heater: { on: false } })],
     ] },
     { id: 'dhw', title: 'Hot water tank (DHW)', states: [
@@ -48,6 +50,7 @@
       ['idle', 'Idle', () => HC.hx({ tPin: 48, tPout: 45, tSin: 14, tSout: 30, label: 'Fresh water' })],
       ['primary', 'Primary pump only', () => HC.hx({ primary: true, tPin: 60, tPout: 52, tSin: 14, tSout: 35, label: 'Fresh water' })],
       ['tapping', 'Hot water tapping', () => HC.hx({ primary: true, secondary: true, tPin: 60, tPout: 22, tSin: 12, tSout: 50, label: 'Fresh water' })],
+      ['mirror', 'Mirrored (primary right)', () => HC.hx({ mirror: true, primary: true, secondary: true, tPin: 60, tPout: 22, tSin: 12, tSout: 50, label: 'Fresh water' })],
     ] },
     { id: 'collector', title: 'Solar collector', states: [
       ['night', 'Night', () => HC.collector({ tTop: 6, tBot: 5, sun: 0 })],
@@ -73,6 +76,11 @@
       ['low', 'Too low – 0.7 bar', () => HC.gauge({ p: 0.7, label: 'Heating' })],
       ['relief', 'At relief valve – 3.1 bar', () => HC.gauge({ p: 3.1, label: 'Heating' })],
       ['solar', 'Solar – 3.4 bar', () => HC.gauge({ p: 3.4, min: 2.5, max: 4.5, relief: 6, scaleMax: 8, label: 'Solar' })],
+    ] },
+    { id: 'regulator', title: 'PV power controller (for heating rod)', states: [
+      ['off', 'No surplus', () => HC.regulator({ power: 0 })],
+      ['low', '650 W', () => HC.regulator({ power: 650 })],
+      ['full', '2.85 kW', () => HC.regulator({ power: 2850 })],
     ] },
     { id: 'radiator', title: 'Radiator', states: [
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],

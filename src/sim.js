@@ -10,7 +10,8 @@
     constructor() {
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
-        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2 };
+        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
+        rod: 0, tap: 0, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
       this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true };
     }
 
@@ -84,6 +85,23 @@
       if (Math.random() < 0.04) { s.dt -= 1.2; s.db -= 3; }
       s.db = Math.min(s.db, s.dt);
 
+      // fresh-water station: random tapping; primary pump follows the tap flow
+      if (s.tap > 0) s.tap--; else if (Math.random() < 0.05) s.tap = 2 + Math.floor(Math.random() * 5);
+      if (s.tap > 0) {
+        s.fwFlow = 6 + Math.random() * 6;
+        s.fwHot = Math.min(s.bt - 3, 50); s.fwRet = s.fwCold + 9;
+        s.bt -= 0.025 * s.fwFlow; s.bb += (s.fwRet - s.bb) * 0.03;
+        s.vfw = clamp(35 + s.fwFlow * 5, 30, 100);
+      } else {
+        s.fwFlow = 0; s.vfw = 0;
+        s.fwHot += (25 - s.fwHot) * 0.08; s.fwRet += (25 - s.fwRet) * 0.08;
+      }
+
+      // PV heating rod: surplus after house load and heat pump
+      const surplus = s.pv - 450 - (a.hp ? 1800 : 0);
+      s.rod = s.bt < 80 && surplus > 100 ? Math.min(3000, surplus) : 0;
+      if (s.rod) { s.bt += s.rod / 3000 * 0.35; s.bm += s.rod / 3000 * 0.15; }
+
       // pressures (bar): thermal expansion of the water + sensor noise
       s.ph = 1.35 + ((s.bt + s.bm + s.bb) / 3 - 30) * 0.012 + (Math.random() - 0.5) * 0.02;
       s.ps = 2.9 + (s.col - 20) * 0.012 + (a.psol ? 0.15 : 0) + (Math.random() - 0.5) * 0.02;
@@ -105,6 +123,10 @@
         ['sensor.heating_pump_boiler_speed', { state: String(Math.round(s.vboil)), attributes: { friendly_name: 'Boiler pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pressure_heating', { state: s.ph.toFixed(2), attributes: { friendly_name: 'Heating circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
         ['sensor.heating_pressure_solar', { state: s.ps.toFixed(2), attributes: { friendly_name: 'Solar circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
+        t('fw_hot', 'Fresh water hot', s.fwHot), t('fw_cold', 'Fresh water cold', s.fwCold), t('fw_return', 'Fresh water primary return', s.fwRet),
+        ['sensor.heating_fw_flow', { state: s.fwFlow.toFixed(1), attributes: { friendly_name: 'Fresh water flow', unit_of_measurement: 'L/min' } }],
+        ['sensor.heating_fw_pump_speed', { state: String(Math.round(s.vfw)), attributes: { friendly_name: 'Fresh water pump speed', unit_of_measurement: '%' } }],
+        ['sensor.heating_rod_power', { state: String(Math.round(s.rod)), attributes: { friendly_name: 'Heating rod power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_pv_power', { state: String(Math.round(s.pv)), attributes: { friendly_name: 'PV power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_sun', { state: String(Math.round(s.sun * 100)), attributes: { friendly_name: 'Irradiance', unit_of_measurement: '%' } }],
         ['sensor.heating_sim_time', { state: `${String(Math.floor(this.minutes / 60)).padStart(2, '0')}:${String(this.minutes % 60).padStart(2, '0')}`, attributes: { friendly_name: 'Simulation time' } }],
