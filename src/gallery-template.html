@@ -72,7 +72,7 @@ HC_STATES.forEach(c => {
 const SIZE = {vessel: 112, gauge: 100, pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 300, dhw: 250, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
 document.querySelectorAll('#gallery section').forEach((sec, i) => {
   const id = HC_STATES[i].id;
-  sec.querySelectorAll('.art svg').forEach(el => el.setAttribute('height', SIZE[id]));
+  sec.querySelectorAll('.art > svg').forEach(el => el.setAttribute('height', SIZE[id]));
 });
 
 const $ = id => document.getElementById(id);

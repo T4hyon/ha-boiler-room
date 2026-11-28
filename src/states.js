@@ -49,6 +49,10 @@
     { id: 'vessel', title: 'Expansion vessel', states: [
       ['heating', 'Heating (red)', () => HC.vessel({ label: '35 l' })],
       ['solar', 'Solar / DHW (white)', () => HC.vessel({ label: '25 l', color: 'white' })],
+      ['p-ok', 'With pressure – 1.62 bar', () => HC.vessel({ label: '35 l', p: 1.62 })],
+      ['p-low', 'With pressure – too low', () => HC.vessel({ label: '35 l', p: 0.74 })],
+      ['p-none', 'Sensor unavailable', () => HC.vessel({ label: '35 l', p: null })],
+      ['p-solar', 'Solar – 3.38 bar', () => HC.vessel({ label: '25 l', color: 'white', p: 3.38, min: 2.5, max: 4.5, relief: 6, scaleMax: 8 })],
     ] },
     { id: 'gauge', title: 'Pressure gauge', states: [
       ['none', 'No sensor', () => HC.gauge({ label: 'Heating' })],
