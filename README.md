@@ -77,6 +77,21 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
 `boiler` (`fuel: "oil" | "gas"`, `side: "left" | "right"`), `heatpump`, `pv`, `badge`.
 `more` names the slot whose entity opens when the component is clicked.
 
+**Storage tanks (`tank`)** are configured, not chosen from separate symbols:
+
+```jsonc
+"props": {
+  "w": 110, "h": 240, "label": "DHW 300 l",
+  "sensors": { "top": "$dhw_top", "bottom": "$dhw_bottom" },   // any of top / mid / bottom
+  "sensorStyle": "badge",                                      // badge (inside) | side | none
+  "coils": [ { "t": "$hp_flow", "active": "$hp_dhw" },          // 0, 1 or 2 coils; y/turns/pitch optional
+             { "t": "$collector", "active": "$pump_solar", "side": "right" } ],
+  "heater": { "on": "$heating_rod", "y": 0.45 }                // optional electric heating rod
+}
+```
+
+Only the listed sensors are drawn; the colour gradient uses those with values (one sensor = one colour).
+
 **Bindings in `props`, `t` and `active`:**
 
 | Form | Result |

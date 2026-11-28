@@ -57,12 +57,11 @@
     "w": 150,
     "h": 300,
     "label": "800 l Buffer",
-    "showTemps": false,
-    "temps": [
-     "$buffer_top",
-     "$buffer_mid",
-     "$buffer_bottom"
-    ],
+    "sensors": {
+     "top": "$buffer_top",
+     "mid": "$buffer_mid",
+     "bottom": "$buffer_bottom"
+    },
     "coils": [
      {
       "y": 0.6,
@@ -84,18 +83,10 @@
     "w": 110,
     "h": 240,
     "label": "DHW 300 l",
-    "labelY": 0.12,
-    "showTemps": false,
-    "temps": [
-     "$dhw_top",
-     {
-      "avg": [
-       "$dhw_top",
-       "$dhw_bottom"
-      ]
-     },
-     "$dhw_bottom"
-    ],
+    "sensors": {
+     "top": "$dhw_top",
+     "bottom": "$dhw_bottom"
+    },
     "coils": [
      {
       "y": 0.55,
@@ -249,56 +240,6 @@
      "$": "sun",
      "scale": 0.01
     }
-   }
-  },
-  {
-   "id": "b_bt",
-   "type": "badge",
-   "x": 487,
-   "y": 212,
-   "more": "buffer_top",
-   "props": {
-    "t": "$buffer_top"
-   }
-  },
-  {
-   "id": "b_bm",
-   "type": "badge",
-   "x": 487,
-   "y": 316,
-   "more": "buffer_mid",
-   "props": {
-    "t": "$buffer_mid"
-   }
-  },
-  {
-   "id": "b_bb",
-   "type": "badge",
-   "x": 487,
-   "y": 440,
-   "more": "buffer_bottom",
-   "props": {
-    "t": "$buffer_bottom"
-   }
-  },
-  {
-   "id": "b_dt",
-   "type": "badge",
-   "x": 67,
-   "y": 525,
-   "more": "dhw_top",
-   "props": {
-    "t": "$dhw_top"
-   }
-  },
-  {
-   "id": "b_db",
-   "type": "badge",
-   "x": 67,
-   "y": 670,
-   "more": "dhw_bottom",
-   "props": {
-    "t": "$dhw_bottom"
    }
   },
   {

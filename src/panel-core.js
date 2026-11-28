@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx'];
 
   function validateLayout(L) {
     const errors = [];
@@ -69,10 +69,13 @@
   const PROP_KIND = {
     t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
     tOut: 'temperature', tFlow: 'temperature', tRet: 'temperature', temps: 'temperature', tc: 'temperature',
+    top: 'temperature', mid: 'temperature', bottom: 'temperature',
+    tPin: 'temperature', tPout: 'temperature', tSin: 'temperature', tSout: 'temperature',
+    primary: 'binary', secondary: 'binary', speedP: 'percent', speedS: 'percent',
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
     speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
-  const OPTIONAL_PROPS = new Set(['speed', 'sun', 'cop', 'clock', 'auto', 'chip']);
+  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },

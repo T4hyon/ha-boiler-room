@@ -25,16 +25,29 @@
       ['open', 'Open', () => HC.valve2({ open: true, color: HC.tempColor(50) })],
       ['closed', 'Closed', () => HC.valve2({ open: false })],
     ] },
-    { id: 'buffer', title: 'Buffer tank', states: [
-      ['cold', 'Discharged', () => HC.tank({ temps: [27, 24, 22], label: '800 l Buffer' })],
-      ['strat', 'Stratified', () => HC.tank({ temps: [58, 41, 29], label: '800 l Buffer' })],
-      ['hot', 'Fully charged', () => HC.tank({ temps: [68, 64, 57], label: '800 l Buffer' })],
-      ['coil', 'Solar coil charging', () => HC.tank({ temps: [52, 46, 38], label: '800 l Buffer', coils: [{ y: 0.6, turns: 3, pitch: 18, t: 61, active: true }] })],
+    { id: 'buffer', title: 'Storage tank – sensor variants', states: [
+      ['top', 'Top sensor only', () => HC.tank({ label: 'Buffer', sensors: { top: 52 } })],
+      ['bottom', 'Bottom sensor only', () => HC.tank({ label: 'Buffer', sensors: { bottom: 31 } })],
+      ['topbottom', 'Top + bottom', () => HC.tank({ label: 'Buffer', sensors: { top: 58, bottom: 29 } })],
+      ['three', 'Top + mid + bottom', () => HC.tank({ label: 'Buffer', sensors: { top: 60, mid: 44, bottom: 29 } })],
+      ['missing', 'Sensor without value', () => HC.tank({ label: 'Buffer', sensors: { top: 55, mid: null, bottom: 30 } })],
+      ['side', 'Values beside the tank', () => HC.tank({ label: 'Buffer', sensorStyle: 'side', sensors: { top: 60, mid: 44, bottom: 29 } })],
     ] },
-    { id: 'dhw', title: 'DHW tank (two coils)', states: [
-      ['idle', 'Idle', () => HC.tank({ w: 110, h: 240, temps: [48, 40, 22], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 42 }, { y: 0.64, turns: 3, pitch: 15, t: 25 }] })],
-      ['solar', 'Solar coil active', () => HC.tank({ w: 110, h: 240, temps: [50, 44, 36], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 42 }, { y: 0.64, turns: 3, pitch: 15, t: 62, active: true }] })],
-      ['top', 'Upper coil (boiler) active', () => HC.tank({ w: 110, h: 240, temps: [58, 45, 30], label: 'DHW', sub: '300 l', labelY: 0.17, coils: [{ y: 0.33, turns: 2, pitch: 16, t: 70, active: true }, { y: 0.64, turns: 3, pitch: 15, t: 30 }] })],
+    { id: 'buffer2', title: 'Storage tank – coils and heating rod', states: [
+      ['coil', 'Buffer, solar coil active', () => HC.tank({ label: '800 l Buffer', sensors: { top: 52, mid: 45, bottom: 38 }, coils: [{ t: 62, active: true }] })],
+      ['rod', 'Buffer, heating rod on', () => HC.tank({ label: '800 l Buffer', sensors: { top: 58, bottom: 34 }, heater: { on: true } })],
+      ['coilrod', 'Coil + heating rod (off)', () => HC.tank({ label: '800 l Buffer', sensors: { top: 50, bottom: 30 }, coils: [{ t: 40 }], heater: { on: false } })],
+    ] },
+    { id: 'dhw', title: 'Hot water tank (DHW)', states: [
+      ['mono', '1 coil (monovalent)', () => HC.tank({ w: 110, h: 240, label: 'DHW 300 l', sensors: { top: 52, bottom: 33 }, coils: [{ t: 58, active: true }] })],
+      ['bi-solar', '2 coils, solar active', () => HC.tank({ w: 110, h: 240, label: 'DHW 300 l', sensors: { top: 50, bottom: 36 }, coils: [{ t: 42 }, { t: 62, active: true }] })],
+      ['bi-top', '2 coils, upper active', () => HC.tank({ w: 110, h: 240, label: 'DHW 300 l', sensors: { top: 58, mid: 45, bottom: 30 }, coils: [{ t: 70, active: true }, { t: 30 }] })],
+      ['bi-rod', '2 coils + heating rod on', () => HC.tank({ w: 110, h: 240, label: 'DHW 300 l', sensors: { top: 61 }, coils: [{ t: 40 }, { t: 30 }], heater: { on: true, y: 0.47, side: 'right' } })],
+    ] },
+    { id: 'hx', title: 'Plate heat exchanger (e.g. fresh-water station)', states: [
+      ['idle', 'Idle', () => HC.hx({ tPin: 48, tPout: 45, tSin: 14, tSout: 30, label: 'Fresh water' })],
+      ['primary', 'Primary pump only', () => HC.hx({ primary: true, tPin: 60, tPout: 52, tSin: 14, tSout: 35, label: 'Fresh water' })],
+      ['tapping', 'Hot water tapping', () => HC.hx({ primary: true, secondary: true, tPin: 60, tPout: 22, tSin: 12, tSout: 50, label: 'Fresh water' })],
     ] },
     { id: 'collector', title: 'Solar collector', states: [
       ['night', 'Night', () => HC.collector({ tTop: 6, tBot: 5, sun: 0 })],

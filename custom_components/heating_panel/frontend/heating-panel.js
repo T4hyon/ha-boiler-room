@@ -189,40 +189,86 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     return d;
   }
   /**
-   * temps: [top, middle, bottom] in °C
-   * coils: [{y: fraction 0..1 of body height, turns, t: coil temp, active}]
+   * Storage tank (buffer / DHW). Everything optional and combinable:
+   *  sensors:    { top, mid, bottom } — only listed sensors exist; value null = sensor without value.
+   *              Colour gradient is built from the sensors that have values (1 sensor = uniform).
+   *  sensorPos:  override sensor heights as fraction of the body, e.g. { top: 0.15 }
+   *  sensorStyle:'badge' (values inside the tank, default) | 'side' (ticks + values to the right) | 'none'
+   *  coils:      0–2 (or more) [{ y, turns, pitch, side: 'left'|'right', t, active }]; y/turns/pitch default sensibly
+   *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
+   *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
    */
-  function tank({ w = 150, h = 300, temps = [55, 42, 30], label = '', sub = '', coils = [], showTemps = true, labelY = 0.34 } = {}) {
+  function tank({ w = 150, h = 300, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
+    coils = [], heater, showTemps } = {}) {
     const g = uid('tk');
     const X = 30, Y = 10, rx = Math.min(w / 2 - 6, 64);
-    const [tt, tm0, tb] = temps;
-    const tm = num(tm0) ? tm0 : (num(tt) && num(tb) ? (tt + tb) / 2 : tm0);
-    const sensorY = [0.18, 0.5, 0.82].map((f) => Y + h * f);
+    let style = sensorStyle;
+    if (!sensors && Array.isArray(temps)) {
+      sensors = { top: temps[0], mid: temps[1], bottom: temps[2] };
+      style = style || (showTemps === false ? 'none' : 'side');
+    }
+    sensors = sensors || {};
+    style = style || 'badge';
+    if (labelY == null) labelY = style === 'badge' ? 0.1 : 0.34;
+    const POS = Object.assign({ top: 0.2, mid: 0.5, bottom: 0.82 }, sensorPos);
+    const present = ['top', 'mid', 'bottom'].filter((k) => k in sensors);
+    const known = present.filter((k) => num(sensors[k])).map((k) => [POS[k], sensors[k]]).sort((a, b) => a[0] - b[0]);
+    const stops = known.length ? [[0, known[0][1]], ...known, [1, known[known.length - 1][1]]] : [[0, null], [1, null]];
+
+    // coils
     let coilSvg = '';
-    coils.forEach((c) => {
-      const y = Y + h * c.y;
+    coils.forEach((c, i) => {
+      const n = coils.length;
+      const turns = c.turns || (n > 1 && i === 0 ? 2 : 3);
+      const pitch = c.pitch || Math.max(10, Math.round(h * 0.05));
+      const fy = c.y != null ? c.y : n === 1 ? 0.6 : i === 0 ? 0.3 : 0.62;
+      const y = Y + h * fy;
       const d = c.side === 'right'
-        ? coilPath(X + w - 16, X + 18, y, c.turns || 3, c.pitch || 12, 1)
-        : coilPath(X + 16, X + w - 18, y, c.turns || 3, c.pitch || 12);
+        ? coilPath(X + w - 16, X + 18, y, turns, pitch, 1)
+        : coilPath(X + 16, X + w - 18, y, turns, pitch);
       const col = tempColor(c.t);
       coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
       coilSvg += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
       coilSvg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/></g>`;
       if (c.active) coilSvg += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
     });
+
+    // electric heating rod
+    let rod = '', flange = '';
+    if (heater) {
+      const on = !!heater.on, right = heater.side === 'right';
+      const y = Y + h * (heater.y != null ? heater.y : 0.42);
+      const x0 = right ? X + w : X, dir = right ? -1 : 1, len = Math.min(w * 0.6, 90);
+      let d = `M${x0} ${y} h${dir * 10}`;
+      for (let k = 0; k < Math.floor((len - 14) / 8); k++) d += ` l${dir * 4} ${k % 2 ? 5 : -5} l${dir * 4} ${k % 2 ? -5 : 5}`;
+      const col = on ? '#ff7a1a' : '#7d8794';
+      rod = `${on ? `<path class="hc-pulse" d="${d}" fill="none" stroke="#ffb15c" stroke-width="7" stroke-linejoin="round" opacity=".35"/>` : ''}
+<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="5" stroke-linejoin="round"/>
+<path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
+      const fx = right ? X + w - 4 : X - 10;
+      flange = `<rect x="${fx}" y="${y - 10}" width="14" height="20" rx="3" fill="#4a5361" stroke="#9aa6b5" stroke-opacity=".6"/>
+<path d="M${fx + 8} ${y - 6}l-4 6h3l-2 5 5-7h-3l2-4z" fill="${on ? '#ffcc33' : '#7d8794'}"/>`;
+    }
+
+    // sensors
     let sens = '';
-    if (showTemps) temps.forEach((t, i) => {
-      sens += `<line x1="${X + w - 4}" y1="${sensorY[i]}" x2="${X + w + 12}" y2="${sensorY[i]}" stroke="${C.line}" stroke-width="1"/>
-<circle cx="${X + w - 2}" cy="${sensorY[i]}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
-<text x="${X + w + 15}" y="${sensorY[i] + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
+    present.forEach((k) => {
+      const t = sensors[k], sy = Y + h * POS[k];
+      if (style === 'side') {
+        sens += `<line x1="${X + w - 4}" y1="${sy}" x2="${X + w + 12}" y2="${sy}" stroke="${C.line}" stroke-width="1"/>
+<circle cx="${X + w - 2}" cy="${sy}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text x="${X + w + 15}" y="${sy + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
+      } else if (style === 'badge') {
+        const bw = Math.min(78, w - 20), bx = X + w / 2 - bw / 2;
+        sens += `<rect x="${bx}" y="${sy - 12}" width="${bw}" height="24" rx="12" fill="#0e131a" fill-opacity=".88" stroke="#3e4754"/>
+<circle cx="${bx + 13}" cy="${sy}" r="5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text x="${bx + 24}" y="${sy + 4.5}" class="hc-txt" font-size="12" font-weight="700" fill="${num(t) ? C.ink : '#8f9bab'}">${ft(t)}</text>`;
+      }
     });
-    return svg(`0 0 ${w + 80} ${h + 20}`, `
+
+    return svg(`0 0 ${w + (style === 'side' ? 100 : 80)} ${h + 20}`, `
 <defs>
- <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1">
-  <stop offset="0" stop-color="${tempColor(tt)}"/><stop offset=".18" stop-color="${tempColor(tt)}"/>
-  <stop offset=".5" stop-color="${tempColor(tm)}"/>
-  <stop offset=".82" stop-color="${tempColor(tb)}"/><stop offset="1" stop-color="${tempColor(tb)}"/>
- </linearGradient>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o, t]) => `<stop offset="${o}" stop-color="${tempColor(t)}"/>`).join('')}</linearGradient>
  <linearGradient id="${g}s" x1="0" y1="0" x2="1" y2="0">
   <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".18" stop-color="#fff" stop-opacity=".06"/>
   <stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
@@ -231,11 +277,53 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
 </defs>
 <rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" fill="#000" opacity=".35"/>
 <rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g})"/>
-<g clip-path="url(#${g}c)">${coilSvg}</g>
+<g clip-path="url(#${g}c)">${coilSvg}${rod}</g>
 <rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
-${label ? `<text x="${X + w / 2}" y="${Y + h * labelY}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
-${sub ? `<text x="${X + w / 2}" y="${Y + h * labelY + 18}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
+${flange}
+${label ? `<text x="${X + w / 2}" y="${Y + h * labelY + 6}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
+${sub ? `<text x="${X + w / 2}" y="${Y + h * labelY + 22}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
 ${sens}`);
+  }
+
+  // ---------- plate heat exchanger ----------
+  /**
+   * Counterflow plate heat exchanger (e.g. fresh-water station).
+   * Primary (heating side) on the left: in top [0,35], out bottom [0,115].
+   * Secondary (e.g. drinking water) on the right: in bottom [130,115], out top [130,35].
+   * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C.
+   */
+  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1 } = {}) {
+    const g = uid('hx');
+    const plates = [];
+    const n = 11;
+    for (let i = 0; i < n; i++) {
+      const x = 42 + i * 4.6;
+      plates.push(`<rect x="${x.toFixed(1)}" y="26" width="3" height="98" rx="1.2" fill="url(#${g}${i % 2 ? 's' : 'p'})"/>`);
+    }
+    const pipe = (d, t, on, sp, rev) => `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="10" stroke-linejoin="round"/>
+<g opacity="${on ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/></g>
+${on ? `<path class="hc-flow${rev ? ' hc-rev' : ''}" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}`;
+    return svg('0 0 130 150', `
+<defs>
+ <linearGradient id="${g}p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tPin)}"/><stop offset="1" stop-color="${tempColor(tPout)}"/></linearGradient>
+ <linearGradient id="${g}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tSout)}"/><stop offset="1" stop-color="${tempColor(tSin)}"/></linearGradient>
+ <linearGradient id="${g}b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5b6573"/><stop offset=".5" stop-color="#8d98a6"/><stop offset="1" stop-color="#4a5361"/></linearGradient>
+</defs>
+${pipe('M0 35H36', tPin, primary, speedP)}
+${pipe('M36 115H0', tPout, primary, speedP)}
+${pipe('M130 115H94', tSin, secondary, speedS)}
+${pipe('M94 35H130', tSout, secondary, speedS)}
+<rect x="33" y="17" width="68" height="118" rx="5" fill="#000" opacity=".35"/>
+<rect x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
+<rect x="30" y="14" width="68" height="8" rx="3" fill="url(#${g}b)"/><rect x="30" y="124" width="68" height="8" rx="3" fill="url(#${g}b)"/>
+<g opacity="${primary || secondary ? 1 : 0.6}">${plates.join('')}</g>
+<rect x="34" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="34" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
+<rect x="87" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="87" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
+<text x="1" y="27" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPin)}</text>
+<text x="1" y="130" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPout)}</text>
+<text x="129" y="27" text-anchor="end" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSout)}</text>
+<text x="129" y="130" text-anchor="end" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSin)}</text>
+${label ? `<text x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
   // ---------- flat-plate solar collector ----------
@@ -545,7 +633,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
@@ -556,6 +644,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       collector: { out: [156, 36], in: [156, 158] },
       heatpump: { flow: [0, 134], return: [0, 152] },
       vessel: { port: [42, 144] },
+      hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] },
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -577,7 +666,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx'];
 
   function validateLayout(L) {
     const errors = [];
@@ -631,10 +720,13 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const PROP_KIND = {
     t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
     tOut: 'temperature', tFlow: 'temperature', tRet: 'temperature', temps: 'temperature', tc: 'temperature',
+    top: 'temperature', mid: 'temperature', bottom: 'temperature',
+    tPin: 'temperature', tPout: 'temperature', tSin: 'temperature', tSout: 'temperature',
+    primary: 'binary', secondary: 'binary', speedP: 'percent', speedS: 'percent',
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
     speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
-  const OPTIONAL_PROPS = new Set(['speed', 'sun', 'cop', 'clock', 'auto', 'chip']);
+  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
