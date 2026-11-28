@@ -1,7 +1,7 @@
 """Constants for the heating panel integration."""
 
 DOMAIN = "heating_panel"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 URL_BASE = "/heating_panel_static"
 PANEL_URL_PATH = "heating"
@@ -11,6 +11,11 @@ CONF_TITLE = "title"
 CONF_LAYOUT_FILE = "layout_file"
 CONF_READ_ONLY = "read_only"
 CONF_SIMULATE = "simulate"
+CONF_TEMP_UNIT = "temperature_unit"
+CONF_PRESSURE_UNIT = "pressure_unit"
+
+TEMP_UNITS = ["auto", "°C", "°F", "K"]
+PRESSURE_UNITS = ["auto", "bar", "psi"]
 
 DEFAULT_TITLE = "Heating"
 DEFAULT_LAYOUT_FILE = "heating_panel/layout.json"

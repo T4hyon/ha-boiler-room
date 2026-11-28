@@ -14,6 +14,7 @@ header p{margin:0;color:var(--mut);max-width:760px}
 .scale{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--mut);font-size:12px}
 .scale i{display:block;width:280px;height:10px;border-radius:5px}
 .bar{display:flex;gap:8px;align-items:center;margin-top:12px}
+select{background:#232b36;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:6px 8px;font:inherit}
 button{background:#232b36;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
 button:hover{border-color:#4a5666}
 section{padding:18px 32px}
@@ -36,7 +37,9 @@ h2{font-size:15px;margin:0 0 10px;color:#c9d2dd;font-weight:600}
  <h1>Heating schematic components</h1>
  <p>Vector symbols in the style of your screenshot, generated from state. Every graphic is a pure function <code>state → SVG</code>, so the same code later drives the Home Assistant card.</p>
  <div class="scale"><span>10 °C</span><i id="scale"></i><span>70 °C</span><span>temperature → colour</span></div>
- <div class="bar"><button id="pause">Pause animations</button></div>
+ <div class="bar"><button id="pause">Pause animations</button>
+  <select id="ut"><option value="C">°C</option><option value="F">°F</option><option value="K">K</option></select>
+  <select id="up"><option value="bar">bar</option><option value="psi">psi</option></select></div>
 </header>
 
 <section>
@@ -62,6 +65,8 @@ const s = document.getElementById('scale');
 s.style.background = 'linear-gradient(90deg,' + Array.from({length: 13}, (_, i) => HC.tempColor(10 + i * 5)).join(',') + ')';
 
 const gal = document.getElementById('gallery');
+function buildGallery() {
+gal.innerHTML = '';
 HC_STATES.forEach(c => {
   const sec = document.createElement('section');
   sec.innerHTML = `<h2>${c.title}</h2><div class="row">${c.states.map(([id, cap, fn]) =>
@@ -69,11 +74,17 @@ HC_STATES.forEach(c => {
   gal.appendChild(sec);
 });
 // size artwork consistently
-const SIZE = {vessel: 130, gauge: 100, pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 300, dhw: 250, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
+const SIZE = {vessel: 150, gauge: 100, pv: 160, pump: 96, valve3: 90, mixer: 90, valve2: 90, buffer: 300, dhw: 250, collector: 190, radiator: 110, boiler: 200, gasboiler: 200, heatpump: 180, pipe: 140, badge: 30};
 document.querySelectorAll('#gallery section').forEach((sec, i) => {
   const id = HC_STATES[i].id;
   sec.querySelectorAll('.art > svg').forEach(el => el.setAttribute('height', SIZE[id]));
 });
+}
+buildGallery();
+['ut', 'up'].forEach((id) => document.getElementById(id).addEventListener('change', () => {
+  HC.setUnits({ temp: document.getElementById('ut').value, pressure: document.getElementById('up').value });
+  buildGallery(); render();
+}));
 
 const $ = id => document.getElementById(id);
 function render() {

@@ -50,6 +50,21 @@
     return null;
   }
 
+  // ---------------------------------------------------------------- units
+  // Internally everything is °C, bar and W; HC.setUnits() decides what is displayed.
+  function toInternal(n, unit) {
+    switch (unit) {
+      case '°F': return (n - 32) * 5 / 9;
+      case 'K': return n - 273.15;
+      case 'kW': return n * 1000;
+      case 'mbar': case 'hPa': return n / 1000;
+      case 'kPa': return n / 100;
+      case 'Pa': return n / 100000;
+      case 'psi': return n / 14.5038;
+      default: return n;
+    }
+  }
+
   // ---------------------------------------------------------------- slots
   const PROP_KIND = {
     t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
@@ -205,6 +220,7 @@ aside[hidden]{display:none}
 
     _setCfg(cfg) {
       this._cfg = cfg || {};
+      HC.setUnits(this._cfg.units || {});
       const L = this._cfg.layout;
       const v = L ? validateLayout(L) : { fatal: true, errors: [] };
       this._layoutOk = !v.fatal;
@@ -241,9 +257,7 @@ aside[hidden]{display:none}
       if (v === 'off') return false;
       if (/^-?\d+(\.\d+)?$/.test(v)) {
         const n = parseFloat(v);
-        // normalise units: power -> W, pressure -> bar
-        const f = { kW: 1000, mbar: 0.001, hPa: 0.001, kPa: 0.01, Pa: 0.00001, psi: 0.0689476 }[st.attributes.unit_of_measurement];
-        return f ? n * f : n;
+        return toInternal(n, st.attributes.unit_of_measurement);
       }
       return v;
     }
@@ -275,6 +289,9 @@ aside[hidden]{display:none}
     _fmtState(st) {
       if (!st) return '–';
       const u = st.attributes.unit_of_measurement;
+      const n = parseFloat(st.state);
+      if (isFinite(n) && /^(°C|°F|K)$/.test(u || '')) return HC.ftL(toInternal(n, u));
+      if (isFinite(n) && /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(u || '')) return `${HC.fpv(toInternal(n, u))} ${HC.UNITS.pressure}`;
       return `${st.state}${u ? ` ${u}` : ''}`;
     }
     _missingRequired() {

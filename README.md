@@ -44,7 +44,13 @@ Marketplace (HACS) installation will follow once the project is published.
 | Sidebar title | `Heating` | Name in the sidebar and panel header |
 | Layout file | `heating_panel/layout.json` | Path relative to `/config` |
 | Read-only | on | Clicking a component shows its values instead of opening controls |
+| Temperature unit | auto | `°C`, `°F` or `K` for all labels; auto = Home Assistant unit system |
+| Pressure unit | auto | `bar` or `psi`; auto = Home Assistant unit system |
 | Simulator | off | Adds the simulated demo system (`sensor.heating_*`, `switch.heating_*`, …) |
+
+Incoming values are converted to °C and bar internally (from °F, K, mbar, hPa, kPa, Pa, psi), so
+colours and limits work regardless of how a sensor reports. **Limits in the layout file
+(`min`, `max`, `relief`, `scaleMax`) are always in bar; temperatures in °C.**
 
 ## Layout format
 

@@ -12,7 +12,9 @@ from homeassistant.helpers.storage import Store
 
 from .const import (
     CONF_LAYOUT_FILE,
+    CONF_PRESSURE_UNIT,
     CONF_READ_ONLY,
+    CONF_TEMP_UNIT,
     CONF_TITLE,
     DEFAULT_LAYOUT_FILE,
     DEFAULT_TITLE,
@@ -93,8 +95,19 @@ class PanelManager:
         await self._store.async_save({"bindings": self.bindings})
 
     # ---------------------------------------------------------------- state for the panel
+    def units(self) -> dict[str, str]:
+        """Display units for the panel; 'auto' follows the HA unit system."""
+        t = self.options.get(CONF_TEMP_UNIT, "auto")
+        if t == "auto":
+            t = self.hass.config.units.temperature_unit
+        p = self.options.get(CONF_PRESSURE_UNIT, "auto")
+        if p == "auto":
+            p = "psi" if str(self.hass.config.units.pressure_unit) == "psi" else "bar"
+        return {"temp": {"°C": "C", "°F": "F", "K": "K"}.get(str(t), "C"), "pressure": p}
+
     def snapshot(self) -> dict[str, Any]:
         return {
+            "units": self.units(),
             "title": self.options.get(CONF_TITLE) or DEFAULT_TITLE,
             "read_only": bool(self.options.get(CONF_READ_ONLY, True)),
             "layout_file": self.layout_file,

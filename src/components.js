@@ -34,6 +34,18 @@
   const f = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : '–');
   const num = (v) => typeof v === 'number' && isFinite(v);
   const IDLE = 0.45; // opacity of pipes without flow
+
+  // ---- display units. Values are always °C and bar internally; only text is converted.
+  const UNITS = { temp: 'C', pressure: 'bar' };
+  const tConv = (t) => (UNITS.temp === 'F' ? t * 9 / 5 + 32 : UNITS.temp === 'K' ? t + 273.15 : t);
+  /** short temperature label: 46.2° | 115.2°F | 319.4 K */
+  const ft = (t, d = 1) => `${num(t) ? tConv(t).toFixed(d) : '–'}${{ C: '°', F: '°F', K: ' K' }[UNITS.temp]}`;
+  /** long temperature label: 46 °C | 115 °F | 319 K */
+  const ftL = (t, d = 1) => `${num(t) ? tConv(t).toFixed(d) : '–'} ${{ C: '°C', F: '°F', K: 'K' }[UNITS.temp]}`;
+  const PSI = 14.5038;
+  const pConv = (p) => (UNITS.pressure === 'psi' ? p * PSI : p);
+  const fpv = (p) => (num(p) ? pConv(p).toFixed(UNITS.pressure === 'psi' ? 1 : 2) : '–');
+  const pUnit = () => UNITS.pressure;
   function rgb(a) { return `rgb(${a.map((v) => Math.round(v)).join(',')})`; }
 
   // ---------- shared CSS (animations) ----------
@@ -201,7 +213,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     if (showTemps) temps.forEach((t, i) => {
       sens += `<line x1="${X + w - 4}" y1="${sensorY[i]}" x2="${X + w + 12}" y2="${sensorY[i]}" stroke="${C.line}" stroke-width="1"/>
 <circle cx="${X + w - 2}" cy="${sensorY[i]}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
-<text x="${X + w + 15}" y="${sensorY[i] + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${f(t)}°</text>`;
+<text x="${X + w + 15}" y="${sensorY[i] + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
     });
     return svg(`0 0 ${w + 80} ${h + 20}`, `
 <defs>
@@ -248,7 +260,7 @@ ${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="no
 <path d="M140 36H156" stroke="${tempColor(tTop)}" stroke-width="7"/><path d="M140 158H156" stroke="${tempColor(tBot)}" stroke-width="7"/>
 ${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
       : `<g transform="translate(132 20)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
-<text x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${f(tTop)}° / ${f(tBot)}°</text>`);
+<text x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
   }
 
   // ---------- radiator ----------
@@ -267,7 +279,7 @@ ${waves}
 <rect x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
 <rect x="10" y="26" width="155" height="22" rx="9" fill="#fff" opacity=".1"/>
 ${fins.join('')}
-<text x="88" y="108" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${f(tIn)}° → ${f(tOut)}°</text>`);
+<text x="88" y="108" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tIn)} → ${ft(tOut)}</text>`);
   }
 
   // ---------- boiler ----------
@@ -294,7 +306,7 @@ ${fins.join('')}
 <rect x="13" y="23" width="130" height="165" rx="10" fill="#000" opacity=".35"/>
 <rect x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
 <rect x="22" y="32" width="62" height="24" rx="4" fill="#0c1117" stroke="#3e4754"/>
-<text x="53" y="49" text-anchor="middle" class="hc-txt" font-size="13" font-weight="700" fill="${fault ? C.fault : burning ? '#ffb44a' : '#7f8a99'}">${fault ? 'F 28' : f(tFlow, 0) + ' °C'}</text>
+<text x="53" y="49" text-anchor="middle" class="hc-txt" font-size="13" font-weight="700" fill="${fault ? C.fault : burning ? '#ffb44a' : '#7f8a99'}">${fault ? 'F 28' : ftL(tFlow, 0)}</text>
 <circle cx="102" cy="44" r="4" fill="${fault ? C.fault : burning ? C.ok : C.muted}"${fault ? ' class="hc-pulse"' : ''}/>
 <circle cx="118" cy="44" r="4" fill="#3b4451"/>
 <rect x="22" y="98" width="106" height="74" rx="8" fill="#0a0e13" stroke="#56606d" stroke-width="1.4"/>
@@ -327,13 +339,13 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
 <text x="30" y="68" class="hc-txt" font-size="22" font-weight="700" fill="${running ? C.ink : '#5f6a79'}">${running ? f(cop) : '–'}</text>
 <circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
 <text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
-<text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${f(tOut)}°</text>
+<text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${ft(tOut)}</text>
 <g opacity="${running ? 1 : IDLE}"><path d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
 <path d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
 <circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
 ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 152H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
-<text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${f(tFlow)}°</text>
-<text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${f(tRet)}°</text>
+<text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${ft(tFlow)}</text>
+<text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${ft(tRet)}</text>
 <g transform="translate(184 88)">
  <circle r="58" fill="#1a1f27" stroke="#6b7685" stroke-opacity=".6" stroke-width="2"/>
  <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:.55s" fill="${running ? '#aab6c4' : '#5b6675'}"><circle r="42" fill="none"/>${blades}</g>
@@ -398,22 +410,22 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
     const rim = color === 'white' ? ['#eef1f5', '#aab3bf'] : ['#e0584c', '#9e2e26'];
     const valCol = { none: '#8f9bab', ok: C.ink, warn: C.warn, alarm: '#ff8a8a' }[st];
     const dial = gauge({ p: num(p) ? p : null, min, max, relief, scaleMax, compact: true, bare: true })
-      .replace('<svg ', '<svg x="6" y="14" width="52" height="52" ');
-    return svg('0 0 64 112', `
+      .replace('<svg ', '<svg x="5" y="15" width="74" height="74" ');
+    return svg('0 0 84 144', `
 <defs>
  <linearGradient id="${g}r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${rim[1]}"/><stop offset=".35" stop-color="${rim[0]}"/><stop offset="1" stop-color="${rim[1]}"/></linearGradient>
  <radialGradient id="${g}f" cx="40%" cy="30%" r="85%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#0f1419"/></radialGradient>
 </defs>
-<path d="M32 92V112" stroke="#4a5361" stroke-width="7"/>
-<rect x="26" y="88" width="12" height="8" rx="2" fill="#6b7480"/>
-<rect x="5" y="9" width="56" height="84" rx="28" fill="#000" opacity=".35"/>
-<rect x="3" y="6" width="58" height="84" rx="29" fill="url(#${g}r)"/>
-<rect x="7" y="10" width="50" height="76" rx="25" fill="url(#${g}f)"/>
-${st === 'alarm' ? `<rect class="hc-pulse" x="7" y="10" width="50" height="76" rx="25" fill="none" stroke="${C.fault}" stroke-width="2.5"/>` : ''}
-<rect x="27" y="0" width="10" height="8" rx="2" fill="#8d97a4"/>
+<path d="M42 122V144" stroke="#4a5361" stroke-width="7"/>
+<rect x="35" y="117" width="14" height="9" rx="2" fill="#6b7480"/>
+<rect x="6" y="11" width="76" height="110" rx="38" fill="#000" opacity=".35"/>
+<rect x="3" y="7" width="78" height="112" rx="39" fill="url(#${g}r)"/>
+<rect x="8" y="12" width="68" height="102" rx="34" fill="url(#${g}f)"/>
+${st === 'alarm' ? `<rect class="hc-pulse" x="8" y="12" width="68" height="102" rx="34" fill="none" stroke="${C.fault}" stroke-width="3"/>` : ''}
+<rect x="36" y="0" width="12" height="9" rx="2" fill="#8d97a4"/>
 ${dial}
-<text x="32" y="${label ? 68 : 72}" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${valCol}">${num(p) ? p.toFixed(2) : '–'}</text>
-<text x="32" y="${label ? 77 : 81}" text-anchor="middle" class="hc-txt" font-size="7" fill="#8f9bab">bar${label ? ` · ${label}` : ''}</text>`);
+<text x="42" y="${label ? 92 : 96}" text-anchor="middle" class="hc-txt" font-size="16" font-weight="700" fill="${valCol}">${fpv(p)}</text>
+<text x="42" y="${label ? 104 : 108}" text-anchor="middle" class="hc-txt" font-size="9" fill="#8f9bab">${pUnit()}${label ? ` · ${label}` : ''}</text>`);
   }
 
   // ---------- pressure gauge ----------
@@ -435,12 +447,15 @@ ${dial}
     const known = num(p);
     const state = !known ? 'none' : p < min || p >= relief ? 'alarm' : p > max ? 'warn' : 'ok';
     const col = { none: '#6c7786', ok: C.ok, warn: C.warn, alarm: C.fault }[state];
+    // ticks at "nice" steps in the display unit (bar: 1 / 0.5, psi: 10 or 20 / half)
     let ticks = '';
-    for (let v = 0; v <= scaleMax + 1e-9; v += 0.5) {
-      const major = Math.abs(v - Math.round(v)) < 1e-9;
-      const [a, b] = pt(v, R - 7), [c, d] = pt(v, R - (major ? 13 : 10));
-      ticks += `<line x1="${a.toFixed(2)}" y1="${b.toFixed(2)}" x2="${c.toFixed(2)}" y2="${d.toFixed(2)}" stroke="#c3ccd8" stroke-width="${major ? 1.4 : .8}"/>`;
-      if (major && !compact) { const [tx, ty] = pt(v, R - 20); ticks += `<text x="${tx.toFixed(1)}" y="${(ty + 3).toFixed(1)}" text-anchor="middle" class="hc-txt" font-size="7" fill="#8f9bab">${v}</text>`; }
+    const dMax = pConv(scaleMax);
+    const major = [0.5, 1, 2, 5, 10, 20, 25, 50, 100].find((m) => dMax / m <= 5) || 100;
+    for (let k = 0; k * major / 2 <= dMax + 1e-9; k++) {
+      const dv = k * major / 2, v = dv / pConv(1), isMajor = k % 2 === 0;
+      const [a, b] = pt(v, R - 7), [c, d] = pt(v, R - (isMajor ? 13 : 10));
+      ticks += `<line x1="${a.toFixed(2)}" y1="${b.toFixed(2)}" x2="${c.toFixed(2)}" y2="${d.toFixed(2)}" stroke="#c3ccd8" stroke-width="${isMajor ? 1.4 : .8}"/>`;
+      if (isMajor && !compact) { const [tx, ty] = pt(v, R - 20); ticks += `<text x="${tx.toFixed(1)}" y="${(ty + 3).toFixed(1)}" text-anchor="middle" class="hc-txt" font-size="7" fill="#8f9bab">${+dv.toFixed(1)}</text>`; }
     }
     const nAng = ang(known ? p : 0) * 180 / Math.PI;
     return svg('0 0 100 100', `
@@ -455,7 +470,7 @@ ${ticks}
 </g>
 <circle cx="${CX}" cy="${CY}" r="4.5" fill="#8b97a6" stroke="#11161c" stroke-width="1.5"/>
 ${compact ? '' : `<rect x="28" y="71" width="44" height="15" rx="7.5" fill="#0c1117" stroke="${col}" stroke-opacity=".7"/>`}
-${compact ? '' : `<text x="50" y="82" text-anchor="middle" class="hc-txt" font-size="9.5" font-weight="700" fill="${state === 'none' ? '#8f9bab' : C.ink}">${known ? p.toFixed(2) : '–'} bar</text>`}
+${compact ? '' : `<text x="50" y="82" text-anchor="middle" class="hc-txt" font-size="9.5" font-weight="700" fill="${state === 'none' ? '#8f9bab' : C.ink}">${fpv(p)} ${pUnit()}</text>`}
 ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" font-size="6.5" fill="#8f9bab">${label}</text>` : ''}`);
   }
 
@@ -472,7 +487,7 @@ ${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: fl
     return svg(`0 0 ${w} 30`, `
 <rect x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#0e131a" stroke="#3e4754"/>
 <circle cx="15" cy="15" r="5.5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
-<text x="27" y="19.5" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${f(t)}°</text>
+<text x="27" y="19.5" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${ft(t)}</text>
 ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
   }
 
@@ -521,8 +536,14 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     });
   }
 
+  /** set display units: { temp: 'C'|'F'|'K', pressure: 'bar'|'psi' } */
+  function setUnits(u = {}) {
+    if (['C', 'F', 'K'].includes(u.temp)) UNITS.temp = u.temp;
+    if (['bar', 'psi'].includes(u.pressure)) UNITS.pressure = u.pressure;
+  }
+
   root.HC = {
-    fmt: f, place, routeWithHops,
+    UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
@@ -533,7 +554,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       boiler: { flow: [156, 112], return: [156, 156] }, // side:'left' -> [0,112],[0,156]
       collector: { out: [156, 36], in: [156, 158] },
       heatpump: { flow: [0, 134], return: [0, 152] },
-      vessel: { port: [32, 112] },
+      vessel: { port: [42, 144] },
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

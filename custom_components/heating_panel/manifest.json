@@ -1,12 +1,17 @@
 {
   "domain": "heating_panel",
   "name": "Heating Panel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "config_flow": true,
   "documentation": "https://github.com/OWNER/heating-panel",
   "issue_tracker": "https://github.com/OWNER/heating-panel/issues",
   "codeowners": [],
-  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom",
+    "websocket_api"
+  ],
   "requirements": [],
   "integration_type": "service",
   "single_config_entry": true,

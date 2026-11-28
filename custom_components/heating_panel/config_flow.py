@@ -10,12 +10,16 @@ from homeassistant.core import callback
 
 from .const import (
     CONF_LAYOUT_FILE,
+    CONF_PRESSURE_UNIT,
     CONF_READ_ONLY,
     CONF_SIMULATE,
+    CONF_TEMP_UNIT,
     CONF_TITLE,
     DEFAULT_LAYOUT_FILE,
     DEFAULT_TITLE,
     DOMAIN,
+    PRESSURE_UNITS,
+    TEMP_UNITS,
 )
 
 
@@ -25,6 +29,8 @@ def _schema(d: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_TITLE, default=d.get(CONF_TITLE, DEFAULT_TITLE)): str,
             vol.Required(CONF_LAYOUT_FILE, default=d.get(CONF_LAYOUT_FILE, DEFAULT_LAYOUT_FILE)): str,
             vol.Required(CONF_READ_ONLY, default=d.get(CONF_READ_ONLY, True)): bool,
+            vol.Required(CONF_TEMP_UNIT, default=d.get(CONF_TEMP_UNIT, "auto")): vol.In(TEMP_UNITS),
+            vol.Required(CONF_PRESSURE_UNIT, default=d.get(CONF_PRESSURE_UNIT, "auto")): vol.In(PRESSURE_UNITS),
             vol.Required(CONF_SIMULATE, default=d.get(CONF_SIMULATE, False)): bool,
         }
     )

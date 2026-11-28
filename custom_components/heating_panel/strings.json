@@ -8,12 +8,18 @@
           "title": "Sidebar title",
           "layout_file": "Layout file (relative to /config)",
           "read_only": "Read-only (the panel shows values but switches nothing)",
-          "simulate": "Create a simulated demo heating system"
+          "simulate": "Create a simulated demo heating system",
+          "temperature_unit": "Temperature unit (auto = Home Assistant unit system)",
+          "pressure_unit": "Pressure unit (auto = Home Assistant unit system)"
         }
       }
     },
-    "error": { "bad_path": "Use a relative path inside /config ending in .json" },
-    "abort": { "already_configured": "The heating panel is already set up." }
+    "error": {
+      "bad_path": "Use a relative path inside /config ending in .json"
+    },
+    "abort": {
+      "already_configured": "The heating panel is already set up."
+    }
   },
   "options": {
     "step": {
@@ -23,13 +29,20 @@
           "title": "Sidebar title",
           "layout_file": "Layout file (relative to /config)",
           "read_only": "Read-only (the panel shows values but switches nothing)",
-          "simulate": "Create a simulated demo heating system"
+          "simulate": "Create a simulated demo heating system",
+          "temperature_unit": "Temperature unit (auto = Home Assistant unit system)",
+          "pressure_unit": "Pressure unit (auto = Home Assistant unit system)"
         }
       }
     },
-    "error": { "bad_path": "Use a relative path inside /config ending in .json" }
+    "error": {
+      "bad_path": "Use a relative path inside /config ending in .json"
+    }
   },
   "services": {
-    "reload": { "name": "Reload layout", "description": "Re-read the layout JSON file and update all open heating panels." }
+    "reload": {
+      "name": "Reload layout",
+      "description": "Re-read the layout JSON file and update all open heating panels."
+    }
   }
 }
