@@ -11,7 +11,7 @@
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
         out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
-        rod: 0, tap: 0, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
+        rod: 0, hpPv: 0, tap: 0, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
       this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true };
     }
 
@@ -101,6 +101,7 @@
       const surplus = s.pv - 450 - (a.hp ? 1800 : 0);
       s.rod = s.bt < 80 && surplus > 100 ? Math.min(3000, surplus) : 0;
       if (s.rod) { s.bt += s.rod / 3000 * 0.35; s.bm += s.rod / 3000 * 0.15; }
+      s.hpPv = a.hp ? clamp((s.pv - 450) / 1800, 0, 1) : 0;
 
       // pressures (bar): thermal expansion of the water + sensor noise
       s.ph = 1.35 + ((s.bt + s.bm + s.bb) / 3 - 30) * 0.012 + (Math.random() - 0.5) * 0.02;
@@ -126,6 +127,7 @@
         t('fw_hot', 'Fresh water hot', s.fwHot), t('fw_cold', 'Fresh water cold', s.fwCold), t('fw_return', 'Fresh water primary return', s.fwRet),
         ['sensor.heating_fw_flow', { state: s.fwFlow.toFixed(1), attributes: { friendly_name: 'Fresh water flow', unit_of_measurement: 'L/min' } }],
         ['sensor.heating_fw_pump_speed', { state: String(Math.round(s.vfw)), attributes: { friendly_name: 'Fresh water pump speed', unit_of_measurement: '%' } }],
+        ['sensor.heating_hp_pv_share', { state: String(Math.round(s.hpPv * 100)), attributes: { friendly_name: 'Heat pump PV share', unit_of_measurement: '%' } }],
         ['sensor.heating_rod_power', { state: String(Math.round(s.rod)), attributes: { friendly_name: 'Heating rod power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_pv_power', { state: String(Math.round(s.pv)), attributes: { friendly_name: 'PV power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_sun', { state: String(Math.round(s.sun * 100)), attributes: { friendly_name: 'Irradiance', unit_of_measurement: '%' } }],

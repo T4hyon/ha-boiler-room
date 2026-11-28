@@ -33,6 +33,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ("pump_boiler_speed", "Boiler pump speed", "vboil"),
         ("fw_pump_speed", "Fresh water pump speed", "vfw"),
     )]
+    ents += [ShareSensor(sim)]
     ents += [FlowSensor(sim), RodSensor(sim)]
     async_add_entities(ents)
 
@@ -148,3 +149,15 @@ class RodSensor(SimEntity, SensorEntity):
     @property
     def native_value(self):
         return round(self.sim.s["rod"])
+
+
+class ShareSensor(SimEntity, SensorEntity):
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, sim):
+        super().__init__(sim, "sensor", "hp_pv_share", "Heat pump PV share")
+
+    @property
+    def native_value(self):
+        return round(self.sim.s["hpPv"] * 100)

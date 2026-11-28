@@ -249,10 +249,16 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
       rod = `${on ? `<path d="${d}" fill="none" stroke="#ffb15c" stroke-width="${6 + 8 * k}" stroke-linejoin="round" opacity="${(0.15 + 0.35 * k).toFixed(2)}" filter="url(#${g}b)"/>` : ''}
 <path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="5" stroke-linejoin="round"/>
 <path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
-      const fx = right ? X + w - 4 : X - 10;
-      flange = `<rect x="${fx}" y="${y - 10}" width="14" height="20" rx="3" fill="#4a5361" stroke="#9aa6b5" stroke-opacity=".6"/>
-<path d="M${fx + 8} ${y - 6}l-4 6h3l-2 5 5-7h-3l2-4z" fill="${on ? '#ffcc33' : '#7d8794'}"/>`;
-      if (pw != null && heater.showPower !== false) {
+      // ring at the flange (like the pumps): fills with power/maxPower, solid when relay-only
+      const cx = right ? X + w + 16 : X - 16, R = 12, CIRC = 2 * Math.PI * R;
+      const frac = !on ? 0 : pw != null ? Math.max(0.04, Math.min(1, pw / maxP)) : 1;
+      flange = `<path d="M${right ? X + w - 2 : X + 2} ${y}H${right ? cx - R : cx + R}" stroke="#6b7480" stroke-width="4"/>
+<circle cx="${cx}" cy="${y + 1.5}" r="${R + 3}" fill="#000" opacity=".35"/>
+<circle cx="${cx}" cy="${y}" r="${R + 2.5}" fill="#2a3039"/>
+<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="#3a424e" stroke-width="3.5"/>
+${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 ${cx} ${y})" filter="url(#${g}g)"/>` : ''}
+<path d="M${cx + 1.5} ${y - 7}l-5 8h4l-2 6 6-9h-4l2-5z" fill="${on ? '#ffcc33' : '#6b7480'}"/>`;
+      if (pw != null && on && heater.showPower !== false) {
         const txt = pw >= 1000 ? `${(pw / 1000).toFixed(2)} kW` : `${Math.round(pw)} W`;
         const bx = right ? X + w - 72 : X + 8;
         flange += `<rect x="${bx}" y="${y - 31}" width="64" height="17" rx="8.5" fill="#0e131a" fill-opacity=".88" stroke="${on ? '#d9a91c' : '#3e4754'}"/>
@@ -285,6 +291,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
  </linearGradient>
  <clipPath id="${g}c"><rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>
  <filter id="${g}b" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.5"/></filter>
+ <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" fill="#000" opacity=".35"/>
 <rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g})"/>
@@ -489,11 +496,20 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
 <text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>`);
   }
 
-  /** electric line (e.g. PV -> heat pump) */
-  function wire(d, { on = false, speed = 1 } = {}) {
+  /**
+   * electric line. pv = share of PV power 0..1 (amber) vs grid (electric blue); unknown = amber.
+   * Unpowered lines are dark without dots.
+   */
+  function wire(d, { on = false, speed = 1, pv = 1 } = {}) {
+    // PV = amber, grid = electric blue; mixed = amber line with blue stripes in proportion
+    // (no blended colour: a blend of the two reads as grey, i.e. "off")
+    const k = num(pv) ? Math.max(0, Math.min(1, pv)) : 1;
+    const AMBER = '#e9b220', BLUE = '#4aa3ff';
     let s = `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>`;
-    s += `<path d="${d}" fill="none" stroke="${on ? '#d9a91c' : '#4d4a3c'}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
-    if (on) s += `<path class="hc-flow" style="--d:${(0.6 / Math.max(0.15, speed)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff6c8" stroke-width="2.4" stroke-dasharray="0 12" stroke-linecap="round"/>`;
+    if (!on) return s + `<path d="${d}" fill="none" stroke="#3d4350" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s += `<path d="${d}" fill="none" stroke="${k > 0 ? AMBER : BLUE}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (k > 0.02 && k < 0.98) s += `<path d="${d}" fill="none" stroke="${BLUE}" stroke-width="3" stroke-linejoin="round" stroke-dasharray="${(12 * (1 - k)).toFixed(1)} ${(12 * k).toFixed(1)}"/>`;
+    s += `<path class="hc-flow" style="--d:${(0.6 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="2.4" stroke-dasharray="0 12" stroke-linecap="round"/>`;
     return s;
   }
 
@@ -596,6 +612,11 @@ ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" f
 <rect x="18" y="52" width="${(74 * k).toFixed(1)}" height="6" rx="3" fill="#ffb020"/>`);
   }
 
+
+  function wireDemo({ on = true, pv = 1 } = {}) {
+    return svg('0 0 200 40', wire('M10 20H190', { on, pv }));
+  }
+
   // ---------- pipe crossing demo ----------
   function crossing({ flowH = 0, flowV = 0, tH = 55, tV = 30 } = {}) {
     return svg('0 0 260 150', `
@@ -666,7 +687,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },

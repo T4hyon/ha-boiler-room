@@ -35,9 +35,10 @@
     ] },
     { id: 'buffer2', title: 'Storage tank – coils and heating rod', states: [
       ['coil', 'Buffer, solar coil active', () => HC.tank({ label: '800 l Buffer', sensors: { top: 52, mid: 45, bottom: 38 }, coils: [{ t: 62, active: true }] })],
-      ['rod', 'Buffer, heating rod on', () => HC.tank({ label: '800 l Buffer', sensors: { top: 58, bottom: 34 }, heater: { on: true } })],
+      ['rod', 'Rod via relay (on)', () => HC.tank({ label: '800 l Buffer', sensors: { top: 58, bottom: 34 }, heater: { on: true } })],
       ['rod-low', 'PV rod, 600 W', () => HC.tank({ label: '800 l Buffer', sensors: { top: 55, bottom: 32 }, heater: { power: 600, side: 'right' } })],
       ['rod-full', 'PV rod, 2.9 kW', () => HC.tank({ label: '800 l Buffer', sensors: { top: 62, bottom: 36 }, heater: { power: 2900, side: 'right' } })],
+      ['rod-off', 'Rod off', () => HC.tank({ label: '800 l Buffer', sensors: { top: 48, bottom: 30 }, heater: { power: 0, side: 'right' } })],
       ['coilrod', 'Coil + heating rod (off)', () => HC.tank({ label: '800 l Buffer', sensors: { top: 50, bottom: 30 }, coils: [{ t: 40 }], heater: { on: false } })],
     ] },
     { id: 'dhw', title: 'Hot water tank (DHW)', states: [
@@ -103,6 +104,13 @@
       ['off', 'Off', () => HC.heatpump({ mode: 'off', tFlow: 28, tRet: 27, tOut: 4 })],
       ['heat', 'Heating', () => HC.heatpump({ mode: 'heat', cop: 3.8, tFlow: 39, tRet: 32, tOut: 4 })],
       ['defrost', 'Defrost', () => HC.heatpump({ mode: 'defrost', tFlow: 30, tRet: 31, tOut: -2 })],
+    ] },
+    { id: 'wire', title: 'Power lines (PV share)', states: [
+      ['pv', '100 % PV', () => HC.wireDemo({ pv: 1 })],
+      ['mixed', '70 % PV / 30 % grid', () => HC.wireDemo({ pv: 0.7 })],
+      ['mixed2', '30 % PV / 70 % grid', () => HC.wireDemo({ pv: 0.3 })],
+      ['grid', '100 % grid', () => HC.wireDemo({ pv: 0 })],
+      ['off', 'No power', () => HC.wireDemo({ on: false })],
     ] },
     { id: 'pipe', title: 'Pipes & crossing', states: [
       ['idle', 'Idle', () => HC.crossing({})],

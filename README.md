@@ -67,7 +67,8 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "pipes": [
     // drawn in order; a later pipe jumps over earlier ones it crosses
     { "pts": [[176,56],[340,56],[340,370],[450,370]], "t": "$collector", "active": "$pump_solar" },
-    { "pts": [[1175,456],[1175,572]], "kind": "wire", "active": { "$": "pv_power", "gt": 20 } }
+    { "pts": [[1175,456],[1175,572]], "kind": "wire", "active": "$heat_pump",
+      "pv": { "$": "hp_pv_share", "scale": 0.01 } }        // optional PV share: amber = PV, blue = grid
   ],
   "chips": [["pump_solar", "Solar pump"]]       // quick-access buttons under the drawing
 }
@@ -86,7 +87,8 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "sensorStyle": "badge",                                      // badge (inside) | side | none
   "coils": [ { "t": "$hp_flow", "active": "$hp_dhw" },          // 0, 1 or 2 coils; y/turns/pitch optional
              { "t": "$collector", "active": "$pump_solar", "side": "right" } ],
-  "heater": { "power": "$rod_power", "maxPower": 3000 }         // optional heating rod: "on" (switch) or "power" (W)
+  "heater": { "power": "$rod_power", "maxPower": 3000 }         // heating rod: "power" (W) -> ring fills by power,
+                                                               // or "on" (relay) -> solid green ring
 }
 ```
 

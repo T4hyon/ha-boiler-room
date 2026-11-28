@@ -73,7 +73,7 @@
     tPin: 'temperature', tPout: 'temperature', tSin: 'temperature', tSout: 'temperature',
     primary: 'binary', secondary: 'binary', speedP: 'percent', speedS: 'percent',
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
-    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
+    speed: 'percent', pos: 'percent', sun: 'percent', pv: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
   const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip']);
   const KINDS = {
@@ -112,7 +112,7 @@
     };
     for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) walk(v, k, c.id, OPTIONAL_PROPS.has(k));
     for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
-    (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); });
+    (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true); });
     for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
     for (const [k] of L.chips || []) add(k, 'any', 'chips', true);
     for (const [k, o] of Object.entries(L.slots || {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
@@ -341,12 +341,12 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _renderSchematic() {
       const L = this._cfg.layout;
       const comps = L.components.map((c) => ({ c, p: this._r(c.props || {}) }));
-      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed) }));
+      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
-      const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20)]), status, this._sel]);
+      const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
-        const pipeSvg = pipes.map(({ p, i, d, t, on, sp }) => p.kind === 'wire'
-          ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8 })}</g>`
+        const pipeSvg = pipes.map(({ p, i, d, t, on, sp, pv }) => p.kind === 'wire'
+          ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
           : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`).join('');
         const compSvg = comps.map(({ c, p }) => {
           let art, w = 80, h = 40;

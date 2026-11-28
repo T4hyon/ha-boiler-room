@@ -20,7 +20,7 @@ class HeatingSim:
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
                       vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
-                      rod=0.0, tap=0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
+                      rod=0.0, hpPv=0.0, tap=0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
         self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True)
         self._listeners: list[Callable[[], None]] = []
 
@@ -151,6 +151,7 @@ class HeatingSim:
         if s["rod"]:
             s["bt"] += s["rod"] / 3000 * 0.35
             s["bm"] += s["rod"] / 3000 * 0.15
+        s["hpPv"] = _clamp((s["pv"] - 450) / 1800, 0, 1) if a["hp"] else 0.0
 
         # pressures (bar): thermal expansion of the water + sensor noise
         s["ph"] = 1.35 + ((s["bt"] + s["bm"] + s["bb"]) / 3 - 30) * 0.012 + (random.random() - 0.5) * 0.02

@@ -334,17 +334,6 @@
     },
     "dir": "up"
    }
-  },
-  {
-   "id": "pv_heater",
-   "type": "regulator",
-   "x": 750,
-   "y": 449,
-   "more": "rod_power",
-   "props": {
-    "power": "$rod_power",
-    "maxPower": 3000
-   }
   }
  ],
  "pipes": [
@@ -739,9 +728,10 @@
     ]
    ],
    "kind": "wire",
-   "active": {
-    "$": "pv_power",
-    "gt": 20
+   "active": "$heat_pump",
+   "pv": {
+    "$": "hp_pv_share",
+    "scale": 0.01
    }
   },
   {
@@ -930,27 +920,6 @@
      485
     ],
     [
-     860,
-     485
-    ]
-   ],
-   "kind": "wire",
-   "active": {
-    "$": "rod_power",
-    "gt": 20
-   },
-   "speed": {
-    "$": "rod_power",
-    "scale": 0.0005
-   }
-  },
-  {
-   "pts": [
-    [
-     750,
-     485
-    ],
-    [
      640,
      485
     ],
@@ -959,7 +928,7 @@
      316
     ],
     [
-     610,
+     629,
      316
     ]
    ],
@@ -971,7 +940,8 @@
    "speed": {
     "$": "rod_power",
     "scale": 0.0005
-   }
+   },
+   "pv": 1
   }
  ],
  "chips": [
