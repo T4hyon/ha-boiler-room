@@ -38,8 +38,8 @@
   // ---- display units. Values are always °C and bar internally; only text is converted.
   const UNITS = { temp: 'C', pressure: 'bar' };
   const tConv = (t) => (UNITS.temp === 'F' ? t * 9 / 5 + 32 : UNITS.temp === 'K' ? t + 273.15 : t);
-  /** short temperature label: 46.2° | 115.2°F | 319.4 K */
-  const ft = (t, d = 1) => `${num(t) ? tConv(t).toFixed(d) : '–'}${{ C: '°', F: '°F', K: ' K' }[UNITS.temp]}`;
+  /** compact temperature label: 46.2°C | 115.2°F | 319.4 K */
+  const ft = (t, d = 1) => `${num(t) ? tConv(t).toFixed(d) : '–'}${{ C: '°C', F: '°F', K: ' K' }[UNITS.temp]}`;
   /** long temperature label: 46 °C | 115 °F | 319 K */
   const ftL = (t, d = 1) => `${num(t) ? tConv(t).toFixed(d) : '–'} ${{ C: '°C', F: '°F', K: 'K' }[UNITS.temp]}`;
   const PSI = 14.5038;
