@@ -993,15 +993,18 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       if (!goodVia) problem('"via" must be a list of [x, y] points.');
       if (from && to && goodVia) pipes.push({ p, i, from, to });
     });
-    // Absolute ends are fixed, so route only once all of them are attached.
-    for (const pipe of pipes) {
-      if (pipe.pts) continue;
-      const { p, i, from, to } = pipe;
+    // Absolute ends are fixed, so route only once all of them are attached. Then the
+    // routes with the fewest bends claim their junction sides first, whatever the list order.
+    const bends = (pipe) => HC.routePorts(pipe.from, pipe.to, pipe.p.via)?.length ?? Infinity;
+    const pending = pipes.filter((pipe) => !pipe.pts).map((pipe) => [bends(pipe), pipe]).sort(([a], [b]) => a - b);
+    for (const [, pipe] of pending) {
+      const { p, from, to } = pipe;
       pipe.pts = HC.routePorts({ ...from, avoid: from.end?.dirs }, { ...to, avoid: to.end?.dirs }, p.via);
-      if (!pipe.pts) { errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`); continue; }
+      if (!pipe.pts) continue;
       attach(from.end, pipe.pts);
       attach(to.end, pipe.pts.slice().reverse());
     }
+    for (const { i, pts } of pipes) if (!pts) errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`);
     for (const { c, name, count } of ends.values()) {
       if (c.type === 'junction') { if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`); }
       else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);

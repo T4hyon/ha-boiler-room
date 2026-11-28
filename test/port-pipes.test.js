@@ -132,14 +132,15 @@ test('a branch never leaves or enters a junction along a pipe already attached t
   const mag2 = { ...symbol('vessel', {}, 60, 0), id: 'mag2' };
   const tee = junction('tee', 200, 200);
 
-  const leaving = prepareLayout(layout([pump, tee, mag], [
-    { from: 'pump.out', to: 'tee.port' }, { from: 'tee.port', to: 'mag.port' },
-  ]));
-  assert.deepEqual(leaving.errors, []);
-  const [incoming, branch] = leaving.pipes.map(({ pts }) => pts);
-  assert.deepEqual(incoming, [[80, 200], [200, 200]]);
-  assert.deepEqual([branch[0], branch.at(-1)], [[200, 200], [142, 144]]);
-  assert.equal(sharesSegment(incoming, branch), false);
+  const main = { from: 'pump.out', to: 'tee.port' }, toVessel = { from: 'tee.port', to: 'mag.port' };
+  for (const order of [[main, toVessel], [toVessel, main]]) {
+    const leaving = prepareLayout(layout([pump, tee, mag], order));
+    assert.deepEqual(leaving.errors, []);
+    assert.deepEqual(leaving.pipes.map(({ p }) => p), order);
+    const route = (p) => leaving.pipes.find((x) => x.p === p).pts;
+    assert.deepEqual(route(main), [[80, 200], [200, 200]]);
+    assert.deepEqual(route(toVessel), [[200, 200], [200, 172], [142, 172], [142, 144]]);
+  }
 
   const fixed = { pts: [[200, 200], [100, 200]] };
   for (const pipes of [[fixed, { from: 'mag.port', to: 'tee.port' }], [{ from: 'mag.port', to: 'tee.port' }, fixed]]) {
