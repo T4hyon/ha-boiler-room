@@ -130,7 +130,11 @@ dev/                               docker-compose test server
 ## Roadmap
 
 - [ ] First test against a real system (read-only)
-- [ ] Visual layout editor (writes the same JSON)
-- [ ] Topology-derived flow (from connections instead of per-pipe conditions)
+- [ ] Port-referenced pipes (`from`/`to` ports, automatic routing, junctions)
+- [ ] Standalone layout designer (static web app; import/export)
+- [ ] Housing `members` and topology-derived flow
+- [ ] Designer embedded in the panel (save directly)
 - [ ] Automation rules (part 2)
 - [ ] Publish to the Marketplace
+
+See `CLAUDE.md` for design decisions and the reasoning behind them.
