@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge'];
 
   function validateLayout(L) {
     const errors = [];
@@ -55,13 +55,14 @@
     t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
     tOut: 'temperature', tFlow: 'temperature', tRet: 'temperature', temps: 'temperature', tc: 'temperature',
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
-    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', cop: 'number', path: 'state', clock: 'any',
+    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
   const OPTIONAL_PROPS = new Set(['speed', 'sun', 'cop', 'clock', 'auto', 'chip']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
     percent: { label: 'percentage', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && st.attributes.unit_of_measurement === '%' },
+    pressure: { label: 'pressure sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'pressure' || /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(st.attributes.unit_of_measurement || '')) },
     power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
     state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
@@ -240,7 +241,9 @@ aside[hidden]{display:none}
       if (v === 'off') return false;
       if (/^-?\d+(\.\d+)?$/.test(v)) {
         const n = parseFloat(v);
-        return st.attributes.unit_of_measurement === 'kW' ? n * 1000 : n;
+        // normalise units: power -> W, pressure -> bar
+        const f = { kW: 1000, mbar: 0.001, hPa: 0.001, kPa: 0.01, Pa: 0.00001, psi: 0.0689476 }[st.attributes.unit_of_measurement];
+        return f ? n * f : n;
       }
       return v;
     }

@@ -19,7 +19,7 @@ class HeatingSim:
         self.minutes = 9 * 60
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
-                      vsol=0.0, vhc=0.0, vboil=0.0)
+                      vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2)
         self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True)
         self._listeners: list[Callable[[], None]] = []
 
@@ -125,6 +125,10 @@ class HeatingSim:
             s["dt"] -= 1.2
             s["db"] -= 3
         s["db"] = min(s["db"], s["dt"])
+
+        # pressures (bar): thermal expansion of the water + sensor noise
+        s["ph"] = 1.35 + ((s["bt"] + s["bm"] + s["bb"]) / 3 - 30) * 0.012 + (random.random() - 0.5) * 0.02
+        s["ps"] = 2.9 + (s["col"] - 20) * 0.012 + (0.15 if a["psol"] else 0) + (random.random() - 0.5) * 0.02
 
     @property
     def sim_time(self) -> str:

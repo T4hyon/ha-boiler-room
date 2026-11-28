@@ -311,6 +311,57 @@
     "t": "$outdoor",
     "name": "Outdoor"
    }
+  },
+  {
+   "id": "mag_solar",
+   "type": "vessel",
+   "x": 180,
+   "y": 258,
+   "more": "pressure_solar",
+   "props": {
+    "label": "25 l",
+    "color": "white"
+   }
+  },
+  {
+   "id": "p_solar",
+   "type": "gauge",
+   "x": 62,
+   "y": 250,
+   "more": "pressure_solar",
+   "props": {
+    "p": "$pressure_solar",
+    "min": 2.5,
+    "max": 4.5,
+    "relief": 6,
+    "scaleMax": 8,
+    "label": "Solar"
+   }
+  },
+  {
+   "id": "mag_heating",
+   "type": "vessel",
+   "x": 400,
+   "y": 578,
+   "more": "pressure_heating",
+   "props": {
+    "label": "35 l"
+   }
+  },
+  {
+   "id": "p_heating",
+   "type": "gauge",
+   "x": 290,
+   "y": 572,
+   "more": "pressure_heating",
+   "props": {
+    "p": "$pressure_heating",
+    "min": 1.0,
+    "max": 2.5,
+    "relief": 3.0,
+    "scaleMax": 4,
+    "label": "Heating"
+   }
   }
  ],
  "pipes": [
@@ -739,9 +790,49 @@
      }
     ]
    }
+  },
+  {
+   "pts": [
+    [
+     300,
+     380
+    ],
+    [
+     215,
+     380
+    ],
+    [
+     215,
+     370
+    ]
+   ],
+   "t": "$buffer_bottom",
+   "active": false
+  },
+  {
+   "pts": [
+    [
+     525,
+     720
+    ],
+    [
+     435,
+     720
+    ],
+    [
+     435,
+     690
+    ]
+   ],
+   "t": "$return",
+   "active": false
   }
  ],
  "chips": [
+  [
+   "pressure_heating",
+   "Pressure"
+  ],
   [
    "pump_solar",
    "Solar pump"

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfPower, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, UnitOfPower, UnitOfPressure, UnitOfTemperature
 
 from .entity import SimEntity
 
@@ -23,6 +23,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     sim = hass.data[DOMAIN].sim
     ents: list[SensorEntity] = [TempSensor(sim, k, n, f) for k, n, f in TEMPS]
     ents += [CopSensor(sim), SunSensor(sim), PvSensor(sim), TimeSensor(sim)]
+    ents += [PressureSensor(sim, "pressure_heating", "Heating circuit pressure", "ph"),
+             PressureSensor(sim, "pressure_solar", "Solar circuit pressure", "ps")]
     ents += [SpeedSensor(sim, k, n, f) for k, n, f in (
         ("pump_solar_speed", "Solar pump speed", "vsol"),
         ("pump_heating_speed", "Heating pump speed", "vhc"),
@@ -101,3 +103,18 @@ class SpeedSensor(SimEntity, SensorEntity):
     @property
     def native_value(self):
         return round(self.sim.s[self._field])
+
+
+class PressureSensor(SimEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.PRESSURE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPressure.BAR
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, sim, key, name, field):
+        super().__init__(sim, "sensor", key, name)
+        self._field = field
+
+    @property
+    def native_value(self):
+        return round(self.sim.s[self._field], 2)

@@ -383,6 +383,68 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
     return s;
   }
 
+  // ---------- expansion vessel (MAG / Ausdehnungsgefäß) ----------
+  /** passive symbol; port at the bottom [35, 112]. color: 'red' (heating) | 'white' (solar/DHW) */
+  function vessel({ label = '', color = 'red' } = {}) {
+    const g = uid('mg');
+    const [c0, c1, c2] = color === 'white' ? ['#eef1f5', '#c3cad4', '#8e97a4'] : ['#e0584c', '#b3352c', '#7d211b'];
+    return svg('0 0 70 112', `
+<defs>
+ <linearGradient id="${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c1}"/><stop offset=".3" stop-color="${c0}"/><stop offset=".75" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+</defs>
+<path d="M35 90V112" stroke="#4a5361" stroke-width="7"/>
+<rect x="29" y="84" width="12" height="9" rx="2" fill="#6b7480"/>
+<rect x="13" y="13" width="48" height="78" rx="24" fill="#000" opacity=".35"/>
+<rect x="10" y="10" width="50" height="78" rx="25" fill="url(#${g})" stroke="#fff" stroke-opacity=".25" stroke-width="1"/>
+<path d="M11 49H59" stroke="#000" stroke-opacity=".28" stroke-width="2.2"/><path d="M11 51H59" stroke="#fff" stroke-opacity=".18" stroke-width="1"/>
+<rect x="30" y="3" width="10" height="9" rx="2" fill="#8d97a4"/><rect x="28" y="1" width="14" height="4" rx="2" fill="#aab3bf"/>
+<rect x="17" y="18" width="6" height="58" rx="3" fill="#fff" opacity=".22"/>
+${label ? `<text x="35" y="${color === 'white' ? 73 : 73}" text-anchor="middle" class="hc-txt" font-size="9" font-weight="700" fill="${color === 'white' ? '#3a424e' : '#fff'}" fill-opacity=".85">${label}</text>` : ''}`);
+  }
+
+  // ---------- pressure gauge ----------
+  /**
+   * p: pressure in bar (null = no sensor). Green band min..max, amber max..relief,
+   * red below min and from relief (safety valve) up. scaleMax = end of the dial.
+   */
+  function gauge({ p = null, min = 1.0, max = 2.5, relief = 3.0, scaleMax = 4, label = '' } = {}) {
+    const g = uid('gg');
+    const CX = 50, CY = 50, R = 38;
+    const ang = (v) => (225 - 270 * Math.max(0, Math.min(1, v / scaleMax))) * Math.PI / 180;
+    const pt = (v, r) => [CX + r * Math.cos(ang(v)), CY - r * Math.sin(ang(v))];
+    const arc = (v1, v2, r, col, w) => {
+      if (v2 <= v1) return '';
+      const [x1, y1] = pt(v1, r), [x2, y2] = pt(v2, r);
+      const large = (270 * (v2 - v1) / scaleMax) > 180 ? 1 : 0;
+      return `<path d="M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}" fill="none" stroke="${col}" stroke-width="${w}"/>`;
+    };
+    const known = num(p);
+    const state = !known ? 'none' : p < min || p >= relief ? 'alarm' : p > max ? 'warn' : 'ok';
+    const col = { none: '#6c7786', ok: C.ok, warn: C.warn, alarm: C.fault }[state];
+    let ticks = '';
+    for (let v = 0; v <= scaleMax + 1e-9; v += 0.5) {
+      const major = Math.abs(v - Math.round(v)) < 1e-9;
+      const [a, b] = pt(v, R - 7), [c, d] = pt(v, R - (major ? 13 : 10));
+      ticks += `<line x1="${a.toFixed(2)}" y1="${b.toFixed(2)}" x2="${c.toFixed(2)}" y2="${d.toFixed(2)}" stroke="#c3ccd8" stroke-width="${major ? 1.4 : .8}"/>`;
+      if (major) { const [tx, ty] = pt(v, R - 20); ticks += `<text x="${tx.toFixed(1)}" y="${(ty + 3).toFixed(1)}" text-anchor="middle" class="hc-txt" font-size="7" fill="#8f9bab">${v}</text>`; }
+    }
+    const nAng = ang(known ? p : 0) * 180 / Math.PI;
+    return svg('0 0 100 100', `
+<defs><radialGradient id="${g}" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#11161c"/></radialGradient></defs>
+<circle cx="50" cy="52" r="47" fill="#000" opacity=".35"/>
+<circle cx="50" cy="50" r="47" fill="#59636f"/>
+<circle cx="50" cy="50" r="44" fill="url(#${g})"${state === 'alarm' ? ` stroke="${C.fault}" stroke-width="2.5" class="hc-pulse"` : ''}/>
+${arc(0, min, R - 3, C.fault, 4)}${arc(min, max, R - 3, C.ok, 4)}${arc(max, relief, R - 3, C.warn, 4)}${arc(relief, scaleMax, R - 3, C.fault, 4)}
+${ticks}
+<g transform="rotate(${(-nAng).toFixed(1)} ${CX} ${CY})" opacity="${known ? 1 : .25}">
+ <path d="M${CX - 4} ${CY + 2} L${CX + R - 8} ${CY} L${CX - 4} ${CY - 2} Z" fill="${known ? '#f2f5f8' : '#8f9bab'}"/>
+</g>
+<circle cx="${CX}" cy="${CY}" r="4.5" fill="#8b97a6" stroke="#11161c" stroke-width="1.5"/>
+<rect x="28" y="71" width="44" height="15" rx="7.5" fill="#0c1117" stroke="${col}" stroke-opacity=".7"/>
+<text x="50" y="82" text-anchor="middle" class="hc-txt" font-size="9.5" font-weight="700" fill="${state === 'none' ? '#8f9bab' : C.ink}">${known ? p.toFixed(2) : '–'} bar</text>
+${label ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" font-size="6.5" fill="#8f9bab">${label}</text>` : ''}`);
+  }
+
   // ---------- pipe crossing demo ----------
   function crossing({ flowH = 0, flowV = 0, tH = 55, tV = 30 } = {}) {
     return svg('0 0 260 150', `
@@ -447,7 +509,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire,
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge,
     ports: {
       pump: { in: [0, 40], out: [80, 40] },
       valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
@@ -457,6 +519,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       boiler: { flow: [156, 112], return: [156, 156] }, // side:'left' -> [0,112],[0,156]
       collector: { out: [156, 36], in: [156, 158] },
       heatpump: { flow: [0, 134], return: [0, 152] },
+      vessel: { port: [35, 112] },
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -478,7 +541,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge'];
 
   function validateLayout(L) {
     const errors = [];
@@ -518,13 +581,14 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     t: 'temperature', tTop: 'temperature', tBot: 'temperature', tA: 'temperature', tB: 'temperature', tIn: 'temperature',
     tOut: 'temperature', tFlow: 'temperature', tRet: 'temperature', temps: 'temperature', tc: 'temperature',
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
-    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', cop: 'number', path: 'state', clock: 'any',
+    speed: 'percent', pos: 'percent', sun: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
   const OPTIONAL_PROPS = new Set(['speed', 'sun', 'cop', 'clock', 'auto', 'chip']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
     percent: { label: 'percentage', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && st.attributes.unit_of_measurement === '%' },
+    pressure: { label: 'pressure sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'pressure' || /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(st.attributes.unit_of_measurement || '')) },
     power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
     state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
@@ -703,7 +767,9 @@ aside[hidden]{display:none}
       if (v === 'off') return false;
       if (/^-?\d+(\.\d+)?$/.test(v)) {
         const n = parseFloat(v);
-        return st.attributes.unit_of_measurement === 'kW' ? n * 1000 : n;
+        // normalise units: power -> W, pressure -> bar
+        const f = { kW: 1000, mbar: 0.001, hPa: 0.001, kPa: 0.01, Pa: 0.00001, psi: 0.0689476 }[st.attributes.unit_of_measurement];
+        return f ? n * f : n;
       }
       return v;
     }

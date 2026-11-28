@@ -10,7 +10,7 @@
     constructor() {
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
-        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0 };
+        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2 };
       this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true };
     }
 
@@ -83,6 +83,10 @@
       s.db += (s.dt - s.db) * 0.008;
       if (Math.random() < 0.04) { s.dt -= 1.2; s.db -= 3; }
       s.db = Math.min(s.db, s.dt);
+
+      // pressures (bar): thermal expansion of the water + sensor noise
+      s.ph = 1.35 + ((s.bt + s.bm + s.bb) / 3 - 30) * 0.012 + (Math.random() - 0.5) * 0.02;
+      s.ps = 2.9 + (s.col - 20) * 0.012 + (a.psol ? 0.15 : 0) + (Math.random() - 0.5) * 0.02;
     }
 
     /** state as HA-style entity map */
@@ -99,6 +103,8 @@
         ['sensor.heating_pump_solar_speed', { state: String(Math.round(s.vsol)), attributes: { friendly_name: 'Solar pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pump_heating_speed', { state: String(Math.round(s.vhc)), attributes: { friendly_name: 'Heating pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pump_boiler_speed', { state: String(Math.round(s.vboil)), attributes: { friendly_name: 'Boiler pump speed', unit_of_measurement: '%' } }],
+        ['sensor.heating_pressure_heating', { state: s.ph.toFixed(2), attributes: { friendly_name: 'Heating circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
+        ['sensor.heating_pressure_solar', { state: s.ps.toFixed(2), attributes: { friendly_name: 'Solar circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],
         ['sensor.heating_pv_power', { state: String(Math.round(s.pv)), attributes: { friendly_name: 'PV power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_sun', { state: String(Math.round(s.sun * 100)), attributes: { friendly_name: 'Irradiance', unit_of_measurement: '%' } }],
         ['sensor.heating_sim_time', { state: `${String(Math.floor(this.minutes / 60)).padStart(2, '0')}:${String(this.minutes % 60).padStart(2, '0')}`, attributes: { friendly_name: 'Simulation time' } }],

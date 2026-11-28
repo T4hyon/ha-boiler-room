@@ -46,6 +46,18 @@
       ['low', 'Cloudy – 650 W', () => HC.pv({ power: 650, sun: 0.3 })],
       ['full', 'Full sun – 5.4 kW', () => HC.pv({ power: 5400, sun: 1 })],
     ] },
+    { id: 'vessel', title: 'Expansion vessel', states: [
+      ['heating', 'Heating (red)', () => HC.vessel({ label: '35 l' })],
+      ['solar', 'Solar / DHW (white)', () => HC.vessel({ label: '25 l', color: 'white' })],
+    ] },
+    { id: 'gauge', title: 'Pressure gauge', states: [
+      ['none', 'No sensor', () => HC.gauge({ label: 'Heating' })],
+      ['ok', 'Normal – 1.65 bar', () => HC.gauge({ p: 1.65, label: 'Heating' })],
+      ['warn', 'High – 2.7 bar', () => HC.gauge({ p: 2.7, label: 'Heating' })],
+      ['low', 'Too low – 0.7 bar', () => HC.gauge({ p: 0.7, label: 'Heating' })],
+      ['relief', 'At relief valve – 3.1 bar', () => HC.gauge({ p: 3.1, label: 'Heating' })],
+      ['solar', 'Solar – 3.4 bar', () => HC.gauge({ p: 3.4, min: 2.5, max: 4.5, relief: 6, scaleMax: 8, label: 'Solar' })],
+    ] },
     { id: 'radiator', title: 'Radiator', states: [
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],
       ['warm', 'Warming up', () => HC.radiator({ tIn: 38, tOut: 26 })],

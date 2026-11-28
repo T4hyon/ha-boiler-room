@@ -25,5 +25,7 @@
  "heat_pump": "switch.heating_heat_pump",
  "pump_heating": "switch.heating_pump_heating",
  "valve_hp": "select.heating_valve_hp",
- "mixer": "number.heating_mixer"
+ "mixer": "number.heating_mixer",
+ "pressure_heating": "sensor.heating_pressure_heating",
+ "pressure_solar": "sensor.heating_pressure_solar"
 }
