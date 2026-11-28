@@ -685,8 +685,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
   }
 
-  // Local [x, y, outward direction], before any component-specific transforms.
-  // A function entry resolves ports on variable geometry instead of listing fixed ones.
+  // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.
+  // Optional ports (power wires) may stay unconnected. A function entry resolves ports on
+  // variable geometry instead of listing fixed ones; those ports are never required.
   const THREE_WAY_PORTS = { A: [0, 50, 'left'], B: [80, 50, 'right'], AB: [40, 94, 'down'] };
   const ports = {
     pump: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
@@ -697,11 +698,11 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
     boiler: { flow: [156, 112, 'right'], return: [156, 156, 'right'] },
     collector: { out: [156, 36, 'right'], in: [156, 158, 'right'] },
-    heatpump: { flow: [0, 134, 'left'], return: [0, 152, 'left'], power: [175, 12, 'up'] },
-    pv: { out: [105, 156, 'down'], aux: [30, 124, 'down'] },
+    heatpump: { flow: [0, 134, 'left'], return: [0, 152, 'left'], power: [175, 12, 'up', 'optional'] },
+    pv: { out: [105, 156, 'down', 'optional'], aux: [30, 124, 'down', 'optional'] },
     vessel: { port: [42, 144, 'down'] },
     hx: { primaryIn: [0, 35, 'left'], primaryOut: [0, 115, 'left'], secondaryIn: [130, 115, 'right'], secondaryOut: [130, 35, 'right'] },
-    regulator: { left: [0, 36, 'left'], right: [110, 36, 'right'] },
+    regulator: { left: [0, 36, 'left', 'optional'], right: [110, 36, 'right', 'optional'] },
     tap: { in: [0, 30, 'left'] },
     junction: { port: [0, 0, null] },
     badge: {}, gauge: {}, housing: {},
@@ -750,6 +751,12 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return null;
   }
 
+  /** Names of the fixed ports that a complete layout connects to a pipe. */
+  function requiredPorts(type) {
+    const table = Object.hasOwn(ports, type) ? ports[type] : null;
+    return table && typeof table === 'object' ? Object.keys(table).filter((name) => table[name][3] !== 'optional') : [];
+  }
+
   /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
   function resolvePort({ type, x, y, props = {} }, name) {
     if (!num(x) || !num(y) || !Object.hasOwn(ports, type)) return null;
@@ -796,7 +803,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   // Prefer straight, L, or Z paths. If the ports face away and none fits, offset
   // the endpoints with short lead segments and try the same shapes between them.
-  function routeLeg(a, b, start, end, avoidStart) {
+  // avoidStart/avoidEnd list outward directions that an endpoint without its own
+  // direction must keep clear.
+  function routeLeg(a, b, start, end, avoidStart, avoidEnd) {
     const clearance = 12;
     const offset = ([x, y], dir) => [x + (dir === 'right' ? clearance : dir === 'left' ? -clearance : 0),
       y + (dir === 'down' ? clearance : dir === 'up' ? -clearance : 0)];
@@ -807,16 +816,16 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       for (const c of lanes(y, v)) paths.push([[x, c], [u, c]]);
       return paths;
     };
-    const leads = (p, dir) => dir ? [p, offset(p, dir)] : [p];
+    const leads = (p, dir, avoid) => dir ? [p, offset(p, dir)]
+      : [p, ...(avoid.length ? DIRECTIONS.filter((d) => !avoid.includes(d)).map((d) => offset(p, d)) : [])];
     let best = null, distance = Infinity;
-    const starts = avoidStart ? [a, ...DIRECTIONS.filter((dir) => dir !== avoidStart).map((dir) => offset(a, dir))] : leads(a, start);
-    for (const s of starts) for (const t of leads(b, end)) {
+    for (const s of leads(a, start, avoidStart)) for (const t of leads(b, end, avoidEnd)) {
       for (const bends of candidates(s, t)) {
         const points = simplifyRoute([a, s, ...bends, t, b]);
         if (points.length < 2 || (best && points.length > best.length)) continue;
         const dirs = points.slice(1).map((p, i) => stepDir(points[i], p));
-        if ((start && dirs[0] !== start) || dirs[0] === avoidStart || (end && dirs.at(-1) !== opposite(end)) ||
-          dirs.some((dir, i) => i > 0 && dir === opposite(dirs[i - 1]))) continue;
+        if ((start && dirs[0] !== start) || avoidStart.includes(dirs[0]) || (end && dirs.at(-1) !== opposite(end)) ||
+          avoidEnd.includes(opposite(dirs.at(-1))) || dirs.some((dir, i) => i > 0 && dir === opposite(dirs[i - 1]))) continue;
         const length = points.slice(1).reduce((sum, [x, y], i) =>
           sum + Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]), 0);
         if (!best || points.length < best.length || length < distance) {
@@ -828,14 +837,20 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return best;
   }
 
-  /** Route through absolute waypoints in order, honouring the directions at both ports. */
+  /**
+   * Route through absolute waypoints in order, honouring the directions at both ports.
+   * A port without a direction (junction) may list `avoid`: outward directions already
+   * taken by other pipes, which this route must not leave or approach along.
+   */
   function routePorts(from, to, via = []) {
     const stops = [from.point, ...via, to.point].filter((p, i, points) => !i || !samePoint(points[i - 1], p));
     const points = [stops[0]];
+    const avoid = (port) => port.dir ? [] : port.avoid || [];
     for (let i = 1; i < stops.length; i++) {
-      const start = i === 1 ? from.dir : null, end = i === stops.length - 1 ? to.dir : null;
-      const avoidStart = i > 1 ? opposite(stepDir(points.at(-2), points.at(-1))) : null;
-      const leg = routeLeg(stops[i - 1], stops[i], start, end, avoidStart);
+      const first = i === 1, last = i === stops.length - 1;
+      const start = first ? from.dir : null, end = last ? to.dir : null;
+      const avoidStart = first ? avoid(from) : [opposite(stepDir(points.at(-2), points.at(-1)))];
+      const leg = routeLeg(stops[i - 1], stops[i], start, end, avoidStart, last ? avoid(to) : []);
       if (!leg) return null;
       points.push(...leg.slice(1));
     }
@@ -890,7 +905,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
-    ports, resolvePort, routePorts,
+    ports, requiredPorts, resolvePort, routePorts,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -915,81 +930,99 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
 
   function validateLayout(L) {
-    const { fatal, errors } = prepareLayout(L);
-    return { fatal, errors };
+    const { fatal, errors, warnings } = prepareLayout(L);
+    return { fatal, errors, warnings };
   }
 
   function prepareLayout(L) {
-    const errors = [];
-    if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'] };
+    const errors = [], warnings = [];
+    if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
-    if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.') };
+    if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
     const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
       if (!c || typeof c !== 'object' || Array.isArray(c)) return errors.push(`${at}: not an object.`);
       if (!c.id) errors.push(`${at}: missing "id".`);
+      else if (String(c.id).includes('.')) errors.push(`${at}: "id" must not contain "."; port references such as "pump.out" split at the first dot.`);
       else if (components.has(c.id)) errors.push(`${at}: duplicate id.`);
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
     });
     if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
-    const junctions = new Map([...components.values()].filter((c) => c.type === 'junction' && isNum(c.x) && isNum(c.y)).map((c) => [c, 0]));
+    // Ports that must be connected (junctions and required fixed ports), keyed by
+    // reference, with the outward directions of the pipe ends attached so far.
+    const ends = new Map();
+    for (const c of components.values()) {
+      for (const name of HC.requiredPorts(c.type)) {
+        const port = HC.resolvePort(c, name);
+        if (port) ends.set(`${c.id}.${name}`, { c, name, point: port.point, count: 0, dirs: [] });
+      }
+    }
+    const attach = (end, pts) => {
+      if (!end) return;
+      end.count++;
+      const dir = leaving(pts);
+      if (dir) end.dirs.push(dir);
+    };
     const pipes = [];
     (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
       const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
       if (p.kind && !['pipe', 'wire'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
-      let pts;
       if ('pts' in p) {
         if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
         const bad = absolutePipeProblem(p.pts);
         if (bad) return problem(bad);
-        pts = p.pts;
-        for (const c of junctions.keys()) {
-          for (const [x, y] of [pts[0], pts.at(-1)]) {
-            if (c.x === x && c.y === y) junctions.set(c, junctions.get(c) + 1);
-          }
+        for (const route of [p.pts, p.pts.slice().reverse()]) {
+          for (const end of ends.values()) if (samePoint(end.point, route[0])) attach(end, route);
         }
-      } else {
-        const endpoint = (side) => {
-          const ref = p[side];
-          if (ref == null || ref === '') { problem(`open end: missing "${side}" port.`); return null; }
-          const port = resolveEndpoint(components, ref);
-          if (!port) problem(`unknown port ${JSON.stringify(ref)} at "${side}".`);
-          return port;
-        };
-        const from = endpoint('from'), to = endpoint('to');
-        const goodVia = !('via' in p) || (Array.isArray(p.via) && p.via.every(isPoint));
-        if (!goodVia) problem('"via" must be a list of [x, y] points.');
-        if (!from || !to || !goodVia) return;
-        pts = HC.routePorts(from, to, p.via);
-        if (!pts) return problem('cannot route between the specified ports and waypoints.');
-        for (const { component: c } of [from, to]) {
-          if (junctions.has(c)) junctions.set(c, junctions.get(c) + 1);
-        }
+        return pipes.push({ p, i, pts: p.pts });
       }
-      pipes.push({ p, i, pts });
+      const endpoint = (side) => {
+        const ref = p[side];
+        if (ref == null || ref === '') { problem(`open end: missing "${side}" port.`); return null; }
+        const port = resolveEndpoint(components, ref);
+        if (!port) problem(`unknown port ${JSON.stringify(ref)} at "${side}".`);
+        return port && { ...port, end: ends.get(ref) };
+      };
+      const from = endpoint('from'), to = endpoint('to');
+      const goodVia = !('via' in p) || (Array.isArray(p.via) && p.via.every(isPoint));
+      if (!goodVia) problem('"via" must be a list of [x, y] points.');
+      if (from && to && goodVia) pipes.push({ p, i, from, to });
     });
-    for (const [c, count] of junctions) {
-      if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
+    // Absolute ends are fixed, so route only once all of them are attached.
+    for (const pipe of pipes) {
+      if (pipe.pts) continue;
+      const { p, i, from, to } = pipe;
+      pipe.pts = HC.routePorts({ ...from, avoid: from.end?.dirs }, { ...to, avoid: to.end?.dirs }, p.via);
+      if (!pipe.pts) { errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`); continue; }
+      attach(from.end, pipe.pts);
+      attach(to.end, pipe.pts.slice().reverse());
     }
-    return { fatal: false, errors, pipes };
+    for (const { c, name, count } of ends.values()) {
+      if (c.type === 'junction') { if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`); }
+      else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
+    }
+    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })) };
   }
 
+  // Component ids contain no dot, so a reference splits at the first one ("tank.coil1.in").
   function resolveEndpoint(components, ref) {
-    if (typeof ref !== 'string') return null;
-    // Match the longest component id so dots can appear in ids and in port names.
-    for (let dot = ref.lastIndexOf('.'); dot > 0; dot = ref.lastIndexOf('.', dot - 1)) {
-      const component = components.get(ref.slice(0, dot));
-      if (component) {
-        const port = HC.resolvePort(component, ref.slice(dot + 1));
-        return port && { ...port, component };
-      }
-    }
-    return null;
+    const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
+    const component = dot > 0 ? components.get(ref.slice(0, dot)) : null;
+    return component ? HC.resolvePort(component, ref.slice(dot + 1)) : null;
+  }
+
+  const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+  // Outward direction of a route at its first point, skipping repeated points.
+  function leaving(pts) {
+    const next = pts.find((q) => !samePoint(q, pts[0]));
+    if (!next) return null;
+    return next[0] === pts[0][0] ? (next[1] > pts[0][1] ? 'down' : 'up') : (next[0] > pts[0][0] ? 'right' : 'left');
   }
 
   function absolutePipeProblem(pts) {
@@ -1188,9 +1221,10 @@ aside[hidden]{display:none}
       this._cfg = cfg || {};
       HC.setUnits(this._cfg.units || {});
       const L = this._cfg.layout;
-      const v = L ? prepareLayout(L) : { fatal: true, errors: [] };
+      const v = L ? prepareLayout(L) : { fatal: true, errors: [], warnings: [] };
       this._layoutOk = !v.fatal;
       this._errors = [...(this._cfg.errors || []), ...v.errors];
+      this._warnings = v.warnings;
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
       const paths = HC.routeWithHops(v.pipes || []);
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
@@ -1290,10 +1324,11 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
 
     _renderBanner() {
       const missing = this._layoutOk ? this._missingRequired() : [];
-      const sig = JSON.stringify([this._errors, missing.length, this._setup]);
+      const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup]);
       this._once('banner', sig, () => {
         let h = '';
         if (this._errors.length) h += `<div class="banner err"><b>Layout problems</b> (fix <code>${esc(this._cfg.layout_file || 'layout.json')}</code>, then reload):<ul>${this._errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${this._isAdmin ? '<button class="pill" data-action="reload">Reload layout</button>' : ''}</div>`;
+        if (this._warnings.length) h += `<div class="banner warn"><b>Layout warnings</b> in <code>${esc(this._cfg.layout_file || 'layout.json')}</code>:<ul>${this._warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
         if (missing.length && !this._setup) h += `<div class="banner warn">${missing.length} required input${missing.length > 1 ? 's are' : ' is'} not assigned yet. The affected parts are shown without values.${this._isAdmin ? ' <button class="pill" data-action="setup">Open setup</button>' : ''}</div>`;
         this.$('banner').innerHTML = h;
       });

@@ -110,7 +110,9 @@ Only the listed sensors are drawn; the colour gradient uses those with values (o
 
 ### Pipes and ports
 
-Use `from` and `to` to name the ports that a pipe connects. Port names are case-sensitive.
+Use `from` and `to` to name the ports that a pipe connects, as `<component id>.<port>`.
+Component ids must not contain a dot; the reference splits at the first one, so the rest is
+the port name (`buffer.coil1.in`). Port names are case-sensitive.
 The router uses horizontal and vertical segments, leaving and approaching each port along
 its outward axis. It prefers straight, L and Z routes; it adds a detour if the ports face
 away. It does not avoid symbols automatically. To steer a route, add absolute drawing
@@ -122,10 +124,10 @@ coordinates in order, for example `"via": [[300, 195]]`.
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
 | `valve2`, `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
-| `heatpump` | `flow`, `return`, `power` (wire) |
+| `heatpump` | `flow`, `return`, `power` (wire, optional) |
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
 | `tank` | `left@0.33`/`right@0.33` (fraction of body height), `top@0.5`/`bottom@0.5` (fraction of body width), `coil1.in`/`coil1.out`, `coil2.in`/`coil2.out`, `heater` (wire, when fitted) |
-| `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` |
+| `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` (all wires, optional) |
 | `vessel` | `port` (bottom) |
 | `junction` | `port`, with no preferred direction |
 | `badge`, `gauge`, `housing` | No ports |
@@ -144,8 +146,15 @@ cross without meeting still get a hop on the later pipe; shared endpoints do not
 A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal path. Existing
 layouts remain valid. Absolute endpoints need not name a port, which is useful for an
 intentional free end such as the demo's incoming cold-water line. An absolute endpoint at
-a junction still counts as a connection. Layout validation reports unknown port references,
-missing `from`/`to` endpoints, and junctions with fewer than two attached ends.
+a junction or exactly on a port still counts as a connection. Auto-routed pipes do not leave
+or enter a junction along a side that another attached pipe already uses.
+
+Layout validation reports **errors** for dotted component ids, unknown port references,
+missing `from`/`to` endpoints, unroutable pipes, and junctions with fewer than two attached
+ends. It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
+`valve3` `B`. Optional ports are marked in `HC.ports`: power wires (`heatpump.power`,
+`pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, coils, heater) depend on
+the tank's geometry and are never required. The panel shows warnings in a yellow banner.
 
 ## Development
 

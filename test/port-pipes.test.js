@@ -13,6 +13,18 @@ const symbol = (type, props = {}, x = 100, y = 200) => ({ type, props, x, y });
 const layout = (components, pipes) => ({ version: 1, width: 400, height: 400, components, pipes });
 const junction = (id, x, y) => ({ id, type: 'junction', x, y });
 
+// True if two routes share a stretch of pipe, not just a point.
+function sharesSegment(a, b) {
+  const segments = (pts) => pts.slice(1).map((q, i) => [pts[i], q]);
+  return segments(a).some(([p, q]) => segments(b).some(([r, s]) => {
+    const vertical = p[0] === q[0], other = r[0] === s[0];
+    if (vertical !== other || (vertical ? p[0] !== r[0] : p[1] !== r[1])) return false;
+    const k = vertical ? 1 : 0;
+    const lo = Math.max(Math.min(p[k], q[k]), Math.min(r[k], s[k])), hi = Math.min(Math.max(p[k], q[k]), Math.max(r[k], s[k]));
+    return hi > lo;
+  }));
+}
+
 function segmentDirections(pts) {
   return pts.slice(1).map(([x, y], i) => {
     const [px, py] = pts[i];
@@ -63,8 +75,8 @@ test('pump rotation changes both the port position and outward direction', () =>
     assert.deepEqual(resolvePort(symbol('pump', { dir }), 'out'), output);
   }
   const pump = { ...symbol('pump', { dir: 'up' }), id: 'pump' };
-  const hx = { ...symbol('hx', { mirror: true }, 0, 50), id: 'heat.exchanger' };
-  const { pipes, errors } = prepareLayout(layout([pump, hx], [{ from: 'pump.out', to: 'heat.exchanger.primaryIn' }]));
+  const hx = { ...symbol('hx', { mirror: true }, 0, 50), id: 'heat_exchanger' };
+  const { pipes, errors } = prepareLayout(layout([pump, hx], [{ from: 'pump.out', to: 'heat_exchanger.primaryIn' }]));
   assert.deepEqual(errors, []);
   assert.deepEqual(pipes[0].pts, [[140, 200], [140, 85], [130, 85]]);
 });
@@ -114,14 +126,79 @@ test('explicit junctions join pipes without a hop, but unrelated crossings still
   assert.match(paths[3], /A9 9/);
 });
 
+test('a branch never leaves or enters a junction along a pipe already attached there', () => {
+  const pump = { ...symbol('pump', {}, 0, 160), id: 'pump' };
+  const mag = { ...symbol('vessel', {}, 100, 0), id: 'mag' };
+  const mag2 = { ...symbol('vessel', {}, 60, 0), id: 'mag2' };
+  const tee = junction('tee', 200, 200);
+
+  const leaving = prepareLayout(layout([pump, tee, mag], [
+    { from: 'pump.out', to: 'tee.port' }, { from: 'tee.port', to: 'mag.port' },
+  ]));
+  assert.deepEqual(leaving.errors, []);
+  const [incoming, branch] = leaving.pipes.map(({ pts }) => pts);
+  assert.deepEqual(incoming, [[80, 200], [200, 200]]);
+  assert.deepEqual([branch[0], branch.at(-1)], [[200, 200], [142, 144]]);
+  assert.equal(sharesSegment(incoming, branch), false);
+
+  const fixed = { pts: [[200, 200], [100, 200]] };
+  for (const pipes of [[fixed, { from: 'mag.port', to: 'tee.port' }], [{ from: 'mag.port', to: 'tee.port' }, fixed]]) {
+    const arriving = prepareLayout(layout([tee, mag], pipes));
+    assert.deepEqual(arriving.errors, []);
+    assert.equal(sharesSegment(...arriving.pipes.map(({ pts }) => pts)), false);
+  }
+
+  const siblings = prepareLayout(layout([pump, tee, mag, mag2], [
+    { from: 'pump.out', to: 'tee.port' }, { from: 'tee.port', to: 'mag.port' }, { from: 'tee.port', to: 'mag2.port' },
+  ]));
+  assert.deepEqual(siblings.errors, []);
+  const routes = siblings.pipes.map(({ pts }) => pts);
+  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) assert.equal(sharesSegment(routes[a], routes[b]), false, `pipes ${a} and ${b}`);
+});
+
+test('unconnected required ports are warnings; power wires and variable tank ports are optional', () => {
+  const L = layout([
+    { ...symbol('pump', {}, 0, 0), id: 'pump' },
+    { ...symbol('valve2', {}, 200, -10), id: 'v' },
+    { ...symbol('heatpump', {}, 0, 200), id: 'hp' },
+    { ...symbol('pv', {}, 300, 200), id: 'pv' },
+    { ...symbol('regulator', {}, 300, 0), id: 'reg' },
+    { ...symbol('tank', { coils: [{}], heater: {} }, 500, 0), id: 'buffer' },
+  ], [
+    { from: 'pump.out', to: 'v.in' },
+    { pts: [[0, 334], [-40, 334]] },
+  ]);
+  const { errors, warnings } = prepareLayout(L);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, [
+    'port "pump.in": open end; no pipe is connected.',
+    'port "v.out": open end; no pipe is connected.',
+    'port "hp.return": open end; no pipe is connected.',
+  ]);
+  assert.deepEqual(validateLayout(L).warnings, warnings);
+});
+
+test('component ids must not contain a dot, and references split at the first dot', () => {
+  const tank = { ...symbol('tank', { coils: [{}] }), id: 'a' };
+  const pump = { ...symbol('pump', {}, 0, 0), id: 'a.coil1' };
+  const tee = junction('tee', 60, 435);
+  const { errors, pipes } = prepareLayout(layout([tank, pump, tee], [
+    { from: 'a.coil1.out', to: 'tee.port' }, { pts: [[60, 435], [60, 500]] },
+  ]));
+  assert.deepEqual(errors, [
+    'components[1] "a.coil1": "id" must not contain "."; port references such as "pump.out" split at the first dot.',
+  ]);
+  assert.deepEqual(pipes[0].pts, [[130, 435], [60, 435]]);
+});
+
 test('layout validation reports both bad endpoints, invalid waypoints and a dangling junction', () => {
   const L = layout([
-    junction('dead.end', 60, 50),
+    junction('dead_end', 60, 50),
     { ...symbol('tank', { w: 100 }), id: 'buffer' },
   ], [
     { from: 'buffer.coil1.out' },
     { from: 'missing.out', to: 'buffer.right@1.1' },
-    { from: 'dead.end.port', to: 'buffer.right@0.5', via: [[null, 3]] },
+    { from: 'dead_end.port', to: 'buffer.right@0.5', via: [[null, 3]] },
     { pts: [[60, 0], [60, 50]] },
   ]);
   const { fatal, errors, pipes } = prepareLayout(L);
@@ -132,9 +209,9 @@ test('layout validation reports both bad endpoints, invalid waypoints and a dang
     'pipes[1]: unknown port "missing.out" at "from".',
     'pipes[1]: unknown port "buffer.right@1.1" at "to".',
     'pipes[2]: "via" must be a list of [x, y] points.',
-    'junction "dead.end": open end; connect at least two pipe ends.',
+    'junction "dead_end": open end; connect at least two pipe ends.',
   ]);
-  assert.deepEqual(validateLayout(L), { fatal, errors });
+  assert.deepEqual(validateLayout(L), { fatal, errors, warnings: [] });
   assert.deepEqual(pipes.map(({ i }) => i), [3]);
 });
 
@@ -147,13 +224,14 @@ test('absolute points retain their exact route and bindings, while malformed pip
   assert.match(errors[0], /pipes\[1\].*not an object/);
   assert.match(errors[1], /pipes\[2\].*diagonal/);
   assert.match(errors[2], /pipes\[3\].*use either/);
-  assert.deepEqual(validateLayout(layout([], {})), { fatal: false, errors: ['"pipes" must be a list.'] });
+  assert.deepEqual(validateLayout(layout([], {})), { fatal: false, errors: ['"pipes" must be a list.'], warnings: [] });
 });
 
 test('demo has no layout errors and preserves the twelve pipe hops', () => {
   const demo = require('../src/demo-layout.json');
-  const { errors, pipes } = prepareLayout(demo);
+  const { errors, warnings, pipes } = prepareLayout(demo);
   assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
   assert.equal(pipes.length, demo.pipes.length);
   assert.deepEqual(pipes.filter(({ p }) => !p.from).map(({ pts }) => pts), [[[236, 660], [236, 585]]]);
   assert.equal(routeWithHops(pipes).flatMap((d) => d.match(/ A/g) || []).length, 12);

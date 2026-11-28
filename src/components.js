@@ -684,8 +684,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
   }
 
-  // Local [x, y, outward direction], before any component-specific transforms.
-  // A function entry resolves ports on variable geometry instead of listing fixed ones.
+  // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.
+  // Optional ports (power wires) may stay unconnected. A function entry resolves ports on
+  // variable geometry instead of listing fixed ones; those ports are never required.
   const THREE_WAY_PORTS = { A: [0, 50, 'left'], B: [80, 50, 'right'], AB: [40, 94, 'down'] };
   const ports = {
     pump: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
@@ -696,11 +697,11 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
     boiler: { flow: [156, 112, 'right'], return: [156, 156, 'right'] },
     collector: { out: [156, 36, 'right'], in: [156, 158, 'right'] },
-    heatpump: { flow: [0, 134, 'left'], return: [0, 152, 'left'], power: [175, 12, 'up'] },
-    pv: { out: [105, 156, 'down'], aux: [30, 124, 'down'] },
+    heatpump: { flow: [0, 134, 'left'], return: [0, 152, 'left'], power: [175, 12, 'up', 'optional'] },
+    pv: { out: [105, 156, 'down', 'optional'], aux: [30, 124, 'down', 'optional'] },
     vessel: { port: [42, 144, 'down'] },
     hx: { primaryIn: [0, 35, 'left'], primaryOut: [0, 115, 'left'], secondaryIn: [130, 115, 'right'], secondaryOut: [130, 35, 'right'] },
-    regulator: { left: [0, 36, 'left'], right: [110, 36, 'right'] },
+    regulator: { left: [0, 36, 'left', 'optional'], right: [110, 36, 'right', 'optional'] },
     tap: { in: [0, 30, 'left'] },
     junction: { port: [0, 0, null] },
     badge: {}, gauge: {}, housing: {},
@@ -749,6 +750,12 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return null;
   }
 
+  /** Names of the fixed ports that a complete layout connects to a pipe. */
+  function requiredPorts(type) {
+    const table = Object.hasOwn(ports, type) ? ports[type] : null;
+    return table && typeof table === 'object' ? Object.keys(table).filter((name) => table[name][3] !== 'optional') : [];
+  }
+
   /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
   function resolvePort({ type, x, y, props = {} }, name) {
     if (!num(x) || !num(y) || !Object.hasOwn(ports, type)) return null;
@@ -795,7 +802,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   // Prefer straight, L, or Z paths. If the ports face away and none fits, offset
   // the endpoints with short lead segments and try the same shapes between them.
-  function routeLeg(a, b, start, end, avoidStart) {
+  // avoidStart/avoidEnd list outward directions that an endpoint without its own
+  // direction must keep clear.
+  function routeLeg(a, b, start, end, avoidStart, avoidEnd) {
     const clearance = 12;
     const offset = ([x, y], dir) => [x + (dir === 'right' ? clearance : dir === 'left' ? -clearance : 0),
       y + (dir === 'down' ? clearance : dir === 'up' ? -clearance : 0)];
@@ -806,16 +815,16 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       for (const c of lanes(y, v)) paths.push([[x, c], [u, c]]);
       return paths;
     };
-    const leads = (p, dir) => dir ? [p, offset(p, dir)] : [p];
+    const leads = (p, dir, avoid) => dir ? [p, offset(p, dir)]
+      : [p, ...(avoid.length ? DIRECTIONS.filter((d) => !avoid.includes(d)).map((d) => offset(p, d)) : [])];
     let best = null, distance = Infinity;
-    const starts = avoidStart ? [a, ...DIRECTIONS.filter((dir) => dir !== avoidStart).map((dir) => offset(a, dir))] : leads(a, start);
-    for (const s of starts) for (const t of leads(b, end)) {
+    for (const s of leads(a, start, avoidStart)) for (const t of leads(b, end, avoidEnd)) {
       for (const bends of candidates(s, t)) {
         const points = simplifyRoute([a, s, ...bends, t, b]);
         if (points.length < 2 || (best && points.length > best.length)) continue;
         const dirs = points.slice(1).map((p, i) => stepDir(points[i], p));
-        if ((start && dirs[0] !== start) || dirs[0] === avoidStart || (end && dirs.at(-1) !== opposite(end)) ||
-          dirs.some((dir, i) => i > 0 && dir === opposite(dirs[i - 1]))) continue;
+        if ((start && dirs[0] !== start) || avoidStart.includes(dirs[0]) || (end && dirs.at(-1) !== opposite(end)) ||
+          avoidEnd.includes(opposite(dirs.at(-1))) || dirs.some((dir, i) => i > 0 && dir === opposite(dirs[i - 1]))) continue;
         const length = points.slice(1).reduce((sum, [x, y], i) =>
           sum + Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]), 0);
         if (!best || points.length < best.length || length < distance) {
@@ -827,14 +836,20 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return best;
   }
 
-  /** Route through absolute waypoints in order, honouring the directions at both ports. */
+  /**
+   * Route through absolute waypoints in order, honouring the directions at both ports.
+   * A port without a direction (junction) may list `avoid`: outward directions already
+   * taken by other pipes, which this route must not leave or approach along.
+   */
   function routePorts(from, to, via = []) {
     const stops = [from.point, ...via, to.point].filter((p, i, points) => !i || !samePoint(points[i - 1], p));
     const points = [stops[0]];
+    const avoid = (port) => port.dir ? [] : port.avoid || [];
     for (let i = 1; i < stops.length; i++) {
-      const start = i === 1 ? from.dir : null, end = i === stops.length - 1 ? to.dir : null;
-      const avoidStart = i > 1 ? opposite(stepDir(points.at(-2), points.at(-1))) : null;
-      const leg = routeLeg(stops[i - 1], stops[i], start, end, avoidStart);
+      const first = i === 1, last = i === stops.length - 1;
+      const start = first ? from.dir : null, end = last ? to.dir : null;
+      const avoidStart = first ? avoid(from) : [opposite(stepDir(points.at(-2), points.at(-1)))];
+      const leg = routeLeg(stops[i - 1], stops[i], start, end, avoidStart, last ? avoid(to) : []);
       if (!leg) return null;
       points.push(...leg.slice(1));
     }
@@ -889,6 +904,6 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
-    ports, resolvePort, routePorts,
+    ports, requiredPorts, resolvePort, routePorts,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
