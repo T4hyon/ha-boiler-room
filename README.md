@@ -61,22 +61,23 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "header": { "clock": "$sim_time", "auto": "$auto" },   // optional
   "slots": { "buffer_top": { "label": "Buffer top" } },  // optional label overrides
   "components": [
-    { "id": "pump_solar", "type": "pump", "x": 260, "y": 250, "more": "pump_solar",
-      "props": { "on": "$pump_solar", "speed": { "$": "pump_solar_speed", "scale": 0.01 }, "dir": "up" } }
+    { "id": "pump_fw", "type": "pump", "x": 260, "y": 250, "more": "pump_fw",
+      "props": { "on": "$pump_fw", "speed": { "$": "pump_fw_speed", "scale": 0.01 }, "dir": "up" } },
+    { "id": "fws", "type": "hx", "x": 420, "y": 160, "props": { "primary": "$pump_fw" } }
   ],
   "pipes": [
     // drawn in order; a later pipe jumps over earlier ones it crosses
-    { "pts": [[176,56],[340,56],[340,370],[450,370]], "t": "$collector", "active": "$pump_solar" },
+    { "from": "pump_fw.out", "to": "fws.primaryIn", "t": "$buffer_top", "active": "$pump_fw" },
     { "pts": [[1175,456],[1175,572]], "kind": "wire", "active": "$heat_pump",
       "pv": { "$": "hp_pv_share", "scale": 0.01 } }        // optional PV share: amber = PV, blue = grid
   ],
-  "chips": [["pump_solar", "Solar pump"]]       // quick-access buttons under the drawing
+  "chips": [["pump_fw", "Fresh-water pump"]]       // quick-access buttons under the drawing
 }
 ```
 
-**Component types:** `pump`, `valve3`, `mixer`, `valve2`, `tank`, `collector`, `radiator`,
-`boiler` (`fuel: "oil" | "gas"`, `side: "left" | "right"`), `heatpump`, `pv`, `badge`.
-`more` names the slot whose entity opens when the component is clicked.
+**Component types:** see the port table below. `more` names the slot whose entity opens
+when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
+`side: "left" | "right"`.
 
 **Storage tanks (`tank`)** are configured, not chosen from separate symbols:
 
@@ -107,12 +108,49 @@ Only the listed sensors are drawn; the colour gradient uses those with values (o
 | `{ "any": ["$a", "$b"] }` | at least one true |
 | `{ "tc": "$slot" }` | temperature → colour |
 
-Pipes must run horizontally or vertically. Pipe attachment points per component type are
-listed in `HC.ports` in `src/components.js`.
+### Pipes and ports
+
+Use `from` and `to` to name the ports that a pipe connects. Port names are case-sensitive.
+The router uses horizontal and vertical segments, leaving and approaching each port along
+its outward axis. It prefers straight, L and Z routes; it adds a detour if the ports face
+away. It does not avoid symbols automatically. To steer a route, add absolute drawing
+coordinates in order, for example `"via": [[300, 195]]`.
+
+| Component type | Port names |
+|---|---|
+| `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
+| `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
+| `valve2`, `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
+| `heatpump` | `flow`, `return`, `power` (wire) |
+| `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
+| `tank` | `left@0.33`/`right@0.33` (fraction of body height), `top@0.5`/`bottom@0.5` (fraction of body width), `coil1.in`/`coil1.out`, `coil2.in`/`coil2.out`, `heater` (wire, when fitted) |
+| `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` |
+| `vessel` | `port` (bottom) |
+| `junction` | `port`, with no preferred direction |
+| `badge`, `gauge`, `housing` | No ports |
+
+Tank fractions run from 0 to 1, measured from the top for side ports and from the left for
+top/bottom ports. Coil ports follow the configured side and height of the coil in `props.coils`
+(first coil = `coil1`; `in` is the start, `out` the end). Use literal values, not entity
+bindings, for geometry that determines a port. `HC.ports` and `HC.resolvePort` in
+`src/components.js` define the attachment points.
+
+For a tee or branch, add a component such as
+`{ "id": "return_tee", "type": "junction", "x": 680, "y": 800 }` and end each
+connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
+cross without meeting still get a hop on the later pipe; shared endpoints do not hop.
+
+A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal path. Existing
+layouts remain valid. Absolute endpoints need not name a port, which is useful for an
+intentional free end such as the demo's incoming cold-water line. An absolute endpoint at
+a junction still counts as a connection. Layout validation reports unknown port references,
+missing `from`/`to` endpoints, and junctions with fewer than two attached ends.
 
 ## Development
 
 ```bash
+node --test                    # routing, port geometry and layout validation (Node.js 18+)
 node src/build.js              # builds the panel bundle + dist/preview.html + dist/gallery.html
 open dist/preview.html         # panel in a mock HA shell, with simulator, setup mode and layout editor
 cd dev && docker compose up -d # real Home Assistant on http://localhost:8123 with the integration mounted
@@ -130,7 +168,7 @@ dev/                               docker-compose test server
 ## Roadmap
 
 - [ ] First test against a real system (read-only)
-- [ ] Port-referenced pipes (`from`/`to` ports, automatic routing, junctions)
+- [x] Port-referenced pipes (`from`/`to` ports, automatic routing, junctions)
 - [ ] Standalone layout designer (static web app; import/export)
 - [ ] Housing `members` and topology-derived flow
 - [ ] Designer embedded in the panel (save directly)

@@ -15,38 +15,94 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction'];
+  const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
 
   function validateLayout(L) {
+    const { fatal, errors } = prepareLayout(L);
+    return { fatal, errors };
+  }
+
+  function prepareLayout(L) {
     const errors = [];
     if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'] };
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.') };
-    const ids = new Set();
+    const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
-      if (!c || typeof c !== 'object') return errors.push(`${at}: not an object.`);
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return errors.push(`${at}: not an object.`);
       if (!c.id) errors.push(`${at}: missing "id".`);
-      else if (ids.has(c.id)) errors.push(`${at}: duplicate id.`);
-      ids.add(c.id);
+      else if (components.has(c.id)) errors.push(`${at}: duplicate id.`);
+      else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
     });
-    (L.pipes || []).forEach((p, i) => {
-      const bad = pipeProblem(p);
-      if (bad) errors.push(`pipes[${i}]: ${bad}`);
+    if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
+    const junctions = new Map([...components.values()].filter((c) => c.type === 'junction' && isNum(c.x) && isNum(c.y)).map((c) => [c, 0]));
+    const pipes = [];
+    (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
+      const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
+      if (p.kind && !['pipe', 'wire'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      let pts;
+      if ('pts' in p) {
+        if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
+        const bad = absolutePipeProblem(p.pts);
+        if (bad) return problem(bad);
+        pts = p.pts;
+        for (const c of junctions.keys()) {
+          for (const [x, y] of [pts[0], pts.at(-1)]) {
+            if (c.x === x && c.y === y) junctions.set(c, junctions.get(c) + 1);
+          }
+        }
+      } else {
+        const endpoint = (side) => {
+          const ref = p[side];
+          if (ref == null || ref === '') { problem(`open end: missing "${side}" port.`); return null; }
+          const port = resolveEndpoint(components, ref);
+          if (!port) problem(`unknown port ${JSON.stringify(ref)} at "${side}".`);
+          return port;
+        };
+        const from = endpoint('from'), to = endpoint('to');
+        const goodVia = !('via' in p) || (Array.isArray(p.via) && p.via.every(isPoint));
+        if (!goodVia) problem('"via" must be a list of [x, y] points.');
+        if (!from || !to || !goodVia) return;
+        pts = HC.routePorts(from, to, p.via);
+        if (!pts) return problem('cannot route between the specified ports and waypoints.');
+        for (const { component: c } of [from, to]) {
+          if (junctions.has(c)) junctions.set(c, junctions.get(c) + 1);
+        }
+      }
+      pipes.push({ p, i, pts });
     });
-    return { fatal: false, errors };
-  }
-  function pipeProblem(p) {
-    if (!p || !Array.isArray(p.pts) || p.pts.length < 2) return '"pts" needs at least two points.';
-    for (let k = 0; k < p.pts.length; k++) {
-      const q = p.pts[k];
-      if (!Array.isArray(q) || !isNum(q[0]) || !isNum(q[1])) return `point ${k} is not [x, y].`;
-      if (k && q[0] !== p.pts[k - 1][0] && q[1] !== p.pts[k - 1][1]) return `segment ${k - 1}→${k} is diagonal; pipes must run horizontally or vertically.`;
+    for (const [c, count] of junctions) {
+      if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
     }
-    if (p.kind && !['pipe', 'wire'].includes(p.kind)) return `unknown kind "${p.kind}".`;
+    return { fatal: false, errors, pipes };
+  }
+
+  function resolveEndpoint(components, ref) {
+    if (typeof ref !== 'string') return null;
+    // Match the longest component id so dots can appear in ids and in port names.
+    for (let dot = ref.lastIndexOf('.'); dot > 0; dot = ref.lastIndexOf('.', dot - 1)) {
+      const component = components.get(ref.slice(0, dot));
+      if (component) {
+        const port = HC.resolvePort(component, ref.slice(dot + 1));
+        return port && { ...port, component };
+      }
+    }
+    return null;
+  }
+
+  function absolutePipeProblem(pts) {
+    if (!Array.isArray(pts) || pts.length < 2) return '"pts" needs at least two points.';
+    for (let k = 0; k < pts.length; k++) {
+      const q = pts[k];
+      if (!isPoint(q)) return `point ${k} is not [x, y].`;
+      if (k && q[0] !== pts[k - 1][0] && q[1] !== pts[k - 1][1]) return `segment ${k - 1}→${k} is diagonal; pipes must run horizontally or vertically.`;
+    }
     return null;
   }
 
@@ -113,13 +169,17 @@
       if (v.tc) return walk(v.tc, 'tc', owner, opt);
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
-    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) {
+    for (const c of L.components || []) for (const [k, v] of Object.entries(c?.props || {})) {
       const special = (TYPE_PROP_KIND[c.type] || {})[k];
       if (special && typeof v === 'string' && v[0] === '$') add(v.slice(1), special, c.id, false);
       else walk(v, k, c.id, OPTIONAL_PROPS.has(k));
     }
-    for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
-    (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true); });
+    for (const c of L.components || []) if (c?.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
+    (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
+      if (!p) return;
+      walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false);
+      walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true);
+    });
     for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
     for (const [k] of L.chips || []) add(k, 'any', 'chips', true);
     for (const [k, o] of Object.entries(L.slots || {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
@@ -232,15 +292,12 @@ aside[hidden]{display:none}
       this._cfg = cfg || {};
       HC.setUnits(this._cfg.units || {});
       const L = this._cfg.layout;
-      const v = L ? validateLayout(L) : { fatal: true, errors: [] };
+      const v = L ? prepareLayout(L) : { fatal: true, errors: [] };
       this._layoutOk = !v.fatal;
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
-      if (this._layoutOk) {
-        this._pipes = (L.pipes || []).map((p, i) => ({ p, i })).filter(({ p }) => !pipeProblem(p));
-        const paths = HC.routeWithHops(this._pipes.map((x) => x.p));
-        this._pipes.forEach((x, k) => { x.d = paths[k]; });
-      }
+      const paths = HC.routeWithHops(v.pipes || []);
+      this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
       const pop = this.$('pop'); if (pop) pop.hidden = true;
       this.$('card').hidden = !this._layoutOk;
@@ -348,7 +405,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
 
     _renderSchematic() {
       const L = this._cfg.layout;
-      const comps = L.components.map((c) => ({ c, p: this._r(c.props || {}) }));
+      const comps = L.components.filter((c) => c && typeof c === 'object' && !Array.isArray(c)).map((c) => ({ c, p: this._r(c.props || {}) }));
       const pipes = this._pipes.map((x) => ({ ...x, t: x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
@@ -359,7 +416,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
           try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
         }).join('');
-        const compSvg = comps.filter(({ c }) => c.type !== 'housing').map(({ c, p }) => {
+        const junctionSvg = comps.filter(({ c }) => c.type === 'junction' && isNum(c.x) && isNum(c.y))
+          .map(({ c }) => `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`).join('');
+        const compSvg = comps.filter(({ c }) => !['housing', 'junction'].includes(c.type)).map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
@@ -373,7 +432,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
         }).join('');
-        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${compSvg}</svg>`;
+        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${junctionSvg}${compSvg}</svg>`;
         this._bindMotion();
         this._syncAnimations();
       });
@@ -381,7 +440,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._cfg.layout.components) {
-        if (c.type === 'housing') continue;
+        if (!c || ['housing', 'junction'].includes(c.type)) continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }
@@ -595,5 +654,5 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   }
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
-  root.HeatingPanelLib = { validateLayout, deriveSlots, KINDS, TYPES };
+  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, KINDS, TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);

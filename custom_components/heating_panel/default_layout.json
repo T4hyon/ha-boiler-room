@@ -309,9 +309,9 @@
    "props": {
     "label": "35 l",
     "p": "$pressure_heating",
-    "min": 1.0,
+    "min": 1,
     "max": 2.5,
-    "relief": 3.0,
+    "relief": 3,
     "scaleMax": 4
    }
   },
@@ -387,26 +387,52 @@
     "t": "$fw_hot",
     "mirror": true
    }
+  },
+  {
+   "id": "tee_solar",
+   "type": "junction",
+   "x": 300,
+   "y": 380
+  },
+  {
+   "id": "tee_radiator",
+   "type": "junction",
+   "x": 1290,
+   "y": 226
+  },
+  {
+   "id": "tee_hp_return",
+   "type": "junction",
+   "x": 680,
+   "y": 800
+  },
+  {
+   "id": "tee_vessel",
+   "type": "junction",
+   "x": 525,
+   "y": 720
+  },
+  {
+   "id": "tee_fw_hot",
+   "type": "junction",
+   "x": 205,
+   "y": 430
+  },
+  {
+   "id": "tee_fw_cold",
+   "type": "junction",
+   "x": 236,
+   "y": 585
   }
  ],
  "pipes": [
   {
-   "pts": [
-    [
-     176,
-     56
-    ],
+   "from": "collector.out",
+   "to": "buffer.coil1.in",
+   "via": [
     [
      340,
      56
-    ],
-    [
-     340,
-     370
-    ],
-    [
-     450,
-     370
     ]
    ],
    "t": "$collector",
@@ -417,88 +443,38 @@
    }
   },
   {
-   "pts": [
-    [
-     450,
-     418
-    ],
-    [
-     300,
-     418
-    ],
-    [
-     300,
-     330
-    ]
-   ],
+   "from": "buffer.coil1.out",
+   "to": "tee_solar.port",
    "t": "$buffer_bottom",
    "active": "$pump_solar"
   },
   {
-   "pts": [
-    [
-     300,
-     250
-    ],
-    [
-     300,
-     178
-    ],
-    [
-     176,
-     178
-    ]
-   ],
+   "from": "tee_solar.port",
+   "to": "pump_solar.in",
    "t": "$buffer_bottom",
    "active": "$pump_solar"
   },
   {
-   "pts": [
-    [
-     760,
-     362
-    ],
-    [
-     750,
-     362
-    ],
-    [
-     750,
-     270
-    ],
-    [
-     740,
-     270
-    ]
-   ],
+   "from": "pump_solar.out",
+   "to": "collector.in",
+   "t": "$buffer_bottom",
+   "active": "$pump_solar"
+  },
+  {
+   "from": "boiler.flow",
+   "to": "pump_boiler.in",
    "t": "$boiler",
    "active": "$pump_boiler"
   },
   {
-   "pts": [
-    [
-     660,
-     270
-    ],
-    [
-     600,
-     270
-    ]
-   ],
+   "from": "pump_boiler.out",
+   "to": "buffer.right@0.266666666667",
    "t": "$boiler",
    "active": "$pump_boiler"
   },
   {
-   "pts": [
-    [
-     600,
-     406
-    ],
-    [
-     760,
-     406
-    ]
-   ],
+   "from": "buffer.right@0.72",
+   "to": "boiler.return",
    "t": {
     "avg": [
      "$buffer_mid",
@@ -508,20 +484,8 @@
    "active": "$pump_boiler"
   },
   {
-   "pts": [
-    [
-     525,
-     190
-    ],
-    [
-     525,
-     90
-    ],
-    [
-     760,
-     90
-    ]
-   ],
+   "from": "buffer.top@0.5",
+   "to": "mixer.A",
    "t": "$buffer_top",
    "active": {
     "all": [
@@ -534,66 +498,26 @@
    }
   },
   {
-   "pts": [
-    [
-     800,
-     134
-    ],
-    [
-     800,
-     176
-    ],
-    [
-     900,
-     176
-    ]
-   ],
+   "from": "mixer.AB",
+   "to": "pump_heating.in",
    "t": "$flow",
    "active": "$pump_heating"
   },
   {
-   "pts": [
-    [
-     980,
-     176
-    ],
-    [
-     1080,
-     176
-    ]
-   ],
+   "from": "pump_heating.out",
+   "to": "radiator.in",
    "t": "$flow",
    "active": "$pump_heating"
   },
   {
-   "pts": [
-    [
-     1260,
-     226
-    ],
-    [
-     1290,
-     226
-    ]
-   ],
+   "from": "radiator.out",
+   "to": "tee_radiator.port",
    "t": "$return",
    "active": "$pump_heating"
   },
   {
-   "pts": [
-    [
-     1290,
-     226
-    ],
-    [
-     1290,
-     90
-    ],
-    [
-     840,
-     90
-    ]
-   ],
+   "from": "tee_radiator.port",
+   "to": "mixer.B",
    "t": "$return",
    "active": {
     "all": [
@@ -606,40 +530,18 @@
    }
   },
   {
-   "pts": [
-    [
-     1000,
-     694
-    ],
-    [
-     880,
-     694
-    ],
-    [
-     880,
-     614
-    ]
-   ],
+   "from": "heatpump.flow",
+   "to": "valve_hp.AB",
    "t": "$hp_flow",
    "active": "$heat_pump"
   },
   {
-   "pts": [
-    [
-     840,
-     570
-    ],
+   "from": "valve_hp.A",
+   "to": "buffer.right@0.366666666667",
+   "via": [
     [
      700,
      570
-    ],
-    [
-     700,
-     300
-    ],
-    [
-     600,
-     300
     ]
    ],
    "t": "$hp_flow",
@@ -654,20 +556,8 @@
    }
   },
   {
-   "pts": [
-    [
-     600,
-     380
-    ],
-    [
-     680,
-     380
-    ],
-    [
-     680,
-     800
-    ]
-   ],
+   "from": "buffer.right@0.633333333333",
+   "to": "tee_hp_return.port",
    "t": "$hp_return",
    "active": {
     "all": [
@@ -680,15 +570,9 @@
    }
   },
   {
-   "pts": [
-    [
-     920,
-     570
-    ],
-    [
-     960,
-     570
-    ],
+   "from": "valve_hp.B",
+   "to": "dhw.coil1.in",
+   "via": [
     [
      960,
      780
@@ -696,14 +580,6 @@
     [
      220,
      780
-    ],
-    [
-     220,
-     612
-    ],
-    [
-     160,
-     612
     ]
    ],
    "t": "$hp_flow",
@@ -718,21 +594,11 @@
    }
   },
   {
-   "pts": [
-    [
-     160,
-     657
-    ],
+   "from": "dhw.coil1.out",
+   "to": "tee_hp_return.port",
+   "via": [
     [
      190,
-     657
-    ],
-    [
-     190,
-     800
-    ],
-    [
-     680,
      800
     ]
    ],
@@ -748,38 +614,20 @@
    }
   },
   {
-   "pts": [
-    [
-     680,
-     800
-    ],
+   "from": "tee_hp_return.port",
+   "to": "heatpump.return",
+   "via": [
     [
      990,
      800
-    ],
-    [
-     990,
-     712
-    ],
-    [
-     1000,
-     712
     ]
    ],
    "t": "$hp_return",
    "active": "$heat_pump"
   },
   {
-   "pts": [
-    [
-     1175,
-     456
-    ],
-    [
-     1175,
-     572
-    ]
-   ],
+   "from": "pv.out",
+   "to": "heatpump.power",
    "kind": "wire",
    "active": "$heat_pump",
    "pv": {
@@ -788,22 +636,12 @@
    }
   },
   {
-   "pts": [
-    [
-     1290,
-     226
-    ],
+   "from": "tee_radiator.port",
+   "to": "tee_vessel.port",
+   "via": [
     [
      1290,
      830
-    ],
-    [
-     525,
-     830
-    ],
-    [
-     525,
-     490
     ]
    ],
    "t": "$return",
@@ -818,58 +656,38 @@
    }
   },
   {
-   "pts": [
-    [
-     300,
-     380
-    ],
-    [
-     165,
-     380
-    ],
-    [
-     165,
-     370
+   "from": "tee_vessel.port",
+   "to": "buffer.bottom@0.5",
+   "t": "$return",
+   "active": {
+    "all": [
+     "$pump_heating",
+     {
+      "$": "mixer",
+      "gt": 0
+     }
     ]
-   ],
+   }
+  },
+  {
+   "from": "tee_solar.port",
+   "to": "mag_solar.port",
    "t": "$buffer_bottom",
    "active": false
   },
   {
-   "pts": [
-    [
-     525,
-     720
-    ],
-    [
-     590,
-     720
-    ],
-    [
-     590,
-     700
-    ]
-   ],
+   "from": "tee_vessel.port",
+   "to": "mag_heating.port",
    "t": "$return",
    "active": false
   },
   {
-   "pts": [
-    [
-     450,
-     280
-    ],
+   "from": "buffer.left@0.3",
+   "to": "fws.primaryIn",
+   "via": [
     [
      425,
      280
-    ],
-    [
-     425,
-     505
-    ],
-    [
-     380,
-     505
     ]
    ],
    "t": "$buffer_top",
@@ -883,20 +701,8 @@
    }
   },
   {
-   "pts": [
-    [
-     380,
-     585
-    ],
-    [
-     470,
-     585
-    ],
-    [
-     470,
-     569
-    ]
-   ],
+   "from": "fws.primaryOut",
+   "to": "pump_fw.in",
    "t": "$fw_return",
    "active": {
     "$": "fw_pump_speed",
@@ -908,16 +714,8 @@
    }
   },
   {
-   "pts": [
-    [
-     470,
-     489
-    ],
-    [
-     470,
-     473
-    ]
-   ],
+   "from": "pump_fw.out",
+   "to": "buffer.bottom@0.133333333333",
    "t": "$fw_return",
    "active": {
     "$": "fw_pump_speed",
@@ -929,26 +727,12 @@
    }
   },
   {
-   "pts": [
-    [
-     1100,
-     424
-    ],
-    [
-     1100,
-     485
-    ],
+   "from": "pv.aux",
+   "to": "buffer.heater",
+   "via": [
     [
      640,
      485
-    ],
-    [
-     640,
-     316
-    ],
-    [
-     629,
-     316
     ]
    ],
    "kind": "wire",
@@ -963,21 +747,11 @@
    "pv": 1
   },
   {
-   "pts": [
-    [
-     250,
-     505
-    ],
+   "from": "fws.secondaryOut",
+   "to": "tee_fw_hot.port",
+   "via": [
     [
      242,
-     505
-    ],
-    [
-     242,
-     430
-    ],
-    [
-     205,
      430
     ]
    ],
@@ -993,16 +767,8 @@
    }
   },
   {
-   "pts": [
-    [
-     205,
-     430
-    ],
-    [
-     170,
-     430
-    ]
-   ],
+   "from": "tee_fw_hot.port",
+   "to": "tap.in",
    "t": "$fw_hot",
    "active": {
     "$": "fw_flow",
@@ -1010,34 +776,14 @@
    }
   },
   {
-   "pts": [
-    [
-     205,
-     430
-    ],
-    [
-     205,
-     480
-    ]
-   ],
+   "from": "tee_fw_hot.port",
+   "to": "pump_circ.in",
    "t": "$fw_circ",
    "active": "$pump_circ"
   },
   {
-   "pts": [
-    [
-     205,
-     560
-    ],
-    [
-     205,
-     585
-    ],
-    [
-     236,
-     585
-    ]
-   ],
+   "from": "pump_circ.out",
+   "to": "tee_fw_cold.port",
    "t": "$fw_circ",
    "active": "$pump_circ"
   },
@@ -1050,12 +796,17 @@
     [
      236,
      585
-    ],
-    [
-     250,
-     585
     ]
    ],
+   "t": "$fw_cold",
+   "active": {
+    "$": "fw_flow",
+    "gt": 0
+   }
+  },
+  {
+   "from": "tee_fw_cold.port",
+   "to": "fws.secondaryIn",
    "t": "$fw_cold",
    "active": {
     "$": "fw_flow",

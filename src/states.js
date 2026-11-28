@@ -88,6 +88,9 @@
       ['open', 'Open – 9.4 L/min', () => HC.tap({ flow: 9.4, t: 49 })],
       ['mirror', 'Mirrored (inlet right)', () => HC.tap({ flow: 6.2, t: 47, mirror: true })],
     ] },
+    { id: 'junction', title: 'Junction (shared pipe endpoint)', states: [
+      ['tee', 'Tee', () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 65">${HC.pipePath('M10 20H110 M60 20V55')}${HC.place(HC.junction(), 60, 20)}</svg>`],
+    ] },
     { id: 'housing', title: 'Housing (components in one casing)', states: [
       ['top', 'Label on top', () => HC.housing({ w: 220, h: 110, label: 'Fresh-water station' })],
       ['bottom', 'Label at the bottom', () => HC.housing({ w: 220, h: 110, label: 'Solar station', labelPos: 'bottom' })],

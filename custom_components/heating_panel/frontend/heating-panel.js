@@ -85,10 +85,12 @@
   }
 
   // ---------- circulation pump ----------
+  const DIRECTIONS = ['right', 'down', 'left', 'up'];
+  const pumpTurns = (dir) => Math.max(0, DIRECTIONS.indexOf(dir));
   /** speed: 0..1 (omit for plain on/off pumps → full ring); showPct: small % label */
   function pump({ on = false, speed, fault = false, dir = 'right', showPct = true } = {}) {
     const g = uid('pg');
-    const rot = { right: 0, down: 90, left: 180, up: 270 }[dir] || 0;
+    const rot = pumpTurns(dir) * 90;
     const blades = [0, 1, 2, 3, 4, 5].map((k) =>
       `<path d="M40 40 Q46 31 44 21.5 Q40.5 28 40 40Z" transform="rotate(${k * 60} 40 40)"/>`).join('');
     const running = on && !fault;
@@ -181,7 +183,23 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
   }
 
   // ---------- storage tanks ----------
-  function coilPath(x0, x1, y, turns, pitch, right) {
+  const TANK_X = 30, TANK_Y = 10;
+  const TANK_W = 150, TANK_H = 300;
+  const HEATER_OFFSET = 16;
+  const tankRadius = (w) => Math.min(w / 2 - 6, 64);
+  const heaterHeight = (h, heater) => TANK_Y + h * (heater.y ?? 0.42);
+
+  function coilGeometry(w, h, coils, i) {
+    const c = coils[i], n = coils.length;
+    const turns = c.turns || (n > 1 && i === 0 ? 2 : 3);
+    const pitch = c.pitch || Math.max(10, Math.round(h * 0.05));
+    const y = TANK_Y + h * (c.y ?? (n === 1 ? 0.6 : i === 0 ? 0.3 : 0.62));
+    const right = c.side === 'right';
+    const x0 = right ? TANK_X + w - 16 : TANK_X + 16;
+    return { x0, x1: right ? TANK_X + 18 : TANK_X + w - 18, y, turns, pitch, right };
+  }
+
+  function coilPath({ x0, x1, y, turns, pitch, right }) {
     const sx = right ? x0 + 22 : x0 - 22;
     let d = `M${sx} ${y} L${x0} ${y}`;
     for (let i = 0; i < turns * 2; i++) d += ` L${i % 2 ? x0 : x1} ${y + pitch * (i + 1) / 2}`;
@@ -198,10 +216,10 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
    *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
    */
-  function tank({ w = 150, h = 300, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
+  function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
     coils = [], heater, showTemps } = {}) {
     const g = uid('tk');
-    const X = 30, Y = 10, rx = Math.min(w / 2 - 6, 64);
+    const X = TANK_X, Y = TANK_Y, rx = tankRadius(w);
     let style = sensorStyle;
     if (!sensors && Array.isArray(temps)) {
       sensors = { top: temps[0], mid: temps[1], bottom: temps[2] };
@@ -218,14 +236,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     // coils
     let coilSvg = '';
     coils.forEach((c, i) => {
-      const n = coils.length;
-      const turns = c.turns || (n > 1 && i === 0 ? 2 : 3);
-      const pitch = c.pitch || Math.max(10, Math.round(h * 0.05));
-      const fy = c.y != null ? c.y : n === 1 ? 0.6 : i === 0 ? 0.3 : 0.62;
-      const y = Y + h * fy;
-      const d = c.side === 'right'
-        ? coilPath(X + w - 16, X + 18, y, turns, pitch, 1)
-        : coilPath(X + 16, X + w - 18, y, turns, pitch);
+      const d = coilPath(coilGeometry(w, h, coils, i));
       const col = tempColor(c.t);
       coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
       coilSvg += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -241,7 +252,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
       const on = pw != null ? pw > 20 : !!heater.on;
       const k = !on ? 0 : pw != null ? Math.max(0.15, Math.min(1, pw / maxP)) : 1;
       const right = heater.side === 'right';
-      const y = Y + h * (heater.y != null ? heater.y : 0.42);
+      const y = heaterHeight(h, heater);
       const x0 = right ? X + w : X, dir = right ? -1 : 1, len = Math.min(w * 0.6, 90);
       let d = `M${x0} ${y} h${dir * 10}`;
       for (let i = 0; i < Math.floor((len - 14) / 8); i++) d += ` l${dir * 4} ${i % 2 ? 5 : -5} l${dir * 4} ${i % 2 ? -5 : 5}`;
@@ -251,7 +262,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
 <path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="5" stroke-linejoin="round"/>
 <path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
       // ring at the flange (like the pumps): fills with power/maxPower, solid when relay-only
-      const cx = right ? X + w + 16 : X - 16, R = 12, CIRC = 2 * Math.PI * R;
+      const cx = right ? X + w + HEATER_OFFSET : X - HEATER_OFFSET, R = 12, CIRC = 2 * Math.PI * R;
       const frac = !on ? 0 : pw != null ? Math.max(0.04, Math.min(1, pw / maxP)) : 1;
       flange = `<path d="M${right ? X + w - 2 : X + 2} ${y}H${right ? cx - R : cx + R}" stroke="#6b7480" stroke-width="4"/>
 <circle cx="${cx}" cy="${y + 1.5}" r="${R + 3}" fill="#000" opacity=".35"/>
@@ -521,7 +532,7 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
   // ---------- expansion vessel (MAG) = pressure display ----------
   /**
    * The vessel itself has no state worth showing, so its body is the pressure gauge:
-   * rim in the vessel colour, dial + value inside. Port at the bottom [32, 112].
+   * rim in the vessel colour, dial + value inside. Port at the bottom [42, 144].
    * color: 'red' (heating) | 'white' (solar/DHW). p in bar (undefined/null = no value).
    */
   function vessel({ label = '', color = 'red', p, min = 1.0, max = 2.5, relief = 3.0, scaleMax = 4 } = {}) {
@@ -663,10 +674,172 @@ ${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: fl
 ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
   }
 
+  // A tee is anchored at its centre, not at the top-left of the dot.
+  function junction() {
+    return svg('0 0 12 12', '<circle r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
+  }
+
   /** position a component svg inside a parent svg at (x,y), native size */
   function place(markup, x, y) {
     const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(markup);
     return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
+  }
+
+  // Local [x, y, outward direction], before any component-specific transforms.
+  // A function entry resolves ports on variable geometry instead of listing fixed ones.
+  const THREE_WAY_PORTS = { A: [0, 50, 'left'], B: [80, 50, 'right'], AB: [40, 94, 'down'] };
+  const ports = {
+    pump: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    valve3: THREE_WAY_PORTS,
+    mixer: THREE_WAY_PORTS,
+    valve2: { in: [0, 50, 'left'], out: [80, 50, 'right'] },
+    tank: tankPort,
+    radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
+    boiler: { flow: [156, 112, 'right'], return: [156, 156, 'right'] },
+    collector: { out: [156, 36, 'right'], in: [156, 158, 'right'] },
+    heatpump: { flow: [0, 134, 'left'], return: [0, 152, 'left'], power: [175, 12, 'up'] },
+    pv: { out: [105, 156, 'down'], aux: [30, 124, 'down'] },
+    vessel: { port: [42, 144, 'down'] },
+    hx: { primaryIn: [0, 35, 'left'], primaryOut: [0, 115, 'left'], secondaryIn: [130, 115, 'right'], secondaryOut: [130, 35, 'right'] },
+    regulator: { left: [0, 36, 'left'], right: [110, 36, 'right'] },
+    tap: { in: [0, 30, 'left'] },
+    junction: { port: [0, 0, null] },
+    badge: {}, gauge: {}, housing: {},
+  };
+
+  // Find the tank outline at the requested height or width, including rounded corners.
+  function tankSide(w, h, side, offset) {
+    const rx = Math.max(0, tankRadius(w)), ry = Math.min(rx, h / 2);
+    const inset = (n, span, along, across) => {
+      if (!along) return 0;
+      const d = Math.min(n, span - n) / along;
+      return d >= 1 ? 0 : across * (1 - Math.sqrt(d * (2 - d)));
+    };
+    if (side === 'left' || side === 'right') {
+      if (offset < 0 || offset > h) return null;
+      const dx = inset(offset, h, ry, rx);
+      return [TANK_X + (side === 'left' ? dx : w - dx), TANK_Y + offset, side];
+    }
+    const dy = inset(offset, w, rx, ry);
+    return [TANK_X + offset, TANK_Y + (side === 'up' ? dy : h - dy), side];
+  }
+
+  function tankPort(name, { w = TANK_W, h = TANK_H, coils, heater }) {
+    if (!num(w) || !num(h) || w <= 0 || h <= 0) return null;
+    const side = /^(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(name);
+    if (side && +side[2] <= 1) {
+      const dir = side[1] === 'top' ? 'up' : side[1] === 'bottom' ? 'down' : side[1];
+      const span = dir === 'up' || dir === 'down' ? w : h;
+      return tankSide(w, h, dir, span * +side[2]);
+    }
+    const coil = /^coil([1-9]\d*)\.(in|out)$/.exec(name);
+    const i = coil ? +coil[1] - 1 : -1;
+    const config = Array.isArray(coils) ? coils[i] : null;
+    if (config && typeof config === 'object') {
+      if ([config.y, config.turns, config.pitch].some((v) => v != null && !num(v))) return null;
+      if (config.side != null && !['left', 'right'].includes(config.side)) return null;
+      const { y, turns, pitch, right } = coilGeometry(w, h, coils, i);
+      return tankSide(w, h, right ? 'right' : 'left', y - TANK_Y + (coil[2] === 'out' ? turns * pitch : 0));
+    }
+    if (name === 'heater' && heater && typeof heater === 'object') {
+      if (heater.y != null && !num(heater.y)) return null;
+      if (heater.side != null && !['left', 'right'].includes(heater.side)) return null;
+      const right = heater.side === 'right', edge = HEATER_OFFSET + 13;
+      return [TANK_X + (right ? w + edge : -edge), heaterHeight(h, heater), right ? 'right' : 'left'];
+    }
+    return null;
+  }
+
+  /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
+  function resolvePort({ type, x, y, props = {} }, name) {
+    if (!num(x) || !num(y) || !Object.hasOwn(ports, type)) return null;
+    const table = ports[type], p = props || {};
+    const local = typeof table === 'function' ? table(name, p) : Object.hasOwn(table, name) ? table[name] : null;
+    if (!local) return null;
+    let [px, py, dir] = local;
+    if (type === 'pump') {
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      const turns = pumpTurns(p.dir);
+      for (let i = 0; i < turns; i++) [px, py] = [80 - py, px];
+      dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
+    } else if (type === 'boiler') {
+      if (p.side != null && !['left', 'right'].includes(p.side)) return null;
+      if (p.side === 'left') [px, dir] = [0, 'left'];
+    } else if (type === 'hx' || type === 'tap') {
+      if (p.mirror != null && typeof p.mirror !== 'boolean') return null;
+      if (p.mirror) {
+        px = (type === 'hx' ? 130 : 70) - px;
+        dir = dir === 'left' ? 'right' : 'left';
+      }
+    }
+    // Stabilise fractional tank ports intended to land on the same routing grid line.
+    if (type === 'tank') [px, py] = [+px.toFixed(9), +py.toFixed(9)];
+    const point = [x + px, y + py];
+    return point.every(num) ? { point, dir } : null;
+  }
+
+  const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+  const stepDir = (a, b) => a[0] === b[0] ? (a[1] < b[1] ? 'down' : 'up') : (a[0] < b[0] ? 'right' : 'left');
+  const opposite = (dir) => DIRECTIONS[(DIRECTIONS.indexOf(dir) + 2) % 4];
+
+  function simplifyRoute(points) {
+    const result = [];
+    for (const p of points) {
+      const [a, b] = result.slice(-2);
+      const last = result[result.length - 1];
+      if (last && samePoint(last, p)) continue;
+      if (b && stepDir(a, b) === stepDir(b, p)) result.pop();
+      result.push(p);
+    }
+    return result;
+  }
+
+  // Prefer straight, L, or Z paths. If the ports face away and none fits, offset
+  // the endpoints with short lead segments and try the same shapes between them.
+  function routeLeg(a, b, start, end, avoidStart) {
+    const clearance = 12;
+    const offset = ([x, y], dir) => [x + (dir === 'right' ? clearance : dir === 'left' ? -clearance : 0),
+      y + (dir === 'down' ? clearance : dir === 'up' ? -clearance : 0)];
+    const candidates = ([x, y], [u, v]) => {
+      const paths = x === u || y === v ? [[]] : [[[u, y]], [[x, v]]];
+      const lanes = (p, q) => [p / 2 + q / 2, Math.min(p, q) - clearance, Math.max(p, q) + clearance];
+      for (const c of lanes(x, u)) paths.push([[c, y], [c, v]]);
+      for (const c of lanes(y, v)) paths.push([[x, c], [u, c]]);
+      return paths;
+    };
+    const leads = (p, dir) => dir ? [p, offset(p, dir)] : [p];
+    let best = null, distance = Infinity;
+    const starts = avoidStart ? [a, ...DIRECTIONS.filter((dir) => dir !== avoidStart).map((dir) => offset(a, dir))] : leads(a, start);
+    for (const s of starts) for (const t of leads(b, end)) {
+      for (const bends of candidates(s, t)) {
+        const points = simplifyRoute([a, s, ...bends, t, b]);
+        if (points.length < 2 || (best && points.length > best.length)) continue;
+        const dirs = points.slice(1).map((p, i) => stepDir(points[i], p));
+        if ((start && dirs[0] !== start) || dirs[0] === avoidStart || (end && dirs.at(-1) !== opposite(end)) ||
+          dirs.some((dir, i) => i > 0 && dir === opposite(dirs[i - 1]))) continue;
+        const length = points.slice(1).reduce((sum, [x, y], i) =>
+          sum + Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]), 0);
+        if (!best || points.length < best.length || length < distance) {
+          best = points;
+          distance = length;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Route through absolute waypoints in order, honouring the directions at both ports. */
+  function routePorts(from, to, via = []) {
+    const stops = [from.point, ...via, to.point].filter((p, i, points) => !i || !samePoint(points[i - 1], p));
+    const points = [stops[0]];
+    for (let i = 1; i < stops.length; i++) {
+      const start = i === 1 ? from.dir : null, end = i === stops.length - 1 ? to.dir : null;
+      const avoidStart = i > 1 ? opposite(stepDir(points.at(-2), points.at(-1))) : null;
+      const leg = routeLeg(stops[i - 1], stops[i], start, end, avoidStart);
+      if (!leg) return null;
+      points.push(...leg.slice(1));
+    }
+    return points.length > 1 ? simplifyRoute(points) : null;
   }
 
   /**
@@ -716,21 +889,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap,
-    ports: {
-      pump: { in: [0, 40], out: [80, 40] },
-      valve3: { A: [0, 50], B: [80, 50], AB: [40, 94] },
-      mixer: { A: [0, 50], B: [80, 50], AB: [40, 94] },
-      valve2: { in: [0, 50], out: [80, 50] },
-      radiator: { in: [0, 36], out: [180, 86] },
-      boiler: { flow: [156, 112], return: [156, 156] }, // side:'left' -> [0,112],[0,156]
-      collector: { out: [156, 36], in: [156, 158] },
-      heatpump: { flow: [0, 134], return: [0, 152] },
-      vessel: { port: [42, 144] },
-      hx: { primaryIn: [0, 35], primaryOut: [0, 115], secondaryIn: [130, 115], secondaryOut: [130, 35] }, // mirror: x -> 130 - x
-      regulator: { left: [0, 36], right: [110, 36] },
-      tap: { in: [0, 30] }, // mirror: [70, 30]
-    },
+    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    ports, resolvePort, routePorts,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -751,38 +911,94 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction'];
+  const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
 
   function validateLayout(L) {
+    const { fatal, errors } = prepareLayout(L);
+    return { fatal, errors };
+  }
+
+  function prepareLayout(L) {
     const errors = [];
     if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'] };
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.') };
-    const ids = new Set();
+    const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
-      if (!c || typeof c !== 'object') return errors.push(`${at}: not an object.`);
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return errors.push(`${at}: not an object.`);
       if (!c.id) errors.push(`${at}: missing "id".`);
-      else if (ids.has(c.id)) errors.push(`${at}: duplicate id.`);
-      ids.add(c.id);
+      else if (components.has(c.id)) errors.push(`${at}: duplicate id.`);
+      else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
     });
-    (L.pipes || []).forEach((p, i) => {
-      const bad = pipeProblem(p);
-      if (bad) errors.push(`pipes[${i}]: ${bad}`);
+    if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
+    const junctions = new Map([...components.values()].filter((c) => c.type === 'junction' && isNum(c.x) && isNum(c.y)).map((c) => [c, 0]));
+    const pipes = [];
+    (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
+      const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
+      if (p.kind && !['pipe', 'wire'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      let pts;
+      if ('pts' in p) {
+        if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
+        const bad = absolutePipeProblem(p.pts);
+        if (bad) return problem(bad);
+        pts = p.pts;
+        for (const c of junctions.keys()) {
+          for (const [x, y] of [pts[0], pts.at(-1)]) {
+            if (c.x === x && c.y === y) junctions.set(c, junctions.get(c) + 1);
+          }
+        }
+      } else {
+        const endpoint = (side) => {
+          const ref = p[side];
+          if (ref == null || ref === '') { problem(`open end: missing "${side}" port.`); return null; }
+          const port = resolveEndpoint(components, ref);
+          if (!port) problem(`unknown port ${JSON.stringify(ref)} at "${side}".`);
+          return port;
+        };
+        const from = endpoint('from'), to = endpoint('to');
+        const goodVia = !('via' in p) || (Array.isArray(p.via) && p.via.every(isPoint));
+        if (!goodVia) problem('"via" must be a list of [x, y] points.');
+        if (!from || !to || !goodVia) return;
+        pts = HC.routePorts(from, to, p.via);
+        if (!pts) return problem('cannot route between the specified ports and waypoints.');
+        for (const { component: c } of [from, to]) {
+          if (junctions.has(c)) junctions.set(c, junctions.get(c) + 1);
+        }
+      }
+      pipes.push({ p, i, pts });
     });
-    return { fatal: false, errors };
-  }
-  function pipeProblem(p) {
-    if (!p || !Array.isArray(p.pts) || p.pts.length < 2) return '"pts" needs at least two points.';
-    for (let k = 0; k < p.pts.length; k++) {
-      const q = p.pts[k];
-      if (!Array.isArray(q) || !isNum(q[0]) || !isNum(q[1])) return `point ${k} is not [x, y].`;
-      if (k && q[0] !== p.pts[k - 1][0] && q[1] !== p.pts[k - 1][1]) return `segment ${k - 1}→${k} is diagonal; pipes must run horizontally or vertically.`;
+    for (const [c, count] of junctions) {
+      if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
     }
-    if (p.kind && !['pipe', 'wire'].includes(p.kind)) return `unknown kind "${p.kind}".`;
+    return { fatal: false, errors, pipes };
+  }
+
+  function resolveEndpoint(components, ref) {
+    if (typeof ref !== 'string') return null;
+    // Match the longest component id so dots can appear in ids and in port names.
+    for (let dot = ref.lastIndexOf('.'); dot > 0; dot = ref.lastIndexOf('.', dot - 1)) {
+      const component = components.get(ref.slice(0, dot));
+      if (component) {
+        const port = HC.resolvePort(component, ref.slice(dot + 1));
+        return port && { ...port, component };
+      }
+    }
+    return null;
+  }
+
+  function absolutePipeProblem(pts) {
+    if (!Array.isArray(pts) || pts.length < 2) return '"pts" needs at least two points.';
+    for (let k = 0; k < pts.length; k++) {
+      const q = pts[k];
+      if (!isPoint(q)) return `point ${k} is not [x, y].`;
+      if (k && q[0] !== pts[k - 1][0] && q[1] !== pts[k - 1][1]) return `segment ${k - 1}→${k} is diagonal; pipes must run horizontally or vertically.`;
+    }
     return null;
   }
 
@@ -849,13 +1065,17 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       if (v.tc) return walk(v.tc, 'tc', owner, opt);
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
-    for (const c of L.components || []) for (const [k, v] of Object.entries(c.props || {})) {
+    for (const c of L.components || []) for (const [k, v] of Object.entries(c?.props || {})) {
       const special = (TYPE_PROP_KIND[c.type] || {})[k];
       if (special && typeof v === 'string' && v[0] === '$') add(v.slice(1), special, c.id, false);
       else walk(v, k, c.id, OPTIONAL_PROPS.has(k));
     }
-    for (const c of L.components || []) if (c.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
-    (L.pipes || []).forEach((p, i) => { walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false); walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true); });
+    for (const c of L.components || []) if (c?.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
+    (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
+      if (!p) return;
+      walk(p.t, 't', `pipe ${i}`, false); walk(p.active, 'active', `pipe ${i}`, false);
+      walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true);
+    });
     for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
     for (const [k] of L.chips || []) add(k, 'any', 'chips', true);
     for (const [k, o] of Object.entries(L.slots || {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
@@ -968,15 +1188,12 @@ aside[hidden]{display:none}
       this._cfg = cfg || {};
       HC.setUnits(this._cfg.units || {});
       const L = this._cfg.layout;
-      const v = L ? validateLayout(L) : { fatal: true, errors: [] };
+      const v = L ? prepareLayout(L) : { fatal: true, errors: [] };
       this._layoutOk = !v.fatal;
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
-      if (this._layoutOk) {
-        this._pipes = (L.pipes || []).map((p, i) => ({ p, i })).filter(({ p }) => !pipeProblem(p));
-        const paths = HC.routeWithHops(this._pipes.map((x) => x.p));
-        this._pipes.forEach((x, k) => { x.d = paths[k]; });
-      }
+      const paths = HC.routeWithHops(v.pipes || []);
+      this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
       const pop = this.$('pop'); if (pop) pop.hidden = true;
       this.$('card').hidden = !this._layoutOk;
@@ -1084,7 +1301,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
 
     _renderSchematic() {
       const L = this._cfg.layout;
-      const comps = L.components.map((c) => ({ c, p: this._r(c.props || {}) }));
+      const comps = L.components.filter((c) => c && typeof c === 'object' && !Array.isArray(c)).map((c) => ({ c, p: this._r(c.props || {}) }));
       const pipes = this._pipes.map((x) => ({ ...x, t: x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
@@ -1095,7 +1312,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
           try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
         }).join('');
-        const compSvg = comps.filter(({ c }) => c.type !== 'housing').map(({ c, p }) => {
+        const junctionSvg = comps.filter(({ c }) => c.type === 'junction' && isNum(c.x) && isNum(c.y))
+          .map(({ c }) => `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`).join('');
+        const compSvg = comps.filter(({ c }) => !['housing', 'junction'].includes(c.type)).map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
@@ -1109,7 +1328,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
         }).join('');
-        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${compSvg}</svg>`;
+        this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${junctionSvg}${compSvg}</svg>`;
         this._bindMotion();
         this._syncAnimations();
       });
@@ -1117,7 +1336,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._cfg.layout.components) {
-        if (c.type === 'housing') continue;
+        if (!c || ['housing', 'junction'].includes(c.type)) continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }
@@ -1331,5 +1550,5 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   }
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
-  root.HeatingPanelLib = { validateLayout, deriveSlots, KINDS, TYPES };
+  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, KINDS, TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);
