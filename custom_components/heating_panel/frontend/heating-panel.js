@@ -34,6 +34,7 @@
   /** number formatting tolerant of missing values (null/undefined/NaN -> '–') */
   const f = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : '–');
   const num = (v) => typeof v === 'number' && isFinite(v);
+  const IDLE = 0.45; // opacity of pipes without flow
   function rgb(a) { return `rgb(${a.map((v) => Math.round(v)).join(',')})`; }
 
   // ---------- shared CSS (animations) ----------
@@ -193,8 +194,8 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
         : coilPath(X + 16, X + w - 18, y, c.turns || 3, c.pitch || 12);
       const col = tempColor(c.t);
       coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
-      coilSvg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
-      coilSvg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/>`;
+      coilSvg += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+      coilSvg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/></g>`;
       if (c.active) coilSvg += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
     });
     let sens = '';
@@ -303,7 +304,7 @@ ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
 ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M156 156H46Q36 156 36 146V122Q36 112 46 112H156';
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
-  return `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round"/>${dots}`; })()}
+  return `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
 <text x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
   }
 
@@ -328,8 +329,8 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
 <circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
 <text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
 <text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${f(tOut)}°</text>
-<path d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
-<path d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/>
+<g opacity="${running ? 1 : IDLE}"><path d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
+<path d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
 <circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
 ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 152H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${f(tFlow)}°</text>
