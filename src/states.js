@@ -46,15 +46,14 @@
       ['low', 'Cloudy – 650 W', () => HC.pv({ power: 650, sun: 0.3 })],
       ['full', 'Full sun – 5.4 kW', () => HC.pv({ power: 5400, sun: 1 })],
     ] },
-    { id: 'vessel', title: 'Expansion vessel', states: [
-      ['heating', 'Heating (red)', () => HC.vessel({ label: '35 l' })],
-      ['solar', 'Solar / DHW (white)', () => HC.vessel({ label: '25 l', color: 'white' })],
-      ['p-ok', 'With pressure – 1.62 bar', () => HC.vessel({ label: '35 l', p: 1.62 })],
-      ['p-low', 'With pressure – too low', () => HC.vessel({ label: '35 l', p: 0.74 })],
-      ['p-none', 'Sensor unavailable', () => HC.vessel({ label: '35 l', p: null })],
-      ['p-solar', 'Solar – 3.38 bar', () => HC.vessel({ label: '25 l', color: 'white', p: 3.38, min: 2.5, max: 4.5, relief: 6, scaleMax: 8 })],
+    { id: 'vessel', title: 'Expansion vessel (pressure display)', states: [
+      ['ok', 'Heating – 1.62 bar', () => HC.vessel({ label: '35 l', p: 1.62 })],
+      ['warn', 'High – 2.70 bar', () => HC.vessel({ label: '35 l', p: 2.7 })],
+      ['low', 'Too low – 0.74 bar', () => HC.vessel({ label: '35 l', p: 0.74 })],
+      ['none', 'No sensor value', () => HC.vessel({ label: '35 l' })],
+      ['solar', 'Solar – 3.38 bar', () => HC.vessel({ label: '25 l', color: 'white', p: 3.38, min: 2.5, max: 4.5, relief: 6, scaleMax: 8 })],
     ] },
-    { id: 'gauge', title: 'Pressure gauge', states: [
+    { id: 'gauge', title: 'Pressure gauge (standalone)', states: [
       ['none', 'No sensor', () => HC.gauge({ label: 'Heating' })],
       ['ok', 'Normal – 1.65 bar', () => HC.gauge({ p: 1.65, label: 'Heating' })],
       ['warn', 'High – 2.7 bar', () => HC.gauge({ p: 2.7, label: 'Heating' })],

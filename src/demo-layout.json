@@ -315,7 +315,7 @@
   {
    "id": "mag_solar",
    "type": "vessel",
-   "x": 130,
+   "x": 133,
    "y": 258,
    "more": "pressure_solar",
    "props": {
@@ -331,7 +331,7 @@
   {
    "id": "mag_heating",
    "type": "vessel",
-   "x": 330,
+   "x": 333,
    "y": 578,
    "more": "pressure_heating",
    "props": {

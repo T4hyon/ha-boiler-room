@@ -387,34 +387,34 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
     return !num(p) ? 'none' : p < min || p >= relief ? 'alarm' : p > max ? 'warn' : 'ok';
   }
 
-  // ---------- expansion vessel (MAG / Ausdehnungsgefäß) ----------
-  /** passive symbol; port at the bottom [35, 112]. color: 'red' (heating) | 'white' (solar/DHW) */
+  // ---------- expansion vessel (MAG) = pressure display ----------
+  /**
+   * The vessel itself has no state worth showing, so its body is the pressure gauge:
+   * rim in the vessel colour, dial + value inside. Port at the bottom [32, 112].
+   * color: 'red' (heating) | 'white' (solar/DHW). p in bar (undefined/null = no value).
+   */
   function vessel({ label = '', color = 'red', p, min = 1.0, max = 2.5, relief = 3.0, scaleMax = 4 } = {}) {
     const g = uid('mg');
-    const withGauge = p !== undefined;
-    const [c0, c1, c2] = color === 'white' ? ['#eef1f5', '#c3cad4', '#8e97a4'] : ['#e0584c', '#b3352c', '#7d211b'];
-    let man = '';
-    if (withGauge) {
-      const st = pressureState(p, min, max, relief);
-      const col = { none: '#6c7786', ok: C.ok, warn: C.warn, alarm: C.fault }[st];
-      const dial = gauge({ p, min, max, relief, scaleMax, compact: true }).replace('<svg ', '<svg x="70" y="34" width="58" height="58" ');
-      man = `<path d="M99 90V101H38" fill="none" stroke="#4a5361" stroke-width="3"/>${dial}
-<rect x="68" y="12" width="62" height="18" rx="9" fill="#0c1117" stroke="${col}" stroke-opacity=".8"/>
-<text x="99" y="25" text-anchor="middle" class="hc-txt" font-size="11" font-weight="700" fill="${st === 'none' ? '#8f9bab' : C.ink}">${num(p) ? p.toFixed(2) : '–'} bar</text>`;
-    }
-    return svg(withGauge ? '0 0 132 112' : '0 0 70 112', `
+    const st = pressureState(p, min, max, relief);
+    const rim = color === 'white' ? ['#eef1f5', '#aab3bf'] : ['#e0584c', '#9e2e26'];
+    const valCol = { none: '#8f9bab', ok: C.ink, warn: C.warn, alarm: '#ff8a8a' }[st];
+    const dial = gauge({ p: num(p) ? p : null, min, max, relief, scaleMax, compact: true, bare: true })
+      .replace('<svg ', '<svg x="6" y="14" width="52" height="52" ');
+    return svg('0 0 64 112', `
 <defs>
- <linearGradient id="${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c1}"/><stop offset=".3" stop-color="${c0}"/><stop offset=".75" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+ <linearGradient id="${g}r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${rim[1]}"/><stop offset=".35" stop-color="${rim[0]}"/><stop offset="1" stop-color="${rim[1]}"/></linearGradient>
+ <radialGradient id="${g}f" cx="40%" cy="30%" r="85%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#0f1419"/></radialGradient>
 </defs>
-<path d="M35 90V112" stroke="#4a5361" stroke-width="7"/>
-<rect x="29" y="84" width="12" height="9" rx="2" fill="#6b7480"/>
-<rect x="13" y="13" width="48" height="78" rx="24" fill="#000" opacity=".35"/>
-<rect x="10" y="10" width="50" height="78" rx="25" fill="url(#${g})" stroke="#fff" stroke-opacity=".25" stroke-width="1"/>
-<path d="M11 49H59" stroke="#000" stroke-opacity=".28" stroke-width="2.2"/><path d="M11 51H59" stroke="#fff" stroke-opacity=".18" stroke-width="1"/>
-<rect x="30" y="3" width="10" height="9" rx="2" fill="#8d97a4"/><rect x="28" y="1" width="14" height="4" rx="2" fill="#aab3bf"/>
-<rect x="17" y="18" width="6" height="58" rx="3" fill="#fff" opacity=".22"/>
-${label ? `<text x="35" y="${color === 'white' ? 73 : 73}" text-anchor="middle" class="hc-txt" font-size="9" font-weight="700" fill="${color === 'white' ? '#3a424e' : '#fff'}" fill-opacity=".85">${label}</text>` : ''}
-${man}`);
+<path d="M32 92V112" stroke="#4a5361" stroke-width="7"/>
+<rect x="26" y="88" width="12" height="8" rx="2" fill="#6b7480"/>
+<rect x="5" y="9" width="56" height="84" rx="28" fill="#000" opacity=".35"/>
+<rect x="3" y="6" width="58" height="84" rx="29" fill="url(#${g}r)"/>
+<rect x="7" y="10" width="50" height="76" rx="25" fill="url(#${g}f)"/>
+${st === 'alarm' ? `<rect class="hc-pulse" x="7" y="10" width="50" height="76" rx="25" fill="none" stroke="${C.fault}" stroke-width="2.5"/>` : ''}
+<rect x="27" y="0" width="10" height="8" rx="2" fill="#8d97a4"/>
+${dial}
+<text x="32" y="${label ? 68 : 72}" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${valCol}">${num(p) ? p.toFixed(2) : '–'}</text>
+<text x="32" y="${label ? 77 : 81}" text-anchor="middle" class="hc-txt" font-size="7" fill="#8f9bab">bar${label ? ` · ${label}` : ''}</text>`);
   }
 
   // ---------- pressure gauge ----------
@@ -422,7 +422,7 @@ ${man}`);
    * p: pressure in bar (null = no sensor). Green band min..max, amber max..relief,
    * red below min and from relief (safety valve) up. scaleMax = end of the dial.
    */
-  function gauge({ p = null, min = 1.0, max = 2.5, relief = 3.0, scaleMax = 4, label = '', compact = false } = {}) {
+  function gauge({ p = null, min = 1.0, max = 2.5, relief = 3.0, scaleMax = 4, label = '', compact = false, bare = false } = {}) {
     const g = uid('gg');
     const CX = 50, CY = 50, R = 38;
     const ang = (v) => (225 - 270 * Math.max(0, Math.min(1, v / scaleMax))) * Math.PI / 180;
@@ -446,9 +446,9 @@ ${man}`);
     const nAng = ang(known ? p : 0) * 180 / Math.PI;
     return svg('0 0 100 100', `
 <defs><radialGradient id="${g}" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#11161c"/></radialGradient></defs>
-<circle cx="50" cy="52" r="47" fill="#000" opacity=".35"/>
+${bare ? '' : `<circle cx="50" cy="52" r="47" fill="#000" opacity=".35"/>
 <circle cx="50" cy="50" r="47" fill="#59636f"/>
-<circle cx="50" cy="50" r="44" fill="url(#${g})"${state === 'alarm' ? ` stroke="${C.fault}" stroke-width="2.5" class="hc-pulse"` : ''}/>
+<circle cx="50" cy="50" r="44" fill="url(#${g})"${state === 'alarm' ? ` stroke="${C.fault}" stroke-width="2.5" class="hc-pulse"` : ''}/>`}
 ${arc(0, min, R - 3, C.fault, 4)}${arc(min, max, R - 3, C.ok, 4)}${arc(max, relief, R - 3, C.warn, 4)}${arc(relief, scaleMax, R - 3, C.fault, 4)}
 ${ticks}
 <g transform="rotate(${(-nAng).toFixed(1)} ${CX} ${CY})" opacity="${known ? 1 : .25}">
@@ -534,7 +534,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       boiler: { flow: [156, 112], return: [156, 156] }, // side:'left' -> [0,112],[0,156]
       collector: { out: [156, 36], in: [156, 158] },
       heatpump: { flow: [0, 134], return: [0, 152] },
-      vessel: { port: [35, 112] },
+      vessel: { port: [32, 112] },
     },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
