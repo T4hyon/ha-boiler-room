@@ -7,6 +7,7 @@ entities are assigned to the layout's inputs in the panel's setup mode.
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,6 +36,38 @@ from .sim import HeatingSim
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+# An options reload unloads simulator platforms but should not remove the sidebar route.
+_OPTIONS_RELOAD: ContextVar[HomeAssistant | None] = ContextVar(
+    "heating_panel_options_reload", default=None
+)
+
+
+async def _async_register_panel(hass: HomeAssistant, title: str) -> None:
+    if _OPTIONS_RELOAD.get() is hass and frontend.async_panel_exists(hass, PANEL_URL_PATH):
+        # Keep the route registered across the entry reload. Removing it sends open
+        # browsers away from the panel even if we immediately register it again.
+        panel = hass.data[frontend.DATA_PANELS][PANEL_URL_PATH]
+        if panel.sidebar_title != title:
+            frontend.async_register_built_in_panel(
+                hass,
+                panel.component_name,
+                sidebar_title=title,
+                sidebar_icon=panel.sidebar_icon,
+                frontend_url_path=PANEL_URL_PATH,
+                config=panel.config,
+                update=True,
+            )
+        return
+
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_COMPONENT,
+        module_url=f"{URL_BASE}/heating-panel.js?v={VERSION}",
+        sidebar_title=title,
+        sidebar_icon="mdi:radiator",
+        require_admin=False,
+    )
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -58,20 +91,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     mgr = PanelManager(hass, options)
     if options.get(CONF_SIMULATE):
         mgr.sim = HeatingSim()
-    hass.data[DOMAIN] = mgr
     await mgr.async_load()
-
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL_PATH,
-        webcomponent_name=PANEL_COMPONENT,
-        module_url=f"{URL_BASE}/heating-panel.js?v={VERSION}",
-        sidebar_title=options.get(CONF_TITLE) or DEFAULT_TITLE,
-        sidebar_icon="mdi:radiator",
-        require_admin=False,
-    )
-
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    hass.data[DOMAIN] = mgr
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        await _async_register_panel(hass, options.get(CONF_TITLE) or DEFAULT_TITLE)
+    except Exception:
+        hass.data.pop(DOMAIN, None)
+        raise
+    mgr.notify()
 
     if mgr.sim is not None:
         sim = mgr.sim
@@ -89,12 +117,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    token = _OPTIONS_RELOAD.set(hass)
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        _OPTIONS_RELOAD.reset(token)
+        if DOMAIN not in hass.data:
+            frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        frontend.async_remove_panel(hass, PANEL_URL_PATH)
+        if _OPTIONS_RELOAD.get() is not hass or entry.disabled_by:
+            frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
         hass.data.pop(DOMAIN, None)
     return ok

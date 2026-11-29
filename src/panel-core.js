@@ -329,23 +329,36 @@ aside[hidden]{display:none}
       });
     }
 
-    set hass(h) { const first = !this._hass; this._hass = h; if (first) this._connect(); this._schedule(); }
+    set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this._connect(); this._schedule(); }
     get hass() { return this._hass; }
     set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
     set panel(p) { this._panel = p; }
 
     async _connect() {
+      const token = this._connectToken = {};
       try {
-        this._setCfg(await this._hass.callWS({ type: 'heating_panel/get' }));
-        this._unsub = await this._hass.connection.subscribeMessage((c) => this._setCfg(c), { type: 'heating_panel/subscribe' });
+        const unsub = await this._hass.connection.subscribeMessage((c) => {
+          if (this._connectToken === token) this._setCfg(c);
+        }, { type: 'heating_panel/subscribe' });
+        if (this._connectToken === token) this._unsub = unsub;
+        else this._unsubscribe(unsub);
       } catch (e) {
-        this._setCfg({ title: 'Heating', errors: [`Cannot reach the heating_panel integration (${esc(e && (e.message || e.code) || e)}). Is it set up under Settings → Devices & services?`] });
+        if (this._connectToken === token) this._setCfg({ title: 'Heating', errors: [`Cannot reach the heating_panel integration (${e && (e.message || e.code) || e}). Is it set up under Settings → Devices & services?`] });
       }
     }
+    async _unsubscribe(unsub) {
+      try { await unsub(); } catch { /* The connection may already be closed. */ }
+    }
     disconnectedCallback() {
+      this._connectToken = null;
+      if (this._unsub) this._unsubscribe(this._unsub);
+      this._unsub = null;
       if (this._loop) cancelAnimationFrame(this._loop); this._loop = null;
     }
-    connectedCallback() { if (this._motion.size) this._bindMotion(); }
+    connectedCallback() {
+      if (this._hass) this._connect();
+      if (this._motion.size) this._bindMotion();
+    }
 
     _setCfg(cfg) {
       this._cfg = cfg || {};
@@ -356,6 +369,8 @@ aside[hidden]{display:none}
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._warnings = v.warnings;
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
+      if (this._pick && !this._slots.has(this._pick)) this._pick = null;
+      if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
       const paths = HC.routeWithHops(v.pipes || []);
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
@@ -531,7 +546,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         return;
       }
       if (this._sel) {
-        const c = this._cfg.layout.components.find((x) => x.id === this._sel);
+        const c = this._cfg.layout.components.find((x) => x?.id === this._sel);
         const mine = slots.filter((s) => s.owners.has(this._sel));
         body = `${head}<div class="side-body"><button class="linkbtn" data-action="all">‹ All inputs</button>
 <div class="sec">${esc(c ? `${c.id} · ${c.type}` : this._sel)}</div>${mine.length ? mine.map(row).join('') : '<div class="empty">This component has no inputs.</div>'}</div>`;

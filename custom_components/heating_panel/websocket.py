@@ -5,8 +5,9 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_UPDATED
 
 
 def _mgr(hass: HomeAssistant):
@@ -34,17 +35,15 @@ def ws_get(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "heating_panel/subscribe"})
 @callback
 def ws_subscribe(hass, connection, msg):
-    mgr = _mgr(hass)
-    if mgr is None:
-        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
-        return
-
     @callback
-    def forward() -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], mgr.snapshot()))
+    def forward(snapshot) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], snapshot))
 
-    connection.subscriptions[msg["id"]] = mgr.add_listener(forward)
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATED, forward)
     connection.send_result(msg["id"])
+    # During an options reload, wait for the new manager to publish its snapshot.
+    if (mgr := _mgr(hass)) is not None:
+        forward(mgr.snapshot())
 
 
 @websocket_api.websocket_command(

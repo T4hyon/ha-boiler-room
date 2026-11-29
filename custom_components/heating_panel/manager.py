@@ -5,9 +5,10 @@ import json
 import logging
 import shutil
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -18,6 +19,7 @@ from .const import (
     CONF_TITLE,
     DEFAULT_LAYOUT_FILE,
     DEFAULT_TITLE,
+    SIGNAL_UPDATED,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
@@ -38,7 +40,6 @@ class PanelManager:
         self.bindings: dict[str, str] = {}
         self.sim: HeatingSim | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        self._listeners: list[Callable[[], None]] = []
 
     # ---------------------------------------------------------------- paths
     @property
@@ -59,18 +60,22 @@ class PanelManager:
                 lambda: json.loads((HERE / "sim_bindings.json").read_text(encoding="utf-8"))
             )
             await self._save()
-        await self.async_load_layout()
+        await self._async_read_layout()
 
     async def async_load_layout(self) -> None:
-        """(Re)read the layout file. Creates it from the demo layout if missing."""
+        """Reload the layout file and notify open panels."""
+        await self._async_read_layout()
+        self.notify()
+
+    async def _async_read_layout(self) -> None:
         path = self.layout_path
 
         def _read() -> tuple[dict | None, list[str]]:
-            if not path.exists():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(HERE / "default_layout.json", path)
-                _LOGGER.info("Created %s from the demo layout", path)
             try:
+                if not path.exists():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(HERE / "default_layout.json", path)
+                    _LOGGER.info("Created %s from the demo layout", path)
                 text = path.read_text(encoding="utf-8")
             except OSError as err:
                 return None, [f"Cannot read {self.layout_file}: {err}"]
@@ -80,7 +85,6 @@ class PanelManager:
                 return None, [f"{self.layout_file} is not valid JSON: {err.msg} (line {err.lineno}, column {err.colno})."]
 
         self.layout, self.errors = await self.hass.async_add_executor_job(_read)
-        self.notify()
 
     # ---------------------------------------------------------------- bindings
     async def async_set_binding(self, slot: str, entity_id: str | None) -> None:
@@ -116,16 +120,6 @@ class PanelManager:
             "errors": self.errors,
         }
 
-    def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
-        self._listeners.append(cb)
-
-        def _remove() -> None:
-            if cb in self._listeners:
-                self._listeners.remove(cb)
-
-        return _remove
-
     @callback
     def notify(self) -> None:
-        for cb in list(self._listeners):
-            cb()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATED, self.snapshot())
