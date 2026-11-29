@@ -332,6 +332,36 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         await self.update_options({"title": "Heating"})
         self.assertEqual(conn.events[-1]["title"], "Boiler room")
 
+    def replace_panel_exists(self, replacement=None):
+        """Swap frontend.async_panel_exists; None removes it like HA before 2026.7."""
+        frontend = sys.modules["homeassistant.components.frontend"]
+        self.addCleanup(setattr, frontend, "async_panel_exists", async_panel_exists)
+        if replacement is None:
+            del frontend.async_panel_exists
+        else:
+            frontend.async_panel_exists = replacement
+
+    async def assert_options_reload_keeps_the_route(self):
+        await self.update_options({"title": "Boiler room"})
+        self.assertEqual(self.hass.panel_removals, 0)
+        self.assertEqual(self.panel().sidebar_title, "Boiler room")
+        self.assertIs(self.entry.state, ConfigEntryState.LOADED)
+
+    async def test_options_reload_checks_the_route_with_async_panel_exists(self):
+        calls = []
+
+        def panel_exists(hass, frontend_url_path):
+            calls.append(frontend_url_path)
+            return async_panel_exists(hass, frontend_url_path)
+
+        self.replace_panel_exists(panel_exists)
+        await self.assert_options_reload_keeps_the_route()
+        self.assertEqual(calls, [PANEL_URL_PATH])
+
+    async def test_options_reload_keeps_the_route_without_async_panel_exists(self):
+        self.replace_panel_exists()
+        await self.assert_options_reload_keeps_the_route()
+
     async def test_disable_removes_the_panel_and_enable_restores_it(self):
         await self.hass.config_entries.async_set_disabled_by(self.entry.entry_id, "user")
         self.assertIsNone(self.panel())

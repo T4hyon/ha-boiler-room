@@ -42,8 +42,15 @@ _OPTIONS_RELOAD: ContextVar[HomeAssistant | None] = ContextVar(
 )
 
 
+def _panel_exists(hass: HomeAssistant) -> bool:
+    # frontend.async_panel_exists is newer than the minimum HA version in hacs.json.
+    if (panel_exists := getattr(frontend, "async_panel_exists", None)) is not None:
+        return panel_exists(hass, PANEL_URL_PATH)
+    return PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {})
+
+
 async def _async_register_panel(hass: HomeAssistant, title: str) -> None:
-    if _OPTIONS_RELOAD.get() is hass and frontend.async_panel_exists(hass, PANEL_URL_PATH):
+    if _OPTIONS_RELOAD.get() is hass and _panel_exists(hass):
         # Keep the route registered across the entry reload. Removing it sends open
         # browsers away from the panel even if we immediately register it again.
         panel = hass.data[frontend.DATA_PANELS][PANEL_URL_PATH]
