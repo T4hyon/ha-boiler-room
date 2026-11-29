@@ -740,7 +740,11 @@
       return via.filter((q) => (along(pts, q) ?? Infinity) < at).length;
     }
     insertVia(i, k, point) { this.edit(() => { const p = this.pipes[i]; if (!Array.isArray(p.via)) p.via = []; p.via.splice(k, 0, point); }); }
-    moveVia(i, k, point) { this.edit(() => { this.pipes[i].via[k] = point; }); }
+    moveVia(i, k, point) {
+      const q = this.pipes[i].via[k];
+      if (Array.isArray(q) && samePoint(q, point)) return;
+      this.edit(() => { this.pipes[i].via[k] = point; });
+    }
     removeVia(i, k) {
       this.edit(() => {
         const p = this.pipes[i];

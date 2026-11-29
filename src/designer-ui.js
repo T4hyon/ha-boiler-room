@@ -264,8 +264,7 @@
         const now = Date.now();
         if (lastTap && lastTap.key === `${i}:${k}` && now - lastTap.t < 400) { lastTap = null; ed.removeVia(i, +k); schedule(); return; }
         lastTap = { key: `${i}:${k}`, t: now };
-        ed.beginGesture();
-        gesture = { type: 'via', i, k: +k };
+        gesture = { type: 'via', i, k: +k, start: p, started: false };
       } else if (h === 'seg') {
         gesture = { type: 'seg', i, k: ed.viaIndexForSegment(i, +k), start: p, started: false };
       } else if (h === 'end') {
@@ -327,6 +326,11 @@
       g.moved = true;
       ed.applyDrag(g.plan, dx, dy, view.snap);
     } else if (g.type === 'via') {
+      if (!g.started) {
+        if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
       ed.moveVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
     } else if (g.type === 'seg') {
       if (!g.started) {
@@ -353,7 +357,7 @@
     if (g.type === 'move') {
       ed.endGesture();
       if (!g.moved && !g.shift) ed.sel = [g.key];
-    } else if (g.type === 'via' || (g.type === 'seg' && g.started)) ed.endGesture();
+    } else if ((g.type === 'via' || g.type === 'seg') && g.started) ed.endGesture();
     else if (g.type === 'connect') {
       if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }

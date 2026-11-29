@@ -246,6 +246,28 @@ test('bends a split adds give way when an end moves; bends you place stay; none 
   assert.deepEqual(new Editor(out).route(1), ed.route(1), 'the exported file draws the same route');
 });
 
+test('tapping an auto bend without moving it keeps it automatic and adds no undo step', () => {
+  const direct = (pts) => pts.slice(1).reduce((s, q, k) => s + Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]), 0)
+    === Math.abs(pts.at(-1)[0] - pts[0][0]) + Math.abs(pts.at(-1)[1] - pts[0][1]);
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100);
+  ed.addComponent('valve2', 500, 290);
+  ed.connect('pump_1.out', 'valve2_1.in');
+  ed.splitPipe(0, [250, 140]);
+  const steps = ed.undoStack.length, route = ed.route(1);
+
+  ed.beginGesture();
+  ed.moveVia(1, 0, [340, 140]); // a jittery click snaps back onto the same grid point
+  ed.endGesture();
+  assert.equal(ed.undoStack.length, steps, 'no undo step without a visible change');
+  assert.deepEqual(ed.route(1), route);
+
+  ed.beginGesture();
+  ed.applyDrag(ed.dragPlan(['tee_1']), 90, 60);
+  ed.endGesture();
+  assert.ok(direct(ed.route(0)) && direct(ed.route(1)), JSON.stringify([ed.route(0), ed.route(1)]));
+});
+
 test('splitting an absolute pipe keeps both halves absolute and attached to the junction', () => {
   const ed = new Editor({ version: 1, width: 400, height: 400, components: [], pipes: [{ pts: [[0, 50], [200, 50], [200, 150]], t: '$x' }] });
   const id = ed.splitPipe(0, [200, 100]);
