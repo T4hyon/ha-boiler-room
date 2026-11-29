@@ -36,7 +36,7 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 
 | File | Role |
 |---|---|
-| `components.js` | SVG component library. Pure functions `props → SVG string`. Units, colours, `routeWithHops`. |
+| `components.js` | SVG component library. Pure functions `props → SVG string`. Units, colours, port resolution, orthogonal routing and hops. |
 | `panel-core.js` | `<heating-panel>`: binding resolver, slot derivation, setup mode, validation, motion engine. |
 | `sim.js` | Toy simulator for the preview. **Must mirror `custom_components/heating_panel/sim.py`.** |
 | `states.js` | Gallery catalogue (component × state). |
@@ -87,15 +87,18 @@ are **generated**. Edit `src/`, then rebuild.
 See README.md for the full reference. Key points:
 - `components[]`: `{id, type, x, y, more?, props}`. Bindings in props: `"$slot"`,
   `{ "$": slot, map|scale|eq|gt|lt }`, `{avg:[]}`, `{all:[]}`, `{any:[]}`, `{tc: …}`.
-- `pipes[]`: `{pts:[[x,y],…], t, active, speed?, kind?: "wire", pv?}`. Orthogonal only.
-  A later pipe jumps (hops) over earlier ones it crosses; shared endpoints (tees) don't hop.
+- `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "wire", pv?}`.
+  `from` and `to` name component ports, e.g. `pump_fw.out` and `fws.primaryIn`.
+  Orthogonal routes respect port directions; `via` steers them. Use a `junction` for
+  a shared endpoint (no hop). A later pipe hops over earlier ones it crosses.
+  Legacy `{pts:[[x,y],…]}` remains supported.
 - Slots are **derived** from where `$slot` is used (prop name → kind: temperature, binary,
   percent, power, pressure, number, state). This drives the filtered entity picker.
   `TYPE_PROP_KIND` overrides per component type (e.g. `tap.flow` is a number).
 
 ## Roadmap (agreed order)
 
-1. **Port-referenced pipes** *(next)*. Pipes connect ports instead of coordinates:
+1. **Port-referenced pipes** *(implemented)*. Pipes connect ports instead of coordinates:
    `{ "from": "pump_fw.out", "to": "fws.primaryIn", "via": [[x,y]] }`.
    - Port table per component type, including `dir` rotation and `mirror`. Variable
      geometry: `buffer.left@0.33` (side + height fraction), coil ports `coil1.in/out`.
