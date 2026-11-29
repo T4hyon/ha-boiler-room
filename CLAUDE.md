@@ -162,5 +162,5 @@ cd dev && docker compose up -d    # real HA on :8123 with the integration mounte
 
 - Commits end with a `Co-Authored-By` line when written with Claude. English in code,
   comments and UI.
-- License: not chosen yet (MIT is common for HA integrations). Decide before publishing.
+- License: MIT.
 - Manifest/README placeholders: `OWNER` in GitHub URLs.
