@@ -448,7 +448,9 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
     const defrost = mode === 'defrost';
     const blades = [0, 120, 240].map((a) => `<path d="M0 0 C10 -6 24 -22 20 -40 C10 -40 2 -22 0 0Z" transform="rotate(${a})"/>`).join('');
     const grille = [14, 24, 34, 44, 52].map((r) => `<circle r="${r}" fill="none" stroke="#5a6574" stroke-opacity=".55" stroke-width="1"/>`).join('');
-    const status = { off: ['Off', C.muted], heat: ['Heating', '#ff9a4a'], defrost: ['Defrost', '#8fd3ff'] }[mode];
+    const STATUS = { off: ['Off', C.muted], heat: ['Heating', '#ff9a4a'], defrost: ['Defrost', '#8fd3ff'] };
+    // null (unassigned/unavailable) or an unknown mode draws as off instead of breaking the drawing
+    const status = Object.hasOwn(STATUS, mode) ? STATUS[mode] : STATUS.off;
     return svg('0 0 260 180', `
 <defs>
  <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5361"/><stop offset="1" stop-color="#2a3039"/></linearGradient>
