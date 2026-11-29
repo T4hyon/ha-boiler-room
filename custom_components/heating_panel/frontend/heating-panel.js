@@ -1601,5 +1601,5 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   }
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
-  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, resolveBinding, PROP_KIND, TYPE_PROP_KIND, KINDS, TYPES };
+  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, resolveBinding, KINDS, TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);

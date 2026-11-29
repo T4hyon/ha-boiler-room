@@ -9,7 +9,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_VIEW = 'hp-designer-view';
+  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -19,7 +19,7 @@
   let ed;
   try {
     const saved = store.get(LS_KEY);
-    ed = new D.Editor(saved ? JSON.parse(saved) : DEMO);
+    ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1' }) : new D.Editor(DEMO);
   } catch (e) { ed = new D.Editor(DEMO); }
   const test = new D.TestValues();
   const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit' });
@@ -177,10 +177,14 @@
   }
 
   /** What a pointer at p would grab in edit mode (port, tank side, component, pipe). */
-  function pick(p) {
+  function pick(p, alt = false) {
     const r = px(HIT);
     const port = ed.portAt(p, r);
-    if (port && !port.ref.includes('@')) return { kind: 'port', ref: port.ref, point: port.point };
+    if (port && !port.ref.includes('@')) {
+      const c = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
+      if (c && c.type === 'junction' && !alt) return { kind: 'comp', c };
+      return { kind: 'port', ref: port.ref, point: port.point };
+    }
     // tank sides: only near the edge, so the body itself still moves the tank
     for (let k = ed.components.length - 1; k >= 0; k--) {
       const c = ed.components[k];
@@ -255,7 +259,7 @@
       }
       return;
     }
-    const hit = pick(p);
+    const hit = pick(p, ev.altKey);
     if (hit && hit.kind === 'port') {
       gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null };
       schedule();
@@ -289,7 +293,7 @@
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
     const p = toLayout(ev);
     $('pos').textContent = `${Math.round(p[0])}, ${Math.round(p[1])}`;
-    if (!gesture) { updateHover(p); return; }
+    if (!gesture) { updateHover(p, ev.altKey); return; }
     const g = gesture;
     if (g.type === 'pinch') {
       if (pointers.size < 2) return;
@@ -352,7 +356,7 @@
   svg.addEventListener('pointerup', (ev) => finish(ev, false));
   svg.addEventListener('pointercancel', (ev) => finish(ev, true));
 
-  function updateHover(p) {
+  function updateHover(p, alt) {
     if (view.mode === 'test') {
       const c = ed.componentAt(p), slot = c && test.controlSlot(c);
       svg.style.cursor = slot ? 'pointer' : 'grab';
@@ -360,11 +364,11 @@
       return;
     }
     const prev = hover && hover.kind === 'port' ? hover.ref : null;
-    hover = pick(p);
+    hover = pick(p, alt);
     const k = hover && hover.kind;
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
-      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : ''}; Shift+click adds to the selection.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? ', Alt+drag to start a pipe from it' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
     if ((k === 'port' ? hover.ref : null) !== prev) schedule();
@@ -561,7 +565,7 @@ ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips
 ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction).</li>
+<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; <kbd>Alt</kbd>+drag starts a pipe from it.</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
@@ -749,7 +753,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     return true;
   }
 
-  const confirmReplace = () => !ed.canUndo || confirm('Replace the current drawing? Download it first if you want to keep it.');
+  const confirmReplace = () => !ed.unsaved || confirm('Replace the current drawing? It has changes that were not downloaded or copied.');
   $('b-new').onclick = () => { if (confirmReplace()) { ed.load(D.blankLayout()); test.values.clear(); zoomFit(); } };
   $('b-demo').onclick = () => { if (confirmReplace()) importText(JSON.stringify(DEMO), 'the demo layout'); };
   $('b-open').onclick = () => $('file').click();
@@ -760,7 +764,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   };
   $('b-paste').onclick = () => { $('paste-text').value = ''; $('dlg-paste').showModal(); $('paste-text').focus(); };
   $('paste-cancel').onclick = () => $('dlg-paste').close();
-  $('paste-ok').onclick = () => { if (importText($('paste-text').value, 'the pasted JSON')) $('dlg-paste').close(); };
+  $('paste-ok').onclick = () => { if (confirmReplace() && importText($('paste-text').value, 'the pasted JSON')) $('dlg-paste').close(); };
   $('export-close').onclick = () => $('dlg-export').close();
 
   function exportNote() {
@@ -773,12 +777,14 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     a.href = url; a.download = 'layout.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exported();
     flash(`Downloaded layout.json${exportNote()}.`);
   };
   $('b-copy').onclick = async () => {
     const text = ed.exportText();
     try {
       await navigator.clipboard.writeText(text);
+      if (ed.exportText() === text) exported();
       flash(`Copied layout JSON to the clipboard${exportNote()}.`);
     } catch (e) {
       $('export-text').value = text;
@@ -830,15 +836,16 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 
   // ------------------------------------------------------------------ autosave
   let savedAt = -1;
-  setInterval(() => {
-    if (savedAt === ed.version || gesture) return;
+  function autosave() {
     savedAt = ed.version;
-    $('saved').textContent = store.set(LS_KEY, ed.exportText()) ? 'Saved in this browser' : 'Not saved (storage unavailable)';
-  }, 800);
+    const ok = store.set(LS_KEY, ed.exportText()) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1');
+    $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
+  }
+  function exported() { ed.markExported(); autosave(); }
+  setInterval(() => { if (savedAt !== ed.version && !gesture) autosave(); }, 800);
 
   const firstVisit = !safeParse(store.get(LS_VIEW));
   draw();
   if (firstVisit) zoomFit();
   hint('Drag parts from the palette; drag from a port dot to connect.');
-  window.HPDesignerApp = { ed, test, view, draw, setMode, importText };
 })();

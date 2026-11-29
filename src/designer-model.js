@@ -194,25 +194,42 @@
     return m ? `c:${m[1]}` : null;
   }
 
+  /** Copy of a binding value (props, pipe) with every slot name passed through rename(). */
+  function renameSlots(v, rename) {
+    if (typeof v === 'string') return v[0] === '$' ? `$${rename(v.slice(1))}` : v;
+    if (Array.isArray(v)) return v.map((x) => renameSlots(x, rename));
+    if (!isObj(v)) return v;
+    if ('$' in v) return typeof v.$ === 'string' ? { ...v, $: rename(v.$) } : v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renameSlots(x, rename)]));
+  }
+
   // ------------------------------------------------------------------ editor
   class Editor {
-    constructor(layout) {
+    constructor(layout, opts) {
       this.grid = 10;
       this.version = 0;
-      this.load(layout || blankLayout());
+      this.load(layout || blankLayout(), opts);
     }
 
-    /** Replace the document (import). Throws on layouts the editor cannot work with. */
-    load(L) {
+    /**
+     * Replace the document (import). Throws on layouts the editor cannot work with.
+     * unsaved: the layout exists nowhere else yet (e.g. restored from the browser).
+     */
+    load(L, { unsaved = false } = {}) {
       if (!isObj(L)) throw new Error('Layout must be a JSON object.');
       if (!Array.isArray(L.components)) throw new Error('"components" is missing or not a list.');
       if (L.pipes != null && !Array.isArray(L.pipes)) throw new Error('"pipes" must be a list.');
       this.doc = clone(L);
       this.undoStack = []; this.redoStack = []; this.sel = []; this._gesture = null; this._depth = 0;
+      this._kept = unsaved ? null : this.exportText();
       this._changed();
     }
 
     exportText() { return `${JSON.stringify(this.doc, null, 2)}\n`; }
+    /** The current document was downloaded or copied. */
+    markExported() { this._kept = this.exportText(); }
+    /** True when the document differs from what was last loaded or exported. */
+    get unsaved() { return this.exportText() !== this._kept; }
     get components() { return this.doc.components; }
     get pipes() { return Array.isArray(this.doc.pipes) ? this.doc.pipes : []; }
     snap(v) { return Math.round(v / this.grid) * this.grid; }
@@ -463,19 +480,26 @@
     duplicate(ids) {
       const src = ids.map((id) => this.component(id)).filter(Boolean);
       if (!src.length) return [];
-      const map = new Map(), off = 2 * this.grid;
+      const map = new Map(), copies = [], off = 2 * this.grid;
       this.edit((d) => {
         for (const c of src) {
           const copy = clone(c);
           copy.id = this.uniqueId(c.id.replace(/_\d+$/, ''));
           copy.x += off; copy.y += off;
           map.set(c.id, copy.id);
+          copies.push(copy);
           d.components.push(copy);
+        }
+        const origs = [...map.keys()].sort((a, b) => b.length - a.length);
+        const slot = (s) => { const o = origs.find((id) => s === id || s.startsWith(`${id}_`)); return o ? map.get(o) + s.slice(o.length) : s; };
+        for (const copy of copies) {
+          if ('props' in copy) copy.props = renameSlots(copy.props, slot);
+          if (typeof copy.more === 'string') copy.more = slot(copy.more);
         }
         const re = (r) => (typeof r === 'string' && map.has(r.slice(0, r.indexOf('.'))) ? map.get(r.slice(0, r.indexOf('.'))) + r.slice(r.indexOf('.')) : null);
         for (const p of [...this.pipes]) {
           if (!isObj(p) || !re(p.from) || !re(p.to)) continue;
-          const copy = { ...clone(p), from: re(p.from), to: re(p.to) };
+          const copy = { ...renameSlots(clone(p), slot), from: re(p.from), to: re(p.to) };
           if (Array.isArray(copy.via)) copy.via = copy.via.map(([x, y]) => [x + off, y + off]);
           d.pipes.push(copy);
         }
@@ -589,7 +613,8 @@
 
     /**
      * Split pipe i with a new junction at a point on its route. Both halves keep the
-     * pipe's other fields; bends go to the half they lie on. Returns the junction id.
+     * pipe's other fields; bends and the route's corners go to the half they lie on, so
+     * the halves draw the same route. Returns the junction id.
      */
     splitPipe(i, point) {
       const p = this.pipes[i], pts = this.route(i);
@@ -605,9 +630,10 @@
         second.pts = [point, ...pts.slice(k)].filter((q, n, a) => !n || !samePoint(q, a[n - 1]));
       } else {
         first.to = ref; second.from = ref;
-        const via = Array.isArray(p.via) ? p.via : [];
-        const pos = via.map((q) => along(pts, q) ?? 0);
-        const a = via.filter((_, k) => pos[k] < at), b = via.filter((_, k) => pos[k] > at);
+        const bends = [...(Array.isArray(p.via) ? p.via : []), ...pts.slice(1, -1)]
+          .map((q) => [along(pts, q) ?? 0, [q[0], q[1]]]).sort((x, y) => x[0] - y[0])
+          .filter(([, q], n, all) => !n || !samePoint(q, all[n - 1][1]));
+        const a = bends.filter(([d]) => d < at).map(([, q]) => q), b = bends.filter(([d]) => d > at).map(([, q]) => q);
         if (a.length) first.via = a; else delete first.via;
         if (b.length) second.via = b; else delete second.via;
       }
@@ -678,6 +704,7 @@
   // their existing "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
+  const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3 };
   const CONTROL = {
     pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
     tap: ['flow'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
@@ -718,7 +745,7 @@
     return use;
   }
 
-  /** Values a click cycles through, or null for a free value (edit it in the list). */
+  /** Values a click cycles through, or null for a value without a known range (edit it in the list). */
   function candidates(kind, u) {
     const keys = u ? [...u.keys] : [];
     if (keys.length && keys.every((k) => k === 'true' || k === 'false')) return [false, true];
@@ -741,6 +768,7 @@
       }
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
+    if (kind in FREE) return [FREE[kind], 0];
     if (kind === 'temperature') return [20, 45, 65];
     return null;
   }
@@ -753,8 +781,6 @@
     if (/hot|flow|top|collector|boiler/.test(s)) return 60;
     return 45;
   }
-  const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3 };
-
   class TestValues {
     constructor() { this.values = new Map(); this.cands = new Map(); this.slots = new Map(); }
     /** Refresh slots and candidates from the layout; keeps values already chosen. */
@@ -766,7 +792,7 @@
         const c = candidates(s.kind, usage.get(s.key));
         this.cands.set(s.key, c);
         if (!this.values.has(s.key) || (c && !c.includes(this.values.get(s.key)) && typeof this.values.get(s.key) !== 'number')) {
-          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : c ? c[0] : s.kind in FREE ? FREE[s.kind] : null);
+          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : c ? c[0] : null);
         }
       }
       return this;
@@ -783,16 +809,17 @@
       this.values.set(key, next);
       return next;
     }
-    /** The slot a click on this component switches. */
+    /** The slot a click on this component switches (one with values to cycle through). */
     controlSlot(c) {
       if (!isObj(c)) return null;
       const props = isObj(c.props) ? c.props : {};
+      const switchable = (s) => typeof s === 'string' && !!this.cands.get(s);
       for (const path of CONTROL[c.type] || []) {
         const s = firstSlot(path.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), props));
-        if (s && this.slots.has(s)) return s;
+        if (switchable(s)) return s;
       }
-      if (c.more && this.slots.has(c.more)) return c.more;
-      for (const s of this.slots.values()) if (s.owners.has(c.id) && this.cands.get(s.key)) return s.key;
+      if (switchable(c.more)) return c.more;
+      for (const s of this.slots.values()) if (s.owners.has(c.id) && switchable(s.key)) return s.key;
       return null;
     }
   }

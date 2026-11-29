@@ -8,7 +8,7 @@ require('../src/components.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
 const { Editor, TestValues, blankLayout, tankBody, targetOf, portList } = globalThis.HPDesigner;
-const { prepareLayout, resolveBinding } = globalThis.HeatingPanelLib;
+const { prepareLayout, resolveBinding, deriveSlots } = globalThis.HeatingPanelLib;
 const demo = require('../src/demo-layout.json');
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const errorsOf = (ed) => ed.validate().filter((m) => m.level === 'error').map((m) => m.text);
@@ -162,6 +162,32 @@ test('dropping a pipe end on a pipe inserts a junction, splits bends and is one 
   assert.equal(ed.component('tee_1'), null);
 });
 
+test('splitting an auto-routed pipe keeps its route on both halves', () => {
+  const zRoute = () => {
+    const ed = new Editor(blankLayout());
+    ed.addComponent('pump', 100, 100); // out at (180, 140)
+    ed.addComponent('valve2', 500, 290); // in at (500, 340)
+    ed.connect('pump_1.out', 'valve2_1.in');
+    assert.deepEqual(ed.route(0), [[180, 140], [340, 140], [340, 340], [500, 340]]);
+    return ed;
+  };
+  const cases = [
+    [[250, 140], [[180, 140], [250, 140]], [[250, 140], [340, 140], [340, 340], [500, 340]]],
+    [[340, 200], [[180, 140], [340, 140], [340, 200]], [[340, 200], [340, 340], [500, 340]]],
+    [[420, 340], [[180, 140], [340, 140], [340, 340], [420, 340]], [[420, 340], [500, 340]]],
+  ];
+  for (const [point, first, second] of cases) {
+    const ed = zRoute();
+    assert.ok(ed.splitPipe(0, point));
+    assert.deepEqual([ed.route(0), ed.route(1)], [first, second], `split at ${point}`);
+  }
+  const ed = zRoute();
+  ed.addComponent('vessel', 200, 400);
+  assert.ok(ed.connectToPipe('vessel_1.port', 0, [250, 140]) >= 0);
+  assert.deepEqual([ed.route(0), ed.route(1)], cases[0].slice(1));
+  assert.deepEqual(errorsOf(ed), []);
+});
+
 test('splitting an absolute pipe keeps both halves absolute and attached to the junction', () => {
   const ed = new Editor({ version: 1, width: 400, height: 400, components: [], pipes: [{ pts: [[0, 50], [200, 50], [200, 150]], t: '$x' }] });
   const id = ed.splitPipe(0, [200, 100]);
@@ -263,6 +289,33 @@ test('duplicate copies components and the pipes between them', () => {
   assert.deepEqual([ed.component('pump_2').x, ed.component('pump_2').y], [120, 120]);
 });
 
+test('duplicates get their own slots in props, more and the copied pipes', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100);
+  ed.addComponent('valve2', 300, 90);
+  ed.setProp('pump_1', 'speed', { $: 'pump_1_speed', scale: 0.01 });
+  ed.setProp('pump_1', 'fault', '$pump_10');
+  ed.setProp('valve2_1', 'color', { tc: '$outdoor' });
+  ed.setField('pump_1', 'more', 'pump_1_info');
+  const i = ed.connect('pump_1.out', 'valve2_1.in');
+  ed.setPipe(i, 'active', { all: ['$pump_1', '$valve2_1'] });
+  ed.setPipe(i, 't', '$pump_1_flow');
+  const before = clone(ed.doc);
+
+  assert.deepEqual(ed.duplicate(['pump_1', 'valve2_1']), ['pump_2', 'valve2_2']);
+  assert.deepEqual(ed.component('pump_2').props, { on: '$pump_2', dir: 'right', speed: { $: 'pump_2_speed', scale: 0.01 }, fault: '$pump_10' });
+  assert.equal(ed.component('pump_2').more, 'pump_2_info');
+  assert.deepEqual(ed.component('valve2_2').props, { open: '$valve2_2', color: { tc: '$outdoor' } });
+  assert.deepEqual(ed.pipes[1], { from: 'pump_2.out', to: 'valve2_2.in', active: { all: ['$pump_2', '$valve2_2'] }, t: '$pump_2_flow' });
+  assert.deepEqual(ed.doc.components.slice(0, 2), before.components, 'the originals keep their slots');
+  assert.deepEqual(ed.pipes[0], before.pipes[0]);
+
+  const slots = deriveSlots(ed.doc);
+  assert.deepEqual([...slots.get('pump_1').owners], ['pump_1', 'pipe 0']);
+  assert.deepEqual([...slots.get('pump_2').owners], ['pump_2', 'pipe 1']);
+  assert.deepEqual([...slots.get('pump_2_speed').owners], ['pump_2']);
+});
+
 test('validation adds the drawing area check and points at the culprit', () => {
   const ed = new Editor({ version: 1, width: 300, height: 200, components: [{ id: 'p', type: 'pump', x: 250, y: 10 }], pipes: [{ from: 'p.out', to: 'x.in' }] });
   const list = ed.validate();
@@ -314,4 +367,45 @@ test('test mode switches pumps and valves and lights the pipes through their act
   assert.equal(t.val('valve_hp'), 'dhw');
   assert.equal(t.val('p2'), false);
   assert.equal(t.val('fw_cold'), 12);
+});
+
+test('test mode clicks switch new parts with free values, and skip slots without values to cycle', () => {
+  const ed = new Editor(blankLayout());
+  const ids = ['tap', 'mixer', 'vessel', 'gauge', 'regulator', 'pv'].map((type) => ed.addComponent(type, 0, 0));
+  const housing = ed.addComponent('housing', 0, 0);
+  ed.setField(housing, 'more', 'notes');
+  const t = new TestValues().sync(ed.doc);
+  assert.deepEqual(['tap_1_flow', 'mixer_1', 'vessel_1_pressure', 'regulator_1_power'].map((k) => t.val(k)), [3, 70, 1.5, 1500]);
+  for (const id of ids) {
+    const slot = t.controlSlot(ed.component(id));
+    assert.ok(slot, `${id} is clickable`);
+    const start = t.val(slot);
+    const next = t.cycle(slot);
+    assert.ok(next !== undefined && next !== start, `${id}: a click changes ${slot}`);
+    assert.equal(t.cycle(slot), start, `${id}: a second click switches back`);
+  }
+  assert.equal(t.cands.get('notes'), null);
+  assert.equal(t.controlSlot(ed.component(housing)), null);
+});
+
+test('unsaved tracks changes since the last load or export, also for a restored drawing', () => {
+  const ed = new Editor(clone(demo));
+  assert.equal(ed.unsaved, false);
+  ed.moveBy(['pump_solar'], 20, 0);
+  assert.equal(ed.unsaved, true);
+  ed.undo();
+  assert.equal(ed.unsaved, false, 'undo back to the loaded drawing');
+  ed.redo();
+  ed.markExported();
+  assert.equal(ed.unsaved, false);
+  ed.undo();
+  assert.equal(ed.unsaved, true, 'the loaded drawing differs from the exported one');
+
+  const restored = new Editor(clone(demo), { unsaved: true });
+  assert.equal(restored.canUndo, false);
+  assert.equal(restored.unsaved, true, 'a restored drawing counts as unsaved until it is exported');
+  restored.markExported();
+  assert.equal(restored.unsaved, false);
+  restored.load(blankLayout());
+  assert.equal(restored.unsaved, false);
 });

@@ -5,3 +5,4 @@ dev/config/*
 !dev/config/configuration.yaml
 .DS_Store
 node_modules/
+private/

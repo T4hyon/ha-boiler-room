@@ -170,7 +170,8 @@ open dist/designer.html  # or double-click it; any static web host works too
 ```
 
 The designer opens with the demo system (or with your last drawing, which it keeps in the
-browser's local storage).
+browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
+when the drawing has changes that you have not downloaded or copied yet.
 
 ![Designer: a new plate heat exchanger selected, with its properties and open ports](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
@@ -182,7 +183,8 @@ browser's local storage).
      move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
      the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
-     add a junction (tee) there.
+     add a junction (tee) there. Dragging a junction moves it; <kbd>Alt</kbd>+drag starts a
+     pipe from it.
    - Select a pipe to steer it. Drag a ◆ on a segment to add a bend (`via`), drag a ● to
      move a bend, and double-tap it to remove it. Drag an end ring to reconnect that end.
    - Dragging a housing also moves the parts and bends inside its frame.
