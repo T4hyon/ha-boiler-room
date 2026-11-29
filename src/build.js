@@ -2,11 +2,13 @@
 //  - custom_components/heating_panel/frontend/heating-panel.js  (panel bundle shipped with the integration)
 //  - custom_components/heating_panel/default_layout.json, sim_bindings.json
 //  - dist/preview.html (panel in a mock HA shell), dist/gallery.html, dist/svg/*.svg
+//  - dist/designer.html (standalone layout designer, a single file that works offline)
 const fs = require('fs');
 const path = require('path');
 const src = __dirname, root = path.join(__dirname, '..');
 const rd = (f) => fs.readFileSync(path.join(src, f), 'utf8');
 const comp = rd('components.js'), states = rd('states.js'), sim = rd('sim.js'), core = rd('panel-core.js');
+const model = rd('designer-model.js'), designer = rd('designer-ui.js');
 const ci = path.join(root, 'custom_components/heating_panel');
 const dist = path.join(root, 'dist');
 fs.mkdirSync(path.join(ci, 'frontend'), { recursive: true });
@@ -22,7 +24,12 @@ fs.writeFileSync(path.join(dist, 'preview.html'), rd('preview-template.html')
   .replace('/*__DEMO_LAYOUT__*/null', () => rd('demo-layout.json'))
   .replace('/*__SIM_BINDINGS__*/null', () => rd('sim-bindings.json')));
 
+fs.writeFileSync(path.join(dist, 'designer.html'), rd('designer-template.html')
+  .replace('/*__LIB__*/', () => comp + '\n' + core + '\n' + model)
+  .replace('/*__DEMO_LAYOUT__*/null', () => rd('demo-layout.json'))
+  .replace('/*__UI__*/', () => designer));
+
 eval(comp + '\n' + states);
 let n = 0;
 for (const c of globalThis.HC_STATES) for (const [id, , fn] of c.states) { fs.writeFileSync(path.join(dist, `svg/${c.id}-${id}.svg`), fn()); n++; }
-console.log(`built panel bundle, preview, gallery and ${n} SVGs`);
+console.log(`built panel bundle, preview, gallery, designer and ${n} SVGs`);

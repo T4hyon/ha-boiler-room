@@ -41,7 +41,7 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 | `sim.js` | Toy simulator for the preview. **Must mirror `custom_components/heating_panel/sim.py`.** |
 | `states.js` | Gallery catalogue (component × state). |
 | `demo-layout.json`, `sim-bindings.json` | Demo system; copied into the integration by the build. |
-| `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js`, `dist/preview.html`, `dist/gallery.html`, `dist/svg/*`. |
+| `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js`, `dist/preview.html`, `dist/gallery.html`, `dist/designer.html`, `dist/svg/*`. |
 
 `frontend/heating-panel.js`, `default_layout.json` and `sim_bindings.json` in the integration
 are **generated**. Edit `src/`, then rebuild.
@@ -107,7 +107,7 @@ See README.md for the full reference. Key points:
    - Explicit `junction` element for tees and branches.
    - Keep absolute `pts` working (backward compatibility, edge cases).
    - Convert the demo layout; validation reports unknown ports and open ends.
-2. **Layout designer (standalone static web app).** No HA needed; shares `components.js`
+2. **Layout designer (standalone static web app)** *(implemented)*. No HA needed; shares `components.js`
    and the layout format. Palette, drag & drop, grid snap, rotate/mirror, a properties panel
    generated from the type, **connect by dragging port → port**, draggable bend points,
    junctions, housings, undo/redo, validation list, import/export (file + copy), test mode
@@ -146,7 +146,7 @@ cd dev && docker compose up -d    # real HA on :8123 with the integration mounte
 - When changing the simulator, change **both** `src/sim.js` and `sim.py`.
 - When adding a component type: `components.js` (function + `HC` export + `HC.ports`),
   `panel-core.js` `TYPES` (+ `PROP_KIND` for new prop names), `states.js` (gallery),
-  README.
+  `designer-model.js` (`TITLES`, `PALETTE`, `SCHEMA`, `defaultProps`), README.
 
 ## Pitfalls seen so far
 

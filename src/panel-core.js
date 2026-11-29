@@ -135,6 +135,36 @@
     return null;
   }
 
+  // ---------------------------------------------------------------- bindings
+  // Resolve "$slot" references and binding expressions; val(slot) returns the slot's
+  // value in internal units, or null. Unknown values become null, never undefined.
+  function resolveBinding(x, val) {
+    const out = resolveRaw(x, val);
+    return out === undefined ? null : out;
+  }
+  function resolveRaw(x, val) {
+    if (typeof x === 'string' && x[0] === '$') return val(x.slice(1));
+    if (Array.isArray(x)) return x.map((v) => resolveBinding(v, val));
+    if (x && typeof x === 'object') {
+      if ('$' in x) {
+        let v = val(x.$);
+        if (v === null || v === undefined) return null;
+        if (x.map) v = x.map[String(v)];
+        if (x.scale != null && isNum(v)) v *= x.scale;
+        if (x.eq !== undefined) v = v === x.eq;
+        if (x.gt !== undefined) v = v > x.gt;
+        if (x.lt !== undefined) v = v < x.lt;
+        return v;
+      }
+      if (x.avg) { const a = resolveBinding(x.avg, val).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
+      if (x.all) return resolveBinding(x.all, val).every(Boolean);
+      if (x.any) return resolveBinding(x.any, val).some(Boolean);
+      if (x.tc) return HC.tempColor(resolveBinding(x.tc, val));
+      return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, resolveBinding(v, val)]));
+    }
+    return x;
+  }
+
   // ---------------------------------------------------------------- units
   // Internally everything is °C, bar and W; HC.setUnits() decides what is displayed.
   function toInternal(n, unit) {
@@ -358,32 +388,7 @@ aside[hidden]{display:none}
       }
       return v;
     }
-    _r(x) {
-      const out = this._r0(x);
-      return out === undefined ? null : out;
-    }
-    _r0(x) {
-      if (typeof x === 'string' && x[0] === '$') return this._val(x.slice(1));
-      if (Array.isArray(x)) return x.map((v) => this._r(v));
-      if (x && typeof x === 'object') {
-        if ('$' in x) {
-          let v = this._val(x.$);
-          if (v === null) return null;
-          if (x.map) v = x.map[String(v)];
-          if (x.scale != null && isNum(v)) v *= x.scale;
-          if (x.eq !== undefined) v = v === x.eq;
-          if (x.gt !== undefined) v = v > x.gt;
-          if (x.lt !== undefined) v = v < x.lt;
-          return v;
-        }
-        if (x.avg) { const a = this._r(x.avg).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
-        if (x.all) return this._r(x.all).every(Boolean);
-        if (x.any) return this._r(x.any).some(Boolean);
-        if (x.tc) return HC.tempColor(this._r(x.tc));
-        return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, this._r(v)]));
-      }
-      return x;
-    }
+    _r(x) { return resolveBinding(x, (key) => this._val(key)); }
     _fmtState(st) {
       if (!st) return '–';
       const u = st.attributes.unit_of_measurement;
@@ -685,5 +690,5 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   }
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
-  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, KINDS, TYPES };
+  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, resolveBinding, PROP_KIND, TYPE_PROP_KIND, KINDS, TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);

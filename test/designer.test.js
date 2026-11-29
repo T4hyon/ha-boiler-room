@@ -1,0 +1,317 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+// Load the same scripts as the designer page, without the DOM.
+globalThis.HTMLElement = class {};
+globalThis.customElements = { get: () => true };
+require('../src/components.js');
+require('../src/panel-core.js');
+require('../src/designer-model.js');
+const { Editor, TestValues, blankLayout, tankBody, targetOf, portList } = globalThis.HPDesigner;
+const { prepareLayout, resolveBinding } = globalThis.HeatingPanelLib;
+const demo = require('../src/demo-layout.json');
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const errorsOf = (ed) => ed.validate().filter((m) => m.level === 'error').map((m) => m.text);
+
+test('resolveBinding keeps the panel semantics for every binding form', () => {
+  const values = { on: true, off: false, n: 40, mode: 'dhw', missing: null };
+  const val = (k) => (k in values ? values[k] : null);
+  assert.equal(resolveBinding('$on', val), true);
+  assert.equal(resolveBinding('$nope', val), null);
+  assert.equal(resolveBinding({ $: 'n', scale: 0.01 }, val), 0.4);
+  assert.equal(resolveBinding({ $: 'mode', map: { dhw: 'B' } }, val), 'B');
+  assert.equal(resolveBinding({ $: 'mode', map: { x: 'A' } }, val), null);
+  assert.equal(resolveBinding({ $: 'mode', eq: 'dhw' }, val), true);
+  assert.equal(resolveBinding({ $: 'n', gt: 50 }, val), false);
+  assert.equal(resolveBinding({ $: 'n', lt: 50 }, val), true);
+  assert.equal(resolveBinding({ $: 'missing', gt: 0 }, val), null);
+  assert.equal(resolveBinding({ avg: ['$n', 20, '$missing'] }, val), 30);
+  assert.equal(resolveBinding({ avg: ['$missing'] }, val), null);
+  assert.equal(resolveBinding({ all: ['$on', { $: 'mode', eq: 'dhw' }] }, val), true);
+  assert.equal(resolveBinding({ any: ['$off', '$missing'] }, val), false);
+  assert.equal(resolveBinding({ tc: '$n' }, val), globalThis.HC.tempColor(40));
+  assert.deepEqual(resolveBinding({ a: ['$n', 'text', 3], b: { c: '$off' }, d: undefined }, val), { a: [40, 'text', 3], b: { c: false }, d: null });
+});
+
+test('export after import returns the demo layout unchanged, also after edit + undo', () => {
+  const ed = new Editor(demo);
+  assert.deepEqual(JSON.parse(ed.exportText()), demo);
+  ed.moveBy(['pump_solar'], 20, 0);
+  ed.connect('pv.out', 'heatpump.power');
+  ed.sel = ['c:mixer'];
+  ed.deleteSelection();
+  assert.notDeepEqual(JSON.parse(ed.exportText()), demo);
+  while (ed.undo());
+  assert.deepEqual(JSON.parse(ed.exportText()), demo);
+  assert.deepEqual(ed.validate(), []);
+});
+
+test('import rejects layouts the editor cannot work with and keeps unknown keys', () => {
+  assert.throws(() => new Editor([]), /JSON object/);
+  assert.throws(() => new Editor({ version: 1 }), /components/);
+  assert.throws(() => new Editor({ components: [], pipes: {} }), /pipes/);
+  const ed = new Editor({ version: 1, width: 300, height: 200, components: [], custom: { keep: true } });
+  ed.addComponent('pump', 100, 100);
+  assert.deepEqual(JSON.parse(ed.exportText()).custom, { keep: true });
+});
+
+test('add, move, connect, delete with undo and redo', () => {
+  const ed = new Editor(blankLayout());
+  const pump = ed.addComponent('pump', 103, 98);
+  const hx = ed.addComponent('hx', 300, 60);
+  assert.deepEqual([pump, hx], ['pump_1', 'hx_1']);
+  assert.deepEqual(ed.component(pump), { id: 'pump_1', type: 'pump', x: 100, y: 100, props: { on: '$pump_1', dir: 'right' } });
+  assert.equal(ed.addComponent('pump', 0, 0), 'pump_2');
+
+  const i = ed.connect('pump_1.out', 'hx_1.primaryIn');
+  assert.deepEqual(ed.pipes[i], { from: 'pump_1.out', to: 'hx_1.primaryIn' });
+  assert.equal(ed.connect('hx_1.primaryIn', 'pump_1.out'), i, 'no duplicate pipe');
+  assert.equal(ed.connect('pump_1.out', 'nothing.in'), -1);
+  assert.equal(ed.connect('pump_1.out', 'pump_1.out'), -1);
+  assert.deepEqual(ed.route(i), [[180, 140], [240, 140], [240, 95], [300, 95]]);
+
+  ed.moveBy([pump], 0, -45);
+  assert.deepEqual(ed.route(i), [[180, 95], [300, 95]], 'routes follow moved components');
+
+  ed.sel = [`c:${pump}`];
+  ed.deleteSelection();
+  assert.equal(ed.component(pump), null);
+  assert.equal(ed.pipes.length, 0, 'deleting a component removes its pipes');
+
+  assert.ok(ed.undo());
+  assert.ok(ed.component(pump));
+  assert.equal(ed.pipes.length, 1);
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.route(0), [[180, 140], [240, 140], [240, 95], [300, 95]]);
+  assert.ok(ed.redo());
+  assert.deepEqual(ed.route(0), [[180, 95], [300, 95]]);
+  assert.ok(ed.redo());
+  assert.equal(ed.pipes.length, 0);
+  assert.equal(ed.redo(), false);
+});
+
+test('a drag gesture snaps the grabbed component to the grid and is one undo step', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100);
+  ed.addComponent('valve2', 300, 90);
+  const steps = ed.undoStack.length;
+  ed.beginGesture();
+  const plan = ed.dragPlan(['pump_1', 'valve2_1']);
+  for (const d of [7, 14, 33]) ed.applyDrag(plan, d, d / 2);
+  ed.endGesture();
+  assert.deepEqual([ed.component('pump_1').x, ed.component('pump_1').y], [130, 120]);
+  assert.deepEqual([ed.component('valve2_1').x, ed.component('valve2_1').y], [330, 110], 'the group keeps its offsets');
+  assert.equal(ed.undoStack.length, steps + 1);
+  ed.undo();
+  assert.deepEqual([ed.component('pump_1').x, ed.component('valve2_1').x], [100, 300]);
+
+  ed.beginGesture();
+  ed.applyDrag(ed.dragPlan(['pump_1']), 50, 50);
+  ed.cancelGesture();
+  assert.equal(ed.component('pump_1').x, 100);
+});
+
+test('wire ports create wires; tank sides connect at grid-aligned fractions', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pv', 0, 0);
+  ed.addComponent('heatpump', 300, 300);
+  const w = ed.connect('pv_1.out', 'heatpump_1.power');
+  assert.equal(ed.pipes[w].kind, 'wire');
+
+  ed.addComponent('tank', 600, 100);
+  const tank = ed.component('tank_1');
+  const body = tankBody(tank);
+  assert.deepEqual(body, { x: 630, y: 110, w: 150, h: 300 });
+  const ref = ed.tankSideRef(tank, [body.x + 3, 213]);
+  assert.equal(ref, 'tank_1.left@0.333333333333');
+  assert.deepEqual(ed.resolveRef(ref), { point: [630, 210], dir: 'left' });
+  assert.equal(ed.tankSideRef(tank, [693, body.y + body.h - 2]), 'tank_1.bottom@0.4');
+  assert.equal(ed.portAt([760, 250], 8).ref, 'tank_1.right@0.466666666667', 'drops inside the tank pick the nearest side');
+  const pump = ed.addComponent('pump', 400, 170);
+  const i = ed.connect(`${pump}.out`, ref);
+  assert.deepEqual(ed.route(i), [[480, 210], [630, 210]]);
+  assert.deepEqual(errorsOf(ed), []);
+});
+
+test('dropping a pipe end on a pipe inserts a junction, splits bends and is one undo step', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100); // out at (180, 140)
+  ed.addComponent('valve2', 500, 90); // in at (500, 140)
+  const i = ed.connect('pump_1.out', 'valve2_1.in');
+  ed.setPipe(i, 't', '$flow');
+  ed.insertVia(i, 0, [250, 140]);
+  ed.insertVia(i, 1, [400, 140]);
+  ed.addComponent('vessel', 260, 300); // port at (302, 444)
+  const steps = ed.undoStack.length;
+
+  const point = ed.pipeSplitPoint(i, [333, 150]);
+  assert.deepEqual(point, [330, 140]);
+  const j = ed.connectToPipe('vessel_1.port', i, point);
+  assert.equal(ed.undoStack.length, steps + 1);
+  assert.deepEqual(ed.component('tee_1'), { id: 'tee_1', type: 'junction', x: 330, y: 140 });
+  assert.deepEqual(ed.pipes.slice(0, 2), [
+    { from: 'pump_1.out', to: 'tee_1.port', t: '$flow', via: [[250, 140]] },
+    { from: 'tee_1.port', to: 'valve2_1.in', t: '$flow', via: [[400, 140]] },
+  ]);
+  assert.deepEqual(ed.pipes[j], { from: 'vessel_1.port', to: 'tee_1.port' });
+  assert.deepEqual(errorsOf(ed), []);
+  assert.deepEqual(ed.validate().map((m) => m.text), ['port "pump_1.in": open end; no pipe is connected.', 'port "valve2_1.out": open end; no pipe is connected.']);
+
+  ed.undo();
+  assert.equal(ed.pipes.length, 1);
+  assert.equal(ed.component('tee_1'), null);
+});
+
+test('splitting an absolute pipe keeps both halves absolute and attached to the junction', () => {
+  const ed = new Editor({ version: 1, width: 400, height: 400, components: [], pipes: [{ pts: [[0, 50], [200, 50], [200, 150]], t: '$x' }] });
+  const id = ed.splitPipe(0, [200, 100]);
+  assert.deepEqual(ed.pipes, [{ pts: [[0, 50], [200, 50], [200, 100]], t: '$x' }, { pts: [[200, 100], [200, 150]], t: '$x' }]);
+  assert.deepEqual(ed.component(id), { id, type: 'junction', x: 200, y: 100 });
+  assert.deepEqual(errorsOf(ed), []);
+  assert.equal(ed.splitPipe(0, [0, 50]), null, 'not at an end');
+});
+
+test('bends: insert in route order, move, remove; reverse and reconnect', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100);
+  ed.addComponent('valve2', 500, 290);
+  const i = ed.connect('pump_1.out', 'valve2_1.in'); // (180,140) -> (500,340)
+  const pts = ed.route(i);
+  assert.deepEqual(pts, [[180, 140], [340, 140], [340, 340], [500, 340]]);
+  assert.equal(ed.viaIndexForSegment(i, 2), 0);
+  ed.insertVia(i, 0, [420, 380]);
+  assert.equal(ed.viaIndexForSegment(i, 0), 0, 'segments before a bend insert before it');
+  assert.equal(ed.viaIndexForSegment(i, ed.route(i).length - 2), 1, 'the last segment inserts after it');
+  ed.moveVia(i, 0, [440, 400]);
+  assert.ok(ed.route(i).some(([x, y]) => x === 440 && y === 400));
+  ed.removeVia(i, 0);
+  assert.equal('via' in ed.pipes[i], false);
+
+  ed.insertVia(i, 0, [300, 200]);
+  ed.reverse(i);
+  assert.deepEqual(ed.pipes[i], { from: 'valve2_1.in', to: 'pump_1.out', via: [[300, 200]] });
+  ed.addComponent('pump', 100, 400);
+  assert.ok(ed.reconnect(i, 'to', 'pump_2.out'));
+  assert.equal(ed.pipes[i].to, 'pump_2.out');
+  assert.equal(ed.reconnect(i, 'to', 'valve2_1.in'), false, 'both ends on one port');
+});
+
+test('rename updates pipe references; ids must stay unique and dot-free', () => {
+  const ed = new Editor(clone(demo));
+  assert.equal(ed.rename('buffer', 'dhw'), '"dhw" is already used.');
+  assert.equal(ed.rename('buffer', 'buf.x'), 'The id must not contain ".".');
+  assert.equal(ed.rename('buffer', 'storage'), null);
+  assert.equal(ed.pipes.filter((p) => /^buffer\./.test(p.from || '') || /^buffer\./.test(p.to || '')).length, 0);
+  assert.ok(ed.pipes.some((p) => p.to === 'storage.coil1.in'));
+  assert.deepEqual(ed.validate(), []);
+});
+
+test('rotate, mirror and properties edit the props the ports depend on', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 0, 0);
+  ed.addComponent('hx', 200, 0);
+  ed.addComponent('boiler', 400, 0);
+  ed.addComponent('tank', 600, 0);
+  ed.rotate('pump_1');
+  assert.equal(ed.component('pump_1').props.dir, 'down');
+  assert.deepEqual(ed.resolveRef('pump_1.out').dir, 'down');
+  assert.equal(ed.rotate('hx_1'), false);
+  ed.mirror('hx_1');
+  assert.equal(ed.component('hx_1').props.mirror, true);
+  ed.mirror('hx_1');
+  assert.equal('mirror' in ed.component('hx_1').props, false);
+  ed.mirror('boiler_1');
+  assert.equal(ed.component('boiler_1').props.side, 'left');
+
+  assert.deepEqual(portList(ed.component('tank_1')), []);
+  ed.setProp('tank_1', 'coils', [{ side: 'right' }]);
+  ed.setProp('tank_1', ['coils', 0, 't'], '$solar');
+  ed.setProp('tank_1', 'heater', { power: '$rod' });
+  ed.setProp('tank_1', 'sensors.mid', '$mid');
+  ed.setProp('tank_1', 'sensors.top', undefined);
+  const props = ed.component('tank_1').props;
+  assert.deepEqual(props.coils, [{ side: 'right', t: '$solar' }]);
+  assert.deepEqual(props.sensors, { bottom: '$tank_1_bottom', mid: '$mid' });
+  assert.deepEqual(portList(ed.component('tank_1')).map((p) => [p.name, p.dir, p.wire]),
+    [['coil1.in', 'right', false], ['coil1.out', 'right', false], ['heater', 'left', true]]);
+});
+
+test('dragging a housing moves its contents and the bends inside it', () => {
+  const ed = new Editor(clone(demo));
+  const inside = ['mag_solar', 'pump_solar'].map((id) => [ed.component(id).x, ed.component(id).y]);
+  const tank = [ed.component('buffer').x, ed.component('buffer').y];
+  ed.insertVia(3, 0, [300, 240]); // pump_solar.out -> collector.in, inside the frame
+  const plan = ed.dragPlan(['house_solar']);
+  assert.deepEqual(plan.comps.map((c) => c.id).sort(), ['house_solar', 'mag_solar', 'pump_solar']);
+  ed.beginGesture();
+  ed.applyDrag(plan, 40, 20); // the housing (112, 206) snaps to (150, 230)
+  ed.endGesture();
+  assert.deepEqual(['mag_solar', 'pump_solar'].map((id) => [ed.component(id).x, ed.component(id).y]), inside.map(([x, y]) => [x + 38, y + 24]));
+  assert.deepEqual(ed.pipes[3].via, [[338, 264]]);
+  assert.deepEqual(ed.pipes[0].via, [[340, 56]], 'bends outside stay');
+  assert.deepEqual([ed.component('buffer').x, ed.component('buffer').y], tank);
+});
+
+test('duplicate copies components and the pipes between them', () => {
+  const ed = new Editor(blankLayout());
+  ed.addComponent('pump', 100, 100);
+  ed.addComponent('valve2', 300, 90);
+  ed.connect('pump_1.out', 'valve2_1.in');
+  const ids = ed.duplicate(['pump_1', 'valve2_1']);
+  assert.deepEqual(ids, ['pump_2', 'valve2_2']);
+  assert.deepEqual(ed.pipes[1], { from: 'pump_2.out', to: 'valve2_2.in' });
+  assert.deepEqual([ed.component('pump_2').x, ed.component('pump_2').y], [120, 120]);
+});
+
+test('validation adds the drawing area check and points at the culprit', () => {
+  const ed = new Editor({ version: 1, width: 300, height: 200, components: [{ id: 'p', type: 'pump', x: 250, y: 10 }], pipes: [{ from: 'p.out', to: 'x.in' }] });
+  const list = ed.validate();
+  assert.deepEqual(list.map((m) => [m.level, m.target]), [['error', 'p:0'], ['warning', 'c:p'], ['warning', 'c:p'], ['warning', 'c:p']]);
+  assert.match(list[3].text, /^component "p" lies outside the drawing area/);
+  ed.fitToContent(20);
+  assert.deepEqual([ed.doc.width, ed.doc.height, ed.component('p').x, ed.component('p').y], [120, 126, 20, 20]);
+  assert.equal(targetOf('junction "tee": open end; connect at least two pipe ends.'), 'c:tee');
+  assert.equal(targetOf('port "buffer.coil1.in": open end; no pipe is connected.'), 'c:buffer');
+  assert.equal(targetOf('"width" and "height" must be positive numbers.'), null);
+});
+
+test('hit testing finds ports, components (housings last) and pipes', () => {
+  const ed = new Editor(clone(demo));
+  assert.equal(ed.portAt([301, 254], 6).ref, 'pump_solar.out');
+  assert.equal(ed.componentAt([300, 290]).id, 'pump_solar');
+  assert.equal(ed.componentAt([350, 360]).id, 'house_solar');
+  const route = ed.route(0);
+  assert.equal(ed.pipeAt([route[1][0] + 2, route[1][1] + 1], 5).i, 0);
+  assert.equal(ed.pipeAt([5, 845], 5), null);
+});
+
+test('test mode switches pumps and valves and lights the pipes through their active expressions', () => {
+  const L = clone(demo);
+  const t = new TestValues().sync(L);
+  const ed = new Editor(L);
+  const live = () => prepareLayout(L).pipes.filter(({ p }) => t.resolve(p.active)).map(({ i }) => i);
+  assert.deepEqual(live(), []);
+  assert.equal(t.controlSlot(ed.component('pump_solar')), 'pump_solar');
+  assert.equal(t.controlSlot(ed.component('valve_hp')), 'valve_hp');
+  assert.equal(t.controlSlot(ed.component('tap')), 'fw_flow');
+  assert.equal(t.controlSlot(ed.component('house_solar')), null);
+  assert.deepEqual(t.cands.get('valve_hp'), ['buffer', 'dhw']);
+  assert.deepEqual(t.cands.get('mixer'), [0, 50, 100]);
+  assert.deepEqual(t.cands.get('rod_power'), [0, 2000]);
+  assert.deepEqual(t.cands.get('heat_pump'), [false, true]);
+
+  t.cycle(t.controlSlot(ed.component('pump_solar')));
+  assert.deepEqual(live(), [0, 1, 2, 3]);
+  t.cycle('pump_solar');
+  t.cycle(t.controlSlot(ed.component('heatpump')));
+  assert.deepEqual(live(), [12, 13, 14, 17, 18]);
+  t.cycle(t.controlSlot(ed.component('valve_hp')));
+  assert.deepEqual(live(), [12, 15, 16, 17, 18]);
+  assert.equal(t.resolve(ed.component('valve_hp').props.path), 'B');
+  // values survive a re-sync (e.g. after an edit) and new slots get defaults
+  L.components.push({ id: 'p2', type: 'pump', x: 0, y: 0, props: { on: '$p2' } });
+  t.sync(L);
+  assert.equal(t.val('valve_hp'), 'dhw');
+  assert.equal(t.val('p2'), false);
+  assert.equal(t.val('fw_cold'), 12);
+});

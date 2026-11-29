@@ -1,0 +1,844 @@
+/* Layout designer — page controller (DOM, pointer input, panels). The editing itself
+ * lives in designer-model.js; drawing reuses the component library in components.js.
+ */
+(function () {
+  'use strict';
+  const HC = window.HC, Lib = window.HeatingPanelLib, D = window.HPDesigner;
+  const DEMO = window.HP_DEMO_LAYOUT || D.blankLayout();
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_VIEW = 'hp-designer-view';
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  };
+
+  // ------------------------------------------------------------------ state
+  let ed;
+  try {
+    const saved = store.get(LS_KEY);
+    ed = new D.Editor(saved ? JSON.parse(saved) : DEMO);
+  } catch (e) { ed = new D.Editor(DEMO); }
+  const test = new D.TestValues();
+  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit' });
+  let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
+  const svg = $('canvas'), stage = $('stage');
+  const pointers = new Map();
+  $('styles').innerHTML = HC.junction(); // the library's shared animation CSS
+  applyGrid();
+
+  function safeParse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+  function applyGrid() { ed.grid = view.snap ? view.grid : 1; }
+  const dim = (v, d) => (isNum(v) && v > 0 ? v : d);
+  const px = (n) => n / view.zoom; // screen pixels -> drawing units
+
+  // ------------------------------------------------------------------ drawing
+  let raf = 0;
+  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+
+  const artCache = new Map();
+  function art(c) {
+    const props = test.resolve(isObj(c.props) ? c.props : {});
+    const key = c.type + JSON.stringify(props);
+    let m = artCache.get(key);
+    if (m === undefined) {
+      try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props) : null; } catch (e) { m = null; }
+      if (artCache.size > 400) artCache.clear();
+      artCache.set(key, m);
+    }
+    if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
+    return HC.place(m, c.x, c.y);
+  }
+
+  function draw() {
+    if (syncedAt !== ed.version) { test.sync(ed.doc); syncedAt = ed.version; }
+    const L = ed.doc, W = dim(L.width, 1200), H = dim(L.height, 800);
+    svg.setAttribute('viewBox', `${-MARGIN} ${-MARGIN} ${W + 2 * MARGIN} ${H + 2 * MARGIN}`);
+    svg.style.width = `${Math.round((W + 2 * MARGIN) * view.zoom)}px`;
+    svg.style.height = `${Math.round((H + 2 * MARGIN) * view.zoom)}px`;
+    svg.innerHTML = scene(W, H);
+    document.body.classList.toggle('test', view.mode === 'test');
+    renderToolbar();
+    if (!gesture) { renderSide(); renderIssues(); }
+    store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
+  }
+
+  function scene(W, H) {
+    const { v } = ed.prepared();
+    const edit = view.mode === 'edit';
+    const sel = new Set(ed.sel);
+    const comps = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y));
+    let s = `<defs><pattern id="gp" width="${view.grid}" height="${view.grid}" patternUnits="userSpaceOnUse"><rect width="${px(1.3)}" height="${px(1.3)}" fill="#3a4554"/></pattern></defs>
+<rect x="${-MARGIN}" y="${-MARGIN}" width="${W + 2 * MARGIN}" height="${H + 2 * MARGIN}" fill="#0b0e12"/>
+<rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
+    for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
+    const pipes = v.pipes || [];
+    const paths = HC.routeWithHops(pipes);
+    pipes.forEach(({ p, i }, k) => {
+      const d = paths[k];
+      const t = p.t === undefined ? null : test.resolve(p.t);
+      const on = !!test.resolve(p.active);
+      const sp = p.speed === undefined ? 0.8 : test.resolve(p.speed);
+      const pv = p.pv === undefined ? 1 : test.resolve(p.pv);
+      s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
+        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`;
+      if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
+    });
+    for (const c of comps) if (c.type === 'junction') s += `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`;
+    for (const c of comps) {
+      if (c.type === 'housing' || c.type === 'junction') continue;
+      const ctl = !edit && test.controlSlot(c) ? ' ctl' : '';
+      s += `<g class="comp${ctl}" pointer-events="none">${art(c)}</g>`;
+    }
+    // selection outlines
+    for (const key of ed.sel) {
+      if (!key.startsWith('c:')) continue;
+      const c = ed.component(key.slice(2));
+      if (!c || !isNum(c.x) || !isNum(c.y)) continue;
+      const b = c.type === 'housing' ? D.housingFrame(c) : D.bbox(c);
+      const pad = px(5);
+      s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
+    }
+    if (edit) s += portLayer(comps) + pipeHandles();
+    s += overlay();
+    return s;
+  }
+
+  function portLayer(comps) {
+    const conn = ed.connections();
+    const wiring = gesture && (gesture.type === 'connect' || gesture.type === 'end');
+    let s = '';
+    for (const c of comps) {
+      for (const port of D.portList(c)) {
+        const n = conn.get(port.ref) || 0;
+        if (n && !wiring && !ed.sel.includes(`c:${c.id}`)) continue; // connected ports show while wiring or selected
+        const cls = n ? 'pc' : port.optional ? 'pq' : 'po';
+        const r = px(wiring ? 6 : n ? 3 : 4.5);
+        s += `<circle class="port ${cls}" cx="${port.point[0]}" cy="${port.point[1]}" r="${r}" stroke-width="${px(1)}"/>`;
+      }
+    }
+    const mark = (gesture && gesture.target) || (!gesture && hover && hover.kind === 'port' ? hover : null);
+    if (mark && mark.point) s += `<circle class="hotmark" cx="${mark.point[0]}" cy="${mark.point[1]}" r="${px(7)}" stroke="#fff" stroke-width="${px(1.5)}"/>`;
+    return s;
+  }
+
+  /** Bend, segment and end handles of the one selected pipe. */
+  function pipeHandles() {
+    const i = selectedPipe();
+    if (i < 0) return '';
+    const p = ed.pipes[i], pts = ed.route(i);
+    if (!isObj(p) || !pts || p.pts) return '';
+    let s = '';
+    pts.slice(1).forEach((q, k) => {
+      const a = pts[k];
+      if (Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) < px(36)) return;
+      const [mx, my] = [(a[0] + q[0]) / 2, (a[1] + q[1]) / 2], h = px(5.5);
+      s += `<rect data-h="seg" data-k="${k}" class="h-seg" x="${mx - h}" y="${my - h}" width="${2 * h}" height="${2 * h}" transform="rotate(45 ${mx} ${my})" stroke-width="${px(1.2)}"><title>Drag to add a bend</title></rect>`;
+    });
+    (Array.isArray(p.via) ? p.via : []).forEach((q, k) => {
+      if (Array.isArray(q)) s += `<circle data-h="via" data-k="${k}" class="h-via" cx="${q[0]}" cy="${q[1]}" r="${px(6.5)}" stroke-width="${px(2)}"><title>Drag to move the bend; double-tap to remove it</title></circle>`;
+    });
+    s += `<circle data-h="end" data-k="from" class="h-end" cx="${pts[0][0]}" cy="${pts[0][1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
+    s += `<circle data-h="end" data-k="to" class="h-end" cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
+    return s;
+  }
+
+  function overlay() {
+    if (!gesture) return '';
+    if (gesture.type === 'marquee') {
+      const r = rectOf(gesture.start, gesture.cur);
+      return `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" stroke-width="${px(1)}"/>`;
+    }
+    if (gesture.type !== 'connect' && gesture.type !== 'end') return '';
+    const from = ed.resolveRef(gesture.anchor);
+    if (!from) return '';
+    const to = gesture.target ? { point: gesture.target.point, dir: gesture.target.ref ? ed.resolveRef(gesture.target.ref)?.dir : null } : { point: gesture.cur, dir: null };
+    const pts = HC.routePorts(from, to) || [from.point, to.point];
+    let s = `<path class="preview" d="M${pts.map((q) => q.join(' ')).join(' L')}" stroke-width="${px(2.5)}"/>`;
+    if (gesture.target && gesture.target.pipe != null) s += `<circle class="tee-ghost" cx="${gesture.target.point[0]}" cy="${gesture.target.point[1]}" r="${px(6)}" stroke-width="${px(1.5)}"/>`;
+    return s;
+  }
+
+  const rectOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
+  function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
+
+  // ------------------------------------------------------------------ pointer input
+  function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
+
+  function toLayout(ev) {
+    const m = svg.getScreenCTM();
+    if (!m) return [0, 0];
+    const pt = svg.createSVGPoint();
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    const q = pt.matrixTransform(m.inverse());
+    return [q.x, q.y];
+  }
+
+  /** What a pointer at p would grab in edit mode (port, tank side, component, pipe). */
+  function pick(p) {
+    const r = px(HIT);
+    const port = ed.portAt(p, r);
+    if (port && !port.ref.includes('@')) return { kind: 'port', ref: port.ref, point: port.point };
+    // tank sides: only near the edge, so the body itself still moves the tank
+    for (let k = ed.components.length - 1; k >= 0; k--) {
+      const c = ed.components[k];
+      if (!isObj(c) || c.type !== 'tank') continue;
+      const b = D.tankBody(c);
+      if (!b) continue;
+      const nearX = Math.min(Math.abs(p[0] - b.x), Math.abs(p[0] - b.x - b.w)), nearY = Math.min(Math.abs(p[1] - b.y), Math.abs(p[1] - b.y - b.h));
+      const within = p[0] > b.x - r && p[0] < b.x + b.w + r && p[1] > b.y - r && p[1] < b.y + b.h + r;
+      if (within && Math.min(nearX, nearY) < px(7)) {
+        const ref = ed.tankSideRef(c, p);
+        return { kind: 'port', ref, point: ed.resolveRef(ref).point };
+      }
+    }
+    const c = ed.componentAt(p);
+    if (c) return { kind: 'comp', c };
+    const pipe = ed.pipeAt(p, px(7));
+    if (pipe) return { kind: 'pipe', i: pipe.i };
+    return null;
+  }
+
+  /** Drop target for a pipe end: a port (or tank side), else a pipe to tee into. */
+  function dropTarget(p, exclude) {
+    const port = ed.portAt(p, px(HIT + 4), exclude);
+    if (port) return { ref: port.ref, point: port.point };
+    const hit = ed.pipeAt(p, px(8));
+    if (hit && gesture.type === 'connect') {
+      const point = ed.pipeSplitPoint(hit.i, p);
+      if (point) return { pipe: hit.i, point };
+    }
+    return null;
+  }
+
+  svg.addEventListener('pointerdown', (ev) => {
+    pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (pointers.size === 2) { // pinch to zoom
+      if (gesture && gesture.type !== 'pan') ed.cancelGesture();
+      const [a, b] = [...pointers.values()];
+      gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: view.zoom };
+      return;
+    }
+    if (ev.button > 0 || pointers.size > 2) return;
+    capture(svg, ev.pointerId);
+    const p = toLayout(ev);
+    if (view.mode === 'test') {
+      const c = ed.componentAt(p);
+      const slot = c && test.controlSlot(c);
+      if (slot) {
+        const value = test.cycle(slot);
+        testRev++;
+        flash(`${slot} → ${fmtValue(value)}`);
+        schedule();
+        return;
+      }
+      gesture = { type: 'pan', x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+      return;
+    }
+    const handle = ev.target.closest && ev.target.closest('[data-h]');
+    const i = selectedPipe();
+    if (handle && i >= 0) {
+      const h = handle.dataset.h, k = handle.dataset.k;
+      if (h === 'via') {
+        const now = Date.now();
+        if (lastTap && lastTap.key === `${i}:${k}` && now - lastTap.t < 400) { lastTap = null; ed.removeVia(i, +k); schedule(); return; }
+        lastTap = { key: `${i}:${k}`, t: now };
+        ed.beginGesture();
+        gesture = { type: 'via', i, k: +k };
+      } else if (h === 'seg') {
+        gesture = { type: 'seg', i, k: ed.viaIndexForSegment(i, +k), start: p, started: false };
+      } else if (h === 'end') {
+        const p0 = ed.pipes[i];
+        gesture = { type: 'end', i, end: k, anchor: k === 'from' ? p0.to : p0.from, cur: p, target: null };
+      }
+      return;
+    }
+    const hit = pick(p);
+    if (hit && hit.kind === 'port') {
+      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null };
+      schedule();
+      return;
+    }
+    if (hit && hit.kind === 'comp') {
+      const key = `c:${hit.c.id}`;
+      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key];
+      else if (!ed.sel.includes(key)) ed.sel = [key];
+      const ids = [hit.c.id, ...ed.sel.filter((x) => x.startsWith('c:') && x !== key).map((x) => x.slice(2))];
+      ed.beginGesture();
+      gesture = { type: 'move', key, plan: ed.dragPlan(ids), start: p, moved: false, shift: ev.shiftKey };
+      schedule();
+      return;
+    }
+    if (hit && hit.kind === 'pipe') {
+      const key = `p:${hit.i}`;
+      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key]) : [key];
+      schedule();
+      return;
+    }
+    if (ev.shiftKey) gesture = { type: 'marquee', start: p, cur: p };
+    else {
+      ed.sel = [];
+      gesture = { type: 'pan', x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+    }
+    schedule();
+  });
+
+  svg.addEventListener('pointermove', (ev) => {
+    if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    const p = toLayout(ev);
+    $('pos').textContent = `${Math.round(p[0])}, ${Math.round(p[1])}`;
+    if (!gesture) { updateHover(p); return; }
+    const g = gesture;
+    if (g.type === 'pinch') {
+      if (pointers.size < 2) return;
+      const [a, b] = [...pointers.values()];
+      setZoom(g.z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (g.d0 || 1), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      return;
+    }
+    if (g.type === 'pan') {
+      stage.scrollLeft = g.sl - (ev.clientX - g.x);
+      stage.scrollTop = g.st - (ev.clientY - g.y);
+      return;
+    }
+    if (g.type === 'move') {
+      const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
+      if (!g.moved && Math.hypot(dx, dy) < px(4)) return;
+      g.moved = true;
+      ed.applyDrag(g.plan, dx, dy, view.snap);
+    } else if (g.type === 'via') {
+      ed.moveVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
+    } else if (g.type === 'seg') {
+      if (!g.started) {
+        if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
+        ed.beginGesture();
+        ed.insertVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
+        g.started = true;
+      } else ed.moveVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
+    } else if (g.type === 'connect' || g.type === 'end') {
+      g.cur = p;
+      g.target = dropTarget(p, g.anchor);
+      if (g.target && g.target.ref === g.anchor) g.target = null;
+    } else if (g.type === 'marquee') g.cur = p;
+    schedule();
+  });
+
+  function finish(ev, cancelled) {
+    pointers.delete(ev.pointerId);
+    const g = gesture;
+    if (!g) return;
+    if (g.type === 'pinch') { if (pointers.size < 2) gesture = null; return; }
+    gesture = null;
+    if (cancelled) { if (['move', 'via', 'seg'].includes(g.type)) ed.cancelGesture(); schedule(); return; }
+    if (g.type === 'move') {
+      ed.endGesture();
+      if (!g.moved && !g.shift) ed.sel = [g.key];
+    } else if (g.type === 'via' || (g.type === 'seg' && g.started)) ed.endGesture();
+    else if (g.type === 'connect') {
+      if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
+      else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
+      else flash('Drop the pipe on a port, a tank side or another pipe.');
+    } else if (g.type === 'end') {
+      if (g.target && g.target.ref && !ed.reconnect(g.i, g.end, g.target.ref)) flash('Cannot reconnect there.', true);
+    } else if (g.type === 'marquee') {
+      const r = rectOf(g.start, g.cur);
+      const inside = (b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : D.bbox(c))).map((c) => `c:${c.id}`);
+      ed.sel = [...new Set([...ed.sel, ...keys])];
+    }
+    schedule();
+  }
+  svg.addEventListener('pointerup', (ev) => finish(ev, false));
+  svg.addEventListener('pointercancel', (ev) => finish(ev, true));
+
+  function updateHover(p) {
+    if (view.mode === 'test') {
+      const c = ed.componentAt(p), slot = c && test.controlSlot(c);
+      svg.style.cursor = slot ? 'pointer' : 'grab';
+      hint(slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them.');
+      return;
+    }
+    const prev = hover && hover.kind === 'port' ? hover.ref : null;
+    hover = pick(p);
+    const k = hover && hover.kind;
+    svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
+    hint(k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : ''}; Shift+click adds to the selection.`
+        : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
+          : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
+    if ((k === 'port' ? hover.ref : null) !== prev) schedule();
+  }
+
+  svg.addEventListener('pointerleave', () => { if (!gesture && hover) { hover = null; schedule(); } });
+
+  stage.addEventListener('wheel', (ev) => {
+    if (!ev.ctrlKey && !ev.metaKey) return;
+    ev.preventDefault();
+    setZoom(view.zoom * Math.exp(-ev.deltaY * 0.0015), [ev.clientX, ev.clientY]);
+  }, { passive: false });
+
+  function setZoom(z, anchor) {
+    z = Math.max(0.15, Math.min(4, z));
+    const r = stage.getBoundingClientRect();
+    const [ax, ay] = anchor ? [anchor[0] - r.left, anchor[1] - r.top] : [r.width / 2, r.height / 2];
+    const k = z / view.zoom;
+    const [sx, sy] = [(stage.scrollLeft + ax) * k - ax, (stage.scrollTop + ay) * k - ay];
+    view.zoom = z;
+    draw();
+    stage.scrollLeft = sx; stage.scrollTop = sy;
+  }
+  function zoomFit() {
+    const L = ed.doc, W = dim(L.width, 1200) + 2 * MARGIN, H = dim(L.height, 800) + 2 * MARGIN;
+    const r = stage.getBoundingClientRect();
+    view.zoom = Math.max(0.15, Math.min(2, Math.min((r.width - 8) / W, (r.height - 8) / H)));
+    draw();
+    stage.scrollLeft = 0; stage.scrollTop = 0;
+  }
+
+  // ------------------------------------------------------------------ palette
+  const THUMB = {
+    tank: () => HC.tank({ w: 90, h: 180, sensors: { top: 60, bottom: 30 } }),
+    housing: () => HC.housing({ w: 120, h: 80, label: '' }),
+    junction: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${HC.pipePath('M4 20H36 M20 20V36', { width: 5 })}${HC.place(HC.junction(), 20, 20)}</svg>`,
+    badge: () => HC.badge({ t: 45 }),
+    valve3: () => HC.valve3({ color: HC.tempColor(55) }),
+  };
+  $('palette').innerHTML = `<h4>Add</h4>${D.PALETTE.map((type) => {
+    let icon = '';
+    try { icon = (THUMB[type] || (() => HC[type]({})))(); } catch (e) { icon = ''; }
+    return `<button class="pal" data-type="${type}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[type])}</span></button>`;
+  }).join('')}`;
+
+  $('palette').addEventListener('pointerdown', (ev) => {
+    const btn = ev.target.closest('.pal');
+    if (!btn || ev.button > 0) return;
+    ev.preventDefault();
+    capture(btn, ev.pointerId);
+    const type = btn.dataset.type, start = [ev.clientX, ev.clientY];
+    let ghost = null;
+    const move = (e) => {
+      if (!ghost && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 6) {
+        ghost = document.createElement('div');
+        ghost.className = 'ghost';
+        ghost.innerHTML = btn.querySelector('.ico').innerHTML;
+        document.body.appendChild(ghost);
+      }
+      if (ghost) { ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`; }
+    };
+    const up = (e) => {
+      btn.removeEventListener('pointermove', move);
+      btn.removeEventListener('pointerup', up);
+      btn.removeEventListener('pointercancel', up);
+      if (ghost) ghost.remove();
+      if (e.type === 'pointercancel') return;
+      const r = stage.getBoundingClientRect();
+      const overStage = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (ghost && !overStage) return;
+      setMode('edit');
+      const at = ghost ? toLayout(e) : toLayout({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+      ed.addComponent(type, at[0], at[1], { center: true });
+      schedule();
+    };
+    btn.addEventListener('pointermove', move);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+  });
+
+  // ------------------------------------------------------------------ side panel
+  const handlers = new Map(), actions = new Map();
+  let sideKey = '';
+
+  function fmtValue(v) { return v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v); }
+  /** Text of a binding field -> value. "$slot" stays a string; JSON is parsed; empty = unset. */
+  function parseBinding(text) {
+    const s = text.trim();
+    if (!s) return undefined;
+    if (/^[[{"]/.test(s) || /^(true|false|null|-?\d+(\.\d+)?([eE][-+]?\d+)?)$/.test(s)) {
+      try { return JSON.parse(s); } catch (e) { throw new Error(`Not valid JSON: ${e.message}`); }
+    }
+    return s;
+  }
+
+  let fieldNo = 0;
+  /** One labelled input. commit(value) receives the parsed value (undefined = remove). */
+  function field(label, kind, value, commit, opt) {
+    const k = `f${fieldNo++}`;
+    const id = `in-${k}`;
+    let input;
+    if (kind === 'bool') {
+      const def = opt;
+      input = `<input type="checkbox" id="${id}" data-k="${k}" ${(value === undefined ? def : !!value) ? 'checked' : ''}>`;
+      handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
+    } else if (kind === 'enum') {
+      const opts = opt;
+      input = `<select id="${id}" data-k="${k}"><option value="">(default)</option>${opts.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'num') {
+      input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : Number(el.value)));
+    } else if (kind === 'text') {
+      input = `<input type="text" id="${id}" data-k="${k}" value="${esc(value == null ? '' : value)}">`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'ports') {
+      input = `<input type="text" id="${id}" data-k="${k}" list="dl-ports" value="${esc(value == null ? '' : value)}" autocomplete="off">`;
+      handlers.set(k, (el) => commit(el.value.trim() === '' ? undefined : el.value.trim()));
+    } else if (value && typeof value === 'object') { // expressions get room to read
+      input = `<textarea id="${id}" data-k="${k}" rows="${Math.min(6, 1 + Math.ceil(JSON.stringify(value).length / 34))}" spellcheck="false">${esc(JSON.stringify(value))}</textarea>`;
+      handlers.set(k, (el) => commit(parseBinding(el.value)));
+    } else {
+      input = `<input type="text" id="${id}" data-k="${k}" list="dl-slots" placeholder="$slot or expression" value="${esc(fmtValue(value))}" autocomplete="off" spellcheck="false">`;
+      handlers.set(k, (el) => commit(parseBinding(el.value)));
+    }
+    return `<div class="f"><label for="${id}" title="${esc(label)}">${esc(label)}</label>${input}</div>`;
+  }
+  function action(label, fn, cls = '') {
+    const k = `a${fieldNo++}`;
+    actions.set(k, fn);
+    return `<button data-act="${k}" class="${cls}">${esc(label)}</button>`;
+  }
+  function jsonEditor(label, value, commit, open = false) {
+    const k = `j${fieldNo++}`;
+    actions.set(k, () => {
+      const el = document.querySelector(`[data-json="${k}"]`);
+      let v;
+      try { v = el.value.trim() ? JSON.parse(el.value) : undefined; } catch (e) { return flash(`Not valid JSON: ${e.message}`, true); }
+      commit(v);
+    });
+    return `<details ${open ? 'open' : ''}><summary>${esc(label)}</summary><textarea rows="8" id="in-${k}" data-json="${k}" spellcheck="false">${esc(value === undefined ? '' : JSON.stringify(value, null, 2))}</textarea>
+<div class="acts"><button data-act="${k}">Apply</button></div></details>`;
+  }
+
+  function renderSide() {
+    const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#props') ? document.activeElement.id : null;
+    const key = `${view.mode}|${ed.version}|${ed.sel.join()}|${testRev}`;
+    if (key === sideKey) return;
+    sideKey = key;
+    handlers.clear(); actions.clear(); fieldNo = 0;
+    const slots = [...test.slots.keys()].sort();
+    $('dl-slots').innerHTML = slots.map((s) => `<option value="$${esc(s)}">`).join('');
+    $('dl-ports').innerHTML = ed.components.flatMap((c) => D.portList(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
+    let h;
+    if (view.mode === 'test') h = testPanel();
+    else if (!ed.sel.length) h = layoutPanel();
+    else if (ed.sel.length > 1) h = multiPanel();
+    else if (ed.sel[0].startsWith('c:')) h = componentPanel(ed.component(ed.sel[0].slice(2)));
+    else h = pipePanel(+ed.sel[0].slice(2));
+    $('props').innerHTML = h;
+    if (focus) { const el = $(focus); if (el) el.focus(); }
+  }
+
+  $('props').addEventListener('change', (ev) => {
+    const fn = handlers.get(ev.target.dataset.k);
+    if (!fn) return;
+    try { fn(ev.target); } catch (e) { flash(e.message, true); sideKey = ''; }
+    schedule();
+  });
+  $('props').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
+  });
+  $('props').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-act]');
+    if (!b) return;
+    const fn = actions.get(b.dataset.act);
+    if (fn) { try { fn(b); } catch (e) { flash(e.message, true); } sideKey = ''; schedule(); }
+  });
+
+  function layoutPanel() {
+    const L = ed.doc, hd = isObj(L.header) ? L.header : {};
+    const setHeader = (k) => (v) => {
+      const h = { ...hd };
+      if (v === undefined) delete h[k]; else h[k] = v;
+      ed.setLayout('header', Object.keys(h).length ? h : undefined);
+    };
+    return `<h3>Layout</h3>
+${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
+${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
+<div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
+${field('header clock', 'bind', hd.clock, setHeader('clock'))}
+${field('header auto', 'bind', hd.auto, setHeader('auto'))}
+${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips', v))}
+${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
+<div class="help"><h4>How to</h4><ul>
+<li>Add parts from the palette: click, or drag onto the drawing.</li>
+<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction).</li>
+<li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
+<li>Dragging a housing moves everything inside it.</li>
+<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
+<li>Test mode: click pumps and valves to switch them and check the flow.</li>
+<li>Bindings: <code>$slot</code> names an input; entities are assigned later in the panel's setup mode.</li>
+</ul></div>`;
+  }
+
+  function multiPanel() {
+    const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
+    return `<h3>${ed.sel.length} items selected</h3>
+<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
+<p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
+  }
+
+  function componentPanel(c) {
+    if (!c) return layoutPanel();
+    const id = c.id, props = isObj(c.props) ? c.props : {};
+    const set = (path) => (v) => ed.setProp(id, path, v);
+    let h = `<h3>${esc(D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
+    h += field('x', 'num', c.x, (v) => ed.setField(id, 'x', v === undefined ? 0 : v));
+    h += field('y', 'num', c.y, (v) => ed.setField(id, 'y', v === undefined ? 0 : v));
+    if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
+    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) h += field(path, kind, ed.getProp(id, path), set(path), opt);
+    if (c.type === 'tank') h += tankExtras(c, props);
+    const ports = D.portList(c), conn = ed.connections();
+    if (ports.length || c.type === 'tank') {
+      h += `<h4>Ports</h4><div class="ports">${ports.map((p) => `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`).join('')}</div>`;
+      if (c.type === 'tank') h += '<p class="help">Tank sides take connections anywhere: drag from or to the tank edge (<code>left@0.33</code> = 33 % down the left side).</p>';
+    }
+    if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
+    return h;
+  }
+
+  function tankExtras(c, props) {
+    const id = c.id;
+    const coils = Array.isArray(props.coils) ? props.coils : [];
+    let h = `<h4>Coils</h4>`;
+    coils.forEach((coil, n) => {
+      h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
+        const next = coils.filter((_, k) => k !== n);
+        ed.setProp(id, 'coils', next.length ? next : undefined);
+      }, 'danger')}</div>`;
+      for (const [key, kind, opt] of D.COIL_FIELDS) h += field(key, kind, isObj(coil) ? coil[key] : undefined, (v) => ed.setProp(id, ['coils', n, key], v), opt);
+      h += '</div>';
+    });
+    h += `<div class="acts">${action('Add coil', () => ed.setProp(id, 'coils', [...coils, { side: 'left' }]))}</div>`;
+    const heater = isObj(props.heater) ? props.heater : null;
+    h += `<h4>Heating rod</h4>`;
+    h += field('fitted', 'bool', !!heater, (v) => ed.setProp(id, 'heater', v ? { power: `$${id}_rod_power`, maxPower: 3000 } : undefined), false);
+    if (heater) for (const [key, kind, opt] of D.HEATER_FIELDS) h += field(key, kind, heater[key], (v) => ed.setProp(id, ['heater', key], v), opt);
+    return h;
+  }
+
+  function pipePanel(i) {
+    const p = ed.pipes[i];
+    if (!isObj(p)) return layoutPanel();
+    const set = (key) => (v) => ed.setPipe(i, key, v);
+    const wire = p.kind === 'wire';
+    let h = `<h3>${wire ? 'Wire' : 'Pipe'}<small>pipes[${i}]</small></h3>`;
+    if (Array.isArray(p.pts)) h += `<p class="help">Absolute route with ${p.pts.length} points (<code>pts</code>). Edit it as JSON below.</p>`;
+    else {
+      h += field('from', 'ports', p.from, set('from'));
+      h += field('to', 'ports', p.to, set('to'));
+    }
+    h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'wire']);
+    if (!wire) h += field('t (temperature)', 'bind', p.t, set('t'));
+    h += field('active (flow)', 'bind', p.active, set('active'));
+    h += field('speed', 'bind', p.speed, set('speed'));
+    if (wire) h += field('pv share', 'bind', p.pv, set('pv'));
+    const via = Array.isArray(p.via) ? p.via : [];
+    if (!p.pts) {
+      h += `<h4>Bends (via)</h4>${via.length ? via.map((q, k) => `<div class="f"><label>${k + 1}</label><span>${esc(JSON.stringify(q))} ${action('Remove', () => ed.removeVia(i, k))}</span></div>`).join('') : '<p class="help">None. Drag a ◆ handle on the pipe to add one.</p>'}`;
+    }
+    h += `<div class="acts">${action('Reverse direction', () => ed.reverse(i))}${!p.pts && via.length ? action('Clear bends', () => ed.setPipe(i, 'via', undefined)) : ''}${ed.route(i) ? action('Add junction', () => {
+      const pts = ed.route(i);
+      let best = 0, at = 0;
+      pts.slice(1).forEach((q, k) => { const l = Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]); if (l > best) { best = l; at = k; } });
+      const mid = [(pts[at][0] + pts[at + 1][0]) / 2, (pts[at][1] + pts[at + 1][1]) / 2];
+      if (!ed.splitPipe(i, ed.pipeSplitPoint(i, mid))) flash('Cannot add a junction on this pipe.', true);
+    }) : ''}${action('Delete', () => { ed.sel = [`p:${i}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    h += jsonEditor('Raw pipe (JSON)', p, (v) => {
+      if (!isObj(v)) throw new Error('A pipe must be a JSON object.');
+      ed.edit((d) => { d.pipes[i] = v; });
+    }, !!p.pts);
+    return h;
+  }
+
+  function testPanel() {
+    const rows = [...test.slots.values()].sort((a, b) => a.key.localeCompare(b.key)).map((s) => {
+      const v = test.val(s.key), c = test.cands.get(s.key);
+      const k = `t${fieldNo++}`;
+      let input;
+      if (c && c.every((x) => typeof x === 'boolean')) {
+        input = `<input type="checkbox" id="in-${k}" data-k="${k}" ${v ? 'checked' : ''}>`;
+        handlers.set(k, (el) => test.set(s.key, el.checked));
+      } else if (c && !c.every(isNum)) {
+        input = `<select id="in-${k}" data-k="${k}">${c.map((x, n) => `<option value="${n}" ${x === v ? 'selected' : ''}>${esc(fmtValue(x))}</option>`).join('')}</select>`;
+        handlers.set(k, (el) => test.set(s.key, c[+el.value]));
+      } else if (s.kind === 'any') {
+        input = `<input type="text" id="in-${k}" data-k="${k}" value="${esc(v == null ? '' : v)}">`;
+        handlers.set(k, (el) => test.set(s.key, el.value === '' ? null : el.value));
+      } else {
+        input = `<input type="number" step="any" id="in-${k}" data-k="${k}" value="${isNum(v) ? v : ''}">`;
+        handlers.set(k, (el) => test.set(s.key, el.value === '' ? null : Number(el.value)));
+      }
+      return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
+    });
+    return `<h3>Test mode</h3>
+<p class="help">Click pumps, valves, the boiler or a tap to switch them. Pipes light up through their <code>active</code> expressions. These values only exist here; they are not exported.</p>
+<div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
+${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
+  }
+  // test values change without a document change
+  $('props').addEventListener('change', () => { if (view.mode === 'test') { testRev++; schedule(); } });
+
+  let issuesKey = '';
+  function renderIssues() {
+    if (issuesKey === `${ed.version}`) return;
+    issuesKey = `${ed.version}`;
+    const list = ed.validate();
+    const errors = list.filter((m) => m.level === 'error').length, warnings = list.length - errors;
+    $('issues').innerHTML = `<h4>Validation · ${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}</h4>${list.length
+      ? `<ul>${list.map((m) => `<li class="${m.level}" data-target="${esc(m.target || '')}">${esc(m.text)}</li>`).join('')}</ul>` : '<p class="ok">✓ No problems found.</p>'}`;
+    const badge = $('count');
+    badge.textContent = errors ? `${errors} error${errors === 1 ? '' : 's'}` : warnings ? `${warnings} warning${warnings === 1 ? '' : 's'}` : '✓ valid';
+    badge.className = `badge ${errors ? 'err' : warnings ? 'warn' : ''}`;
+  }
+  $('issues').addEventListener('click', (ev) => {
+    const li = ev.target.closest('li[data-target]');
+    if (!li || !li.dataset.target || !ed.exists(li.dataset.target)) return;
+    setMode('edit');
+    ed.sel = [li.dataset.target];
+    reveal(li.dataset.target);
+    schedule();
+  });
+  $('count').addEventListener('click', () => $('issues').scrollIntoView({ behavior: 'smooth' }));
+
+  /** Scroll the stage so a component or pipe is visible. */
+  function reveal(key) {
+    let pt = null;
+    if (key.startsWith('c:')) { const c = ed.component(key.slice(2)); if (c && isNum(c.x)) { const b = D.bbox(c); pt = [b.x + b.w / 2, b.y + b.h / 2]; } } else { const pts = ed.route(+key.slice(2)); if (pts) pt = pts[Math.floor(pts.length / 2)]; }
+    if (!pt) return;
+    const r = stage.getBoundingClientRect();
+    stage.scrollLeft = (pt[0] + MARGIN) * view.zoom - r.width / 2;
+    stage.scrollTop = (pt[1] + MARGIN) * view.zoom - r.height / 2;
+  }
+
+  // ------------------------------------------------------------------ toolbar
+  function renderToolbar() {
+    $('b-undo').disabled = !ed.canUndo;
+    $('b-redo').disabled = !ed.canRedo;
+    $('zoom').textContent = `${Math.round(view.zoom * 100)}%`;
+    $('m-edit').classList.toggle('on', view.mode === 'edit');
+    $('m-test').classList.toggle('on', view.mode === 'test');
+    $('grid').value = String(view.grid);
+    $('snap').checked = view.snap;
+  }
+  function setMode(m) {
+    if (view.mode === m) return;
+    view.mode = m;
+    if (m === 'test') { ed.sel = []; hint('Test mode: click pumps, valves and other parts to switch them.'); } else hint('');
+    schedule();
+  }
+  function hint(t) { $('hint').textContent = t; }
+  function flash(msg, error = false) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = error ? 'err' : '';
+    t.hidden = false;
+    clearTimeout(flash.timer);
+    flash.timer = setTimeout(() => { t.hidden = true; }, error ? 4000 : 2200);
+  }
+
+  function importText(text, source) {
+    let L;
+    try { L = JSON.parse(text); } catch (e) { flash(`${source} is not valid JSON: ${e.message}`, true); return false; }
+    try { ed.load(L); } catch (e) { flash(`${source}: ${e.message}`, true); return false; }
+    view.mode = 'edit'; test.values.clear(); syncedAt = -1; hint('');
+    zoomFit();
+    const n = ed.validate().length;
+    flash(`Loaded ${source}${n ? ` · ${n} validation message${n > 1 ? 's' : ''}` : ''}.`);
+    return true;
+  }
+
+  const confirmReplace = () => !ed.canUndo || confirm('Replace the current drawing? Download it first if you want to keep it.');
+  $('b-new').onclick = () => { if (confirmReplace()) { ed.load(D.blankLayout()); test.values.clear(); zoomFit(); } };
+  $('b-demo').onclick = () => { if (confirmReplace()) importText(JSON.stringify(DEMO), 'the demo layout'); };
+  $('b-open').onclick = () => $('file').click();
+  $('file').onchange = async (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = '';
+    if (f && confirmReplace()) importText(await f.text(), f.name);
+  };
+  $('b-paste').onclick = () => { $('paste-text').value = ''; $('dlg-paste').showModal(); $('paste-text').focus(); };
+  $('paste-cancel').onclick = () => $('dlg-paste').close();
+  $('paste-ok').onclick = () => { if (importText($('paste-text').value, 'the pasted JSON')) $('dlg-paste').close(); };
+  $('export-close').onclick = () => $('dlg-export').close();
+
+  function exportNote() {
+    const n = ed.validate().filter((m) => m.level === 'error').length;
+    return n ? ` (${n} validation error${n > 1 ? 's' : ''} remain)` : '';
+  }
+  $('b-download').onclick = () => {
+    const url = URL.createObjectURL(new Blob([ed.exportText()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'layout.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flash(`Downloaded layout.json${exportNote()}.`);
+  };
+  $('b-copy').onclick = async () => {
+    const text = ed.exportText();
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(`Copied layout JSON to the clipboard${exportNote()}.`);
+    } catch (e) {
+      $('export-text').value = text;
+      $('dlg-export').showModal();
+      $('export-text').select();
+    }
+  };
+  $('b-undo').onclick = () => { ed.undo(); schedule(); };
+  $('b-redo').onclick = () => { ed.redo(); schedule(); };
+  $('grid').onchange = (ev) => { view.grid = +ev.target.value; applyGrid(); schedule(); };
+  $('snap').onchange = (ev) => { view.snap = ev.target.checked; applyGrid(); schedule(); };
+  $('z-in').onclick = () => setZoom(view.zoom * 1.25);
+  $('z-out').onclick = () => setZoom(view.zoom / 1.25);
+  $('z-fit').onclick = zoomFit;
+  $('m-edit').onclick = () => setMode('edit');
+  $('m-test').onclick = () => setMode('test');
+
+  // files dropped onto the page
+  window.addEventListener('dragover', (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
+  window.addEventListener('drop', async (ev) => {
+    const f = ev.dataTransfer && ev.dataTransfer.files[0];
+    if (!f) return;
+    ev.preventDefault();
+    if (confirmReplace()) importText(await f.text(), f.name);
+  });
+
+  // ------------------------------------------------------------------ keyboard
+  document.addEventListener('keydown', (ev) => {
+    const tag = ev.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.querySelector('dialog[open]')) return;
+    const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
+    const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
+    let handled = true;
+    if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
+    else if (mod && key === 'd') ed.duplicate(comps);
+    else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
+    else if (mod) handled = false;
+    else if (key === 'delete' || key === 'backspace') ed.deleteSelection();
+    else if (key === 'escape') { if (gesture) { if (['move', 'via', 'seg'].includes(gesture.type)) ed.cancelGesture(); gesture = null; } else ed.sel = []; } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
+    else if (key === 'm') comps.forEach((id) => ed.mirror(id));
+    else if (key === 't') setMode(view.mode === 'test' ? 'edit' : 'test');
+    else if (ev.key.startsWith('Arrow') && comps.length) {
+      const step = ev.shiftKey ? 1 : view.grid;
+      const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+      ed.moveBy(comps, dx, dy);
+    } else handled = false;
+    if (handled) { ev.preventDefault(); schedule(); }
+  });
+
+  // ------------------------------------------------------------------ autosave
+  let savedAt = -1;
+  setInterval(() => {
+    if (savedAt === ed.version || gesture) return;
+    savedAt = ed.version;
+    $('saved').textContent = store.set(LS_KEY, ed.exportText()) ? 'Saved in this browser' : 'Not saved (storage unavailable)';
+  }, 800);
+
+  const firstVisit = !safeParse(store.get(LS_VIEW));
+  draw();
+  if (firstVisit) zoomFit();
+  hint('Drag parts from the palette; drag from a port dot to connect.');
+  window.HPDesignerApp = { ed, test, view, draw, setMode, importText };
+})();
