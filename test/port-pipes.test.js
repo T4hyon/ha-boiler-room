@@ -142,6 +142,17 @@ test('a branch never leaves or enters a junction along a pipe already attached t
     assert.deepEqual(route(toVessel), [[200, 200], [200, 172], [142, 172], [142, 144]]);
   }
 
+  const upperPump = { ...symbol('pump', {}, 0, 0), id: 'pump' };
+  const steered = { from: 'pump.out', to: 'tee.port', via: [[120, 40], [120, 200]] };
+  for (const order of [[steered, toVessel], [toVessel, steered]]) {
+    const result = prepareLayout(layout([upperPump, tee, mag], order));
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.pipes.map(({ p }) => p), order);
+    const route = (p) => result.pipes.find((x) => x.p === p).pts;
+    assert.deepEqual(route(steered), [[80, 40], [120, 40], [120, 200], [200, 200]]);
+    assert.deepEqual(route(toVessel), [[200, 200], [200, 172], [142, 172], [142, 144]]);
+  }
+
   const fixed = { pts: [[200, 200], [100, 200]] };
   for (const pipes of [[fixed, { from: 'mag.port', to: 'tee.port' }], [{ from: 'mag.port', to: 'tee.port' }, fixed]]) {
     const arriving = prepareLayout(layout([tee, mag], pipes));

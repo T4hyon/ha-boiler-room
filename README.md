@@ -148,8 +148,9 @@ layouts remain valid. Absolute endpoints need not name a port, which is useful f
 intentional free end such as the demo's incoming cold-water line. An absolute endpoint at
 a junction or exactly on a port still counts as a connection. Auto-routed pipes do not leave
 or enter a junction along a side that another attached pipe already uses. Absolute pipes
-claim their sides first, then routed pipes with the fewest bends, so a straight main line
-keeps its side even when a branch is listed before it. Routes are still drawn in list order.
+claim their sides first, then routed pipes whose leg next to the junction (up to the nearest
+`via` point or the far port) has the fewest bends, so a straight main line keeps its side
+even when a branch is listed before it. Routes are still drawn in list order.
 
 Layout validation reports **errors** for dotted component ids, unknown port references,
 missing `from`/`to` endpoints, unroutable pipes, and junctions with fewer than two attached

@@ -993,10 +993,18 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       if (!goodVia) problem('"via" must be a list of [x, y] points.');
       if (from && to && goodVia) pipes.push({ p, i, from, to });
     });
-    // Absolute ends are fixed, so route only once all of them are attached. Then the
-    // routes with the fewest bends claim their junction sides first, whatever the list order.
-    const bends = (pipe) => HC.routePorts(pipe.from, pipe.to, pipe.p.via)?.length ?? Infinity;
-    const pending = pipes.filter((pipe) => !pipe.pts).map((pipe) => [bends(pipe), pipe]).sort(([a], [b]) => a - b);
+    // Absolute ends are fixed, so route only once all of them are attached. Then the pipes
+    // whose leg next to a junction has the fewest bends claim their sides first, whatever
+    // the list order; bends that waypoints force elsewhere do not count.
+    const approach = (port, others) => {
+      const next = !port.dir && others.find((stop) => !samePoint(stop.point, port.point));
+      return (next && HC.routePorts(port, next)?.length) || Infinity;
+    };
+    const rank = ({ p, from, to }) => {
+      const stops = [from, ...(p.via || []).map((point) => ({ point })), to];
+      return Math.min(approach(from, stops.slice(1)), approach(to, stops.slice(0, -1).reverse()));
+    };
+    const pending = pipes.filter((pipe) => !pipe.pts).map((pipe) => [rank(pipe), pipe]).sort(([a], [b]) => a - b);
     for (const [, pipe] of pending) {
       const { p, from, to } = pipe;
       pipe.pts = HC.routePorts({ ...from, avoid: from.end?.dirs }, { ...to, avoid: to.end?.dirs }, p.via);
