@@ -22,5 +22,6 @@ DEFAULT_LAYOUT_FILE = "heating_panel/layout.json"
 
 STORAGE_KEY = f"{DOMAIN}.bindings"
 STORAGE_VERSION = 1
+SIGNAL_UPDATED = f"{DOMAIN}_updated"
 
 PLATFORMS = ["sensor", "switch", "select", "number"]

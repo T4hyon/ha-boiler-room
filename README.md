@@ -4,8 +4,8 @@ An animated hydraulic schematic of your heating system as a Home Assistant sideb
 pumps with speed rings, valves, buffer and DHW tanks with temperature gradients, solar
 thermal, PV, boilers and heat pumps, with pipes that show flow direction and temperature.
 
-> Status: early prototype (v0.2). The panel runs in the browser preview. The integration
-> has not yet been run inside a real Home Assistant.
+> Status: early prototype (v0.3). Tested in Home Assistant Core 2026.11.3 using the demo
+> simulator and a separate unassigned layout. No live heating devices have been tested.
 
 ## How it works
 
@@ -218,12 +218,31 @@ assigned on its own. Renaming a slot in the designer means assigning it again in
 ## Development
 
 ```bash
-node --test                    # routing, port geometry, layout validation, designer editing model (Node.js 18+)
+node --test                    # layout, designer and panel lifecycle tests (Node.js 18+)
+python3 -m unittest discover -s test  # config entry lifecycle against stubbed HA core (no HA install)
 node src/build.js              # builds the panel bundle + dist/preview.html + dist/gallery.html + dist/designer.html
 open dist/preview.html         # panel in a mock HA shell, with simulator, setup mode and layout editor
 open dist/designer.html        # standalone layout designer
-cd dev && docker compose up -d # real Home Assistant on http://localhost:8123 with the integration mounted
+docker compose -f dev/docker-compose.yml up -d # real HA at http://localhost:8123
 ```
+
+For a real-HA smoke test:
+
+1. Create a local test user, add **Heating Panel** under **Settings → Devices & services**
+   with **Simulator** enabled, and open **Heating**. Check that readings and flow animations
+   change. At phone width, scroll horizontally to see the whole drawing.
+2. In setup mode, assign a different entity to a slot. Edit the layout under `dev/config/`
+   and call `heating_panel.reload` from **Developer tools → Actions**. Check that the open
+   panel updates without refreshing, then restart HA and verify that the assignment remains.
+3. Use **Configure** on the integration to change read-only mode and display units and
+   toggle the simulator off and back on. Check the result in the open panel.
+4. Watch `docker compose -f dev/docker-compose.yml logs -f` for errors, then run
+   `docker compose -f dev/docker-compose.yml down`. HA's standard custom-integration
+   warning is expected. The container's configuration persists under `dev/config/`.
+
+The read-only setting affects controls in this panel, not entity permissions elsewhere in HA.
+The diagram still rebuilds its SVG when displayed values change; performance on wall tablets
+has not been tested.
 
 ```
 custom_components/heating_panel/   integration (Python) + frontend/heating-panel.js (generated)

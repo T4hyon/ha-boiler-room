@@ -1,0 +1,409 @@
+"""Config entry lifecycle of the integration against a minimal stand-in for HA core.
+
+Home Assistant is not a test dependency, so the HA modules the integration imports are
+replaced by small fakes. The fake config entry manager follows HA's reload semantics:
+unload under the entry's setup lock, skip setup when the entry is disabled, and run
+update listeners as tasks.
+"""
+from __future__ import annotations
+
+import asyncio
+import sys
+import tempfile
+import types
+import unittest
+from enum import Enum
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def _module(name: str, **attrs) -> types.ModuleType:
+    mod = types.ModuleType(name)
+    mod.__dict__.update(attrs)
+    sys.modules[name] = mod
+    parent, _, child = name.rpartition(".")
+    if parent:
+        setattr(sys.modules[parent], child, mod)
+    return mod
+
+
+def _identity(fn):
+    return fn
+
+
+# ---------------------------------------------------------------- HA stand-ins
+DATA_PANELS = "frontend_panels"
+
+
+class Panel:
+    def __init__(self, component_name, sidebar_title, sidebar_icon, frontend_url_path, config, require_admin):
+        self.component_name = component_name
+        self.sidebar_title = sidebar_title
+        self.sidebar_icon = sidebar_icon
+        self.frontend_url_path = frontend_url_path
+        self.config = config
+        self.require_admin = require_admin
+
+
+def async_register_built_in_panel(
+    hass, component_name, sidebar_title=None, sidebar_icon=None, frontend_url_path=None,
+    config=None, require_admin=False, *, update=False, config_panel_domain=None,
+):
+    panels = hass.data.setdefault(DATA_PANELS, {})
+    path = frontend_url_path or component_name
+    if path in panels and not update:
+        raise ValueError(f"Overwriting panel {path}")
+    panels[path] = Panel(component_name, sidebar_title, sidebar_icon, path, config, require_admin)
+
+
+def async_remove_panel(hass, frontend_url_path, *, warn_if_unknown=True):
+    if hass.data.setdefault(DATA_PANELS, {}).pop(frontend_url_path, None) is not None:
+        hass.panel_removals += 1
+
+
+def async_panel_exists(hass, frontend_url_path):
+    return frontend_url_path in hass.data.get(DATA_PANELS, {})
+
+
+async def async_register_custom_panel(
+    hass, frontend_url_path, webcomponent_name, sidebar_title=None, sidebar_icon=None,
+    js_url=None, module_url=None, embed_iframe=False, trust_external=False, config=None,
+    require_admin=False, config_panel_domain=None,
+):
+    custom = {"name": webcomponent_name, "module_url": module_url, "embed_iframe": embed_iframe}
+    async_register_built_in_panel(
+        hass, "custom", sidebar_title=sidebar_title, sidebar_icon=sidebar_icon,
+        frontend_url_path=frontend_url_path, config={"_panel_custom": custom},
+        require_admin=require_admin,
+    )
+
+
+def async_dispatcher_connect(hass, signal, target):
+    targets = hass.signals.setdefault(signal, [])
+    targets.append(target)
+
+    def _remove():
+        if target in targets:
+            targets.remove(target)
+
+    return _remove
+
+
+def async_dispatcher_send(hass, signal, *args):
+    for target in list(hass.signals.get(signal, [])):
+        target(*args)
+
+
+def websocket_command(schema):
+    def decorate(fn):
+        fn.ws_type = schema["type"]
+        return fn
+
+    return decorate
+
+
+def async_register_command(hass, handler):
+    hass.ws_commands[handler.ws_type] = handler
+
+
+class Store:
+    def __init__(self, hass, version, key):
+        self._hass, self._key = hass, key
+
+    async def async_load(self):
+        return self._hass.storage.get(self._key)
+
+    async def async_save(self, data):
+        self._hass.storage[self._key] = data
+
+
+class HomeAssistant:
+    pass
+
+
+class ServiceCall:
+    pass
+
+
+class ConfigEntryState(Enum):
+    NOT_LOADED = "not_loaded"
+    LOADED = "loaded"
+    SETUP_ERROR = "setup_error"
+
+
+class ConfigEntry:
+    def __init__(self, entry_id, data, options):
+        self.entry_id = entry_id
+        self.data = data
+        self.options = options
+        self.disabled_by = None
+        self.state = ConfigEntryState.NOT_LOADED
+        self.setup_lock = asyncio.Lock()
+        self.update_listeners = []
+        self._on_unload = []
+
+    def add_update_listener(self, listener):
+        self.update_listeners.append(listener)
+        return lambda: self.update_listeners.remove(listener)
+
+    def async_on_unload(self, func):
+        self._on_unload.append(func)
+
+    def run_on_unload(self):
+        while self._on_unload:
+            self._on_unload.pop()()
+
+
+_module("voluptuous", Required=lambda key: key, Optional=lambda key: key, Any=lambda *a: a)
+_module("homeassistant")
+_module("homeassistant.components")
+_module(
+    "homeassistant.components.frontend",
+    DATA_PANELS=DATA_PANELS,
+    async_register_built_in_panel=async_register_built_in_panel,
+    async_remove_panel=async_remove_panel,
+    async_panel_exists=async_panel_exists,
+)
+_module("homeassistant.components.panel_custom", async_register_panel=async_register_custom_panel)
+_module("homeassistant.components.http", StaticPathConfig=lambda *a: a)
+_module(
+    "homeassistant.components.websocket_api",
+    websocket_command=websocket_command,
+    require_admin=_identity,
+    async_response=_identity,
+    async_register_command=async_register_command,
+    event_message=lambda msg_id, event: {"id": msg_id, "type": "event", "event": event},
+)
+_module("homeassistant.config_entries", ConfigEntry=ConfigEntry)
+_module("homeassistant.core", HomeAssistant=HomeAssistant, ServiceCall=ServiceCall, callback=_identity)
+_module("homeassistant.helpers")
+_module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda domain: None)
+_module("homeassistant.helpers.event", async_track_time_interval=lambda hass, action, interval: lambda: None)
+_module("homeassistant.helpers.typing", ConfigType=dict)
+_module(
+    "homeassistant.helpers.dispatcher",
+    async_dispatcher_connect=async_dispatcher_connect,
+    async_dispatcher_send=async_dispatcher_send,
+)
+_module("homeassistant.helpers.storage", Store=Store)
+
+import custom_components.heating_panel as integration  # noqa: E402
+from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH  # noqa: E402
+
+
+class FakeConfigEntries:
+    def __init__(self, hass):
+        self.hass = hass
+        self.entries: dict[str, ConfigEntry] = {}
+        self.fail_setup = False
+        self.unload_gate: asyncio.Event | None = None
+
+    async def async_forward_entry_setups(self, entry, platforms):
+        if self.fail_setup:
+            raise RuntimeError("platform setup failed")
+
+    async def async_unload_platforms(self, entry, platforms):
+        if self.unload_gate is not None:
+            await self.unload_gate.wait()
+        return True
+
+    async def async_setup(self, entry_id):
+        entry = self.entries[entry_id]
+        try:
+            ok = await integration.async_setup_entry(self.hass, entry)
+        except Exception:
+            ok = False
+        if not ok:
+            entry.run_on_unload()
+            entry.state = ConfigEntryState.SETUP_ERROR
+            return False
+        entry.state = ConfigEntryState.LOADED
+        return True
+
+    async def async_unload(self, entry_id):
+        entry = self.entries[entry_id]
+        if entry.state is not ConfigEntryState.LOADED:
+            entry.state = ConfigEntryState.NOT_LOADED
+            return True
+        ok = await integration.async_unload_entry(self.hass, entry)
+        if ok:
+            entry.run_on_unload()
+            entry.state = ConfigEntryState.NOT_LOADED
+        return ok
+
+    async def async_reload(self, entry_id):
+        entry = self.entries[entry_id]
+        async with entry.setup_lock:
+            ok = await self.async_unload(entry_id)
+            if not ok or entry.disabled_by:
+                return ok
+            return await self.async_setup(entry_id)
+
+    async def async_set_disabled_by(self, entry_id, disabled_by):
+        self.entries[entry_id].disabled_by = disabled_by
+        return await self.async_reload(entry_id)
+
+    async def async_remove(self, entry_id):
+        entry = self.entries[entry_id]
+        async with entry.setup_lock:
+            await self.async_unload(entry_id)
+        del self.entries[entry_id]
+
+    def async_update_entry(self, entry, options):
+        entry.options = options
+        return [asyncio.create_task(listener(self.hass, entry)) for listener in entry.update_listeners]
+
+
+class FakeConnection:
+    def __init__(self):
+        self.subscriptions = {}
+        self.events = []
+        self.results = []
+
+    def send_message(self, msg):
+        self.events.append(msg["event"])
+
+    def send_result(self, msg_id, result=None):
+        self.results.append(msg_id)
+
+    def send_error(self, msg_id, code, message):
+        raise AssertionError(f"unexpected error {code}: {message}")
+
+
+def _make_hass(config_dir: str):
+    async def _executor(fn, *args):
+        return fn(*args)
+
+    async def _static_paths(paths):
+        return None
+
+    hass = HomeAssistant()
+    hass.data = {}
+    hass.signals = {}
+    hass.storage = {}
+    hass.ws_commands = {}
+    hass.panel_removals = 0
+    hass.config = types.SimpleNamespace(
+        path=lambda *parts: str(Path(config_dir, *parts)),
+        units=types.SimpleNamespace(temperature_unit="°C", pressure_unit="bar"),
+    )
+    hass.http = types.SimpleNamespace(async_register_static_paths=_static_paths)
+    hass.services = types.SimpleNamespace(async_register=lambda domain, name, handler: None)
+    hass.async_add_executor_job = _executor
+    hass.config_entries = FakeConfigEntries(hass)
+    return hass
+
+
+class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.hass = _make_hass(self._tmp.name)
+        self.entry = ConfigEntry("entry1", {}, {"title": "Heating"})
+        self.hass.config_entries.entries[self.entry.entry_id] = self.entry
+        await integration.async_setup(self.hass, {})
+        self.assertTrue(await self.hass.config_entries.async_setup(self.entry.entry_id))
+
+    async def asyncTearDown(self):
+        self._tmp.cleanup()
+
+    def panel(self):
+        return self.hass.data.get(DATA_PANELS, {}).get(PANEL_URL_PATH)
+
+    async def update_options(self, options):
+        await asyncio.gather(*self.hass.config_entries.async_update_entry(self.entry, options))
+
+    async def test_options_reload_keeps_the_route_and_updates_open_panels(self):
+        conn = FakeConnection()
+        self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": 7})
+        self.assertEqual(conn.events[-1]["title"], "Heating")
+
+        await self.update_options({"title": "Boiler room", "read_only": False})
+
+        self.assertEqual(self.hass.panel_removals, 0)
+        self.assertEqual(self.panel().sidebar_title, "Boiler room")
+        self.assertEqual(self.panel().component_name, "custom")
+        self.assertIs(self.entry.state, ConfigEntryState.LOADED)
+        self.assertEqual(conn.events[-1]["title"], "Boiler room")
+        self.assertFalse(conn.events[-1]["read_only"])
+
+        conn.subscriptions[7]()
+        await self.update_options({"title": "Heating"})
+        self.assertEqual(conn.events[-1]["title"], "Boiler room")
+
+    def replace_panel_exists(self, replacement=None):
+        """Swap frontend.async_panel_exists; None removes it like HA before 2026.7."""
+        frontend = sys.modules["homeassistant.components.frontend"]
+        self.addCleanup(setattr, frontend, "async_panel_exists", async_panel_exists)
+        if replacement is None:
+            del frontend.async_panel_exists
+        else:
+            frontend.async_panel_exists = replacement
+
+    async def assert_options_reload_keeps_the_route(self):
+        await self.update_options({"title": "Boiler room"})
+        self.assertEqual(self.hass.panel_removals, 0)
+        self.assertEqual(self.panel().sidebar_title, "Boiler room")
+        self.assertIs(self.entry.state, ConfigEntryState.LOADED)
+
+    async def test_options_reload_checks_the_route_with_async_panel_exists(self):
+        calls = []
+
+        def panel_exists(hass, frontend_url_path):
+            calls.append(frontend_url_path)
+            return async_panel_exists(hass, frontend_url_path)
+
+        self.replace_panel_exists(panel_exists)
+        await self.assert_options_reload_keeps_the_route()
+        self.assertEqual(calls, [PANEL_URL_PATH])
+
+    async def test_options_reload_keeps_the_route_without_async_panel_exists(self):
+        self.replace_panel_exists()
+        await self.assert_options_reload_keeps_the_route()
+
+    async def test_disable_removes_the_panel_and_enable_restores_it(self):
+        await self.hass.config_entries.async_set_disabled_by(self.entry.entry_id, "user")
+        self.assertIsNone(self.panel())
+        self.assertNotIn(DOMAIN, self.hass.data)
+
+        await self.hass.config_entries.async_set_disabled_by(self.entry.entry_id, None)
+        self.assertEqual(self.panel().sidebar_title, "Heating")
+        self.assertIn(DOMAIN, self.hass.data)
+        self.assertIs(self.entry.state, ConfigEntryState.LOADED)
+
+    async def test_disable_during_an_options_reload_removes_the_panel(self):
+        gate = self.hass.config_entries.unload_gate = asyncio.Event()
+        reload_tasks = self.hass.config_entries.async_update_entry(self.entry, {"title": "Boiler room"})
+        await asyncio.sleep(0)
+        disable = asyncio.create_task(
+            self.hass.config_entries.async_set_disabled_by(self.entry.entry_id, "user")
+        )
+        await asyncio.sleep(0)
+        gate.set()
+        await asyncio.gather(*reload_tasks, disable)
+
+        self.assertIsNone(self.panel())
+        self.assertNotIn(DOMAIN, self.hass.data)
+        self.assertIs(self.entry.state, ConfigEntryState.NOT_LOADED)
+
+    async def test_failed_setup_during_an_options_reload_removes_the_panel(self):
+        self.hass.config_entries.fail_setup = True
+        await self.update_options({"title": "Boiler room"})
+
+        self.assertIsNone(self.panel())
+        self.assertNotIn(DOMAIN, self.hass.data)
+        self.assertIs(self.entry.state, ConfigEntryState.SETUP_ERROR)
+
+        self.hass.config_entries.fail_setup = False
+        self.assertTrue(await self.hass.config_entries.async_reload(self.entry.entry_id))
+        self.assertEqual(self.panel().sidebar_title, "Boiler room")
+
+    async def test_removing_the_entry_removes_the_panel(self):
+        await self.hass.config_entries.async_remove(self.entry.entry_id)
+        self.assertIsNone(self.panel())
+        self.assertNotIn(DOMAIN, self.hass.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

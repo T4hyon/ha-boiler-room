@@ -448,7 +448,9 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
     const defrost = mode === 'defrost';
     const blades = [0, 120, 240].map((a) => `<path d="M0 0 C10 -6 24 -22 20 -40 C10 -40 2 -22 0 0Z" transform="rotate(${a})"/>`).join('');
     const grille = [14, 24, 34, 44, 52].map((r) => `<circle r="${r}" fill="none" stroke="#5a6574" stroke-opacity=".55" stroke-width="1"/>`).join('');
-    const status = { off: ['Off', C.muted], heat: ['Heating', '#ff9a4a'], defrost: ['Defrost', '#8fd3ff'] }[mode];
+    const STATUS = { off: ['Off', C.muted], heat: ['Heating', '#ff9a4a'], defrost: ['Defrost', '#8fd3ff'] };
+    // null (unassigned/unavailable) or an unknown mode draws as off instead of breaking the drawing
+    const status = Object.hasOwn(STATUS, mode) ? STATUS[mode] : STATUS.off;
     return svg('0 0 260 180', `
 <defs>
  <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5361"/><stop offset="1" stop-color="#2a3039"/></linearGradient>
@@ -1188,14 +1190,14 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 .outline{fill:none;stroke-width:2.5;pointer-events:none}
 .outline.missing{stroke:#ff6b6b;stroke-dasharray:8 6} .outline.ok{stroke:#3ddc84;stroke-opacity:.45} .outline.sel{stroke:var(--hp-accent);stroke-width:3.5}
 .banner{max-width:1400px;margin:0 auto 12px;padding:10px 14px;border-radius:10px;font-size:13px;line-height:1.45}
-.banner.err{background:#3a1d21;border:1px solid #7a3138} .banner.warn{background:#33301b;border:1px solid #6d6227}
+.banner.err{background:#3a1d21;border:1px solid #7a3138;color:#e6ebf1} .banner.warn{background:#33301b;border:1px solid #6d6227;color:#e6ebf1}
 .banner ul{margin:6px 0 0;padding-left:18px} .banner button{margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;max-width:1400px;margin:12px auto 0}
 .chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:18px;background:var(--card-background-color,#1c2129);border:1px solid rgba(255,255,255,.08);cursor:pointer;font-size:13px;color:inherit;font-family:inherit}
 .chip b{font-weight:600} .chip .dot{width:8px;height:8px;border-radius:50%;background:#5b6573}
 .chip.on .dot{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
 .note{max-width:1400px;margin:10px auto 0;font-size:12px;opacity:.6}
-.pop{position:absolute;z-index:5;min-width:220px;max-width:300px;background:#232a33;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:13px}
+.pop{position:absolute;z-index:5;min-width:220px;max-width:300px;background:#232a33;color:#e6ebf1;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:13px}
 .pop h4{margin:0 0 6px;font-size:14px;font-weight:600} .pop .row{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
 .pop .row span:first-child{opacity:.7} .pop .row b{font-variant-numeric:tabular-nums}
 aside{width:360px;flex:none;border-left:1px solid var(--divider-color,rgba(255,255,255,.08));background:var(--card-background-color,#1a1f26);display:flex;flex-direction:column;min-height:0}
@@ -1240,23 +1242,36 @@ aside[hidden]{display:none}
       });
     }
 
-    set hass(h) { const first = !this._hass; this._hass = h; if (first) this._connect(); this._schedule(); }
+    set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this._connect(); this._schedule(); }
     get hass() { return this._hass; }
     set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
     set panel(p) { this._panel = p; }
 
     async _connect() {
+      const token = this._connectToken = {};
       try {
-        this._setCfg(await this._hass.callWS({ type: 'heating_panel/get' }));
-        this._unsub = await this._hass.connection.subscribeMessage((c) => this._setCfg(c), { type: 'heating_panel/subscribe' });
+        const unsub = await this._hass.connection.subscribeMessage((c) => {
+          if (this._connectToken === token) this._setCfg(c);
+        }, { type: 'heating_panel/subscribe' });
+        if (this._connectToken === token) this._unsub = unsub;
+        else this._unsubscribe(unsub);
       } catch (e) {
-        this._setCfg({ title: 'Heating', errors: [`Cannot reach the heating_panel integration (${esc(e && (e.message || e.code) || e)}). Is it set up under Settings → Devices & services?`] });
+        if (this._connectToken === token) this._setCfg({ title: 'Heating', errors: [`Cannot reach the heating_panel integration (${e && (e.message || e.code) || e}). Is it set up under Settings → Devices & services?`] });
       }
     }
+    async _unsubscribe(unsub) {
+      try { await unsub(); } catch { /* The connection may already be closed. */ }
+    }
     disconnectedCallback() {
+      this._connectToken = null;
+      if (this._unsub) this._unsubscribe(this._unsub);
+      this._unsub = null;
       if (this._loop) cancelAnimationFrame(this._loop); this._loop = null;
     }
-    connectedCallback() { if (this._motion.size) this._bindMotion(); }
+    connectedCallback() {
+      if (this._hass) this._connect();
+      if (this._motion.size) this._bindMotion();
+    }
 
     _setCfg(cfg) {
       this._cfg = cfg || {};
@@ -1267,6 +1282,8 @@ aside[hidden]{display:none}
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._warnings = v.warnings;
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
+      if (this._pick && !this._slots.has(this._pick)) this._pick = null;
+      if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
       const paths = HC.routeWithHops(v.pipes || []);
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
@@ -1442,7 +1459,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         return;
       }
       if (this._sel) {
-        const c = this._cfg.layout.components.find((x) => x.id === this._sel);
+        const c = this._cfg.layout.components.find((x) => x?.id === this._sel);
         const mine = slots.filter((s) => s.owners.has(this._sel));
         body = `${head}<div class="side-body"><button class="linkbtn" data-action="all">‹ All inputs</button>
 <div class="sec">${esc(c ? `${c.id} · ${c.type}` : this._sel)}</div>${mine.length ? mine.map(row).join('') : '<div class="empty">This component has no inputs.</div>'}</div>`;
@@ -1484,7 +1501,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
     _showPop(compId, ev) {
       const pop = this.$('pop'), content = this.$('content');
       const slots = [...this._slots.values()].filter((s) => s.owners.has(compId) || s.key === compId);
-      const c = this._cfg.layout.components.find((x) => x.id === compId);
+      const c = this._cfg.layout.components.find((x) => x?.id === compId);
       const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       pop.innerHTML = `<h4>${esc(title)}</h4>${slots.map((s) => `<div class="row"><span>${esc(s.label)}</span><b>${esc(this._fmtState(this._state(s.key)))}</b></div>`).join('') || '<div class="row"><span>No inputs</span></div>'}`;
       const r = content.getBoundingClientRect();
@@ -1524,7 +1541,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       if (comp) {
         const cid = comp.dataset.cid;
         if (this._setup) { this._sel = cid; this._pick = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
-        const c = this._cfg.layout.components.find((x) => x.id === cid);
+        const c = this._cfg.layout.components.find((x) => x?.id === cid);
         const ent = c && c.more && this._bindings[c.more];
         if (this._readOnly || !ent) return this._showPop(cid, e);
         return this._fire('hass-more-info', { entityId: ent });

@@ -28,8 +28,9 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 - **Rendering happens in the browser.** HA only stores and serves JSON.
 - **Layout and bindings are separate on purpose**, so layouts are shareable (no personal
   entity ids) and editing the drawing never loses entity assignments.
-- Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (pushes on any change),
-  `/set_binding` (admin), `/reload` (admin). Service `heating_panel.reload`.
+- Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (initial snapshot and
+  updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin).
+  Service `heating_panel.reload`.
 - Config entry + options flow (`config_flow.py`), `single_config_entry`. No YAML config.
 
 ### Frontend files (`src/`)
@@ -138,9 +139,9 @@ open dist/gallery.html            # all components × states
 cd dev && docker compose up -d    # real HA on :8123 with the integration mounted
 ```
 
-- **The Python integration has never run inside a real Home Assistant yet.** It was only
-  syntax-checked. Expect small fixes on the first start (check `docker compose logs -f`).
-  Then: add the integration in the UI with "simulate" on, open the Heating panel.
+- **The integration ran in Home Assistant Core 2026.11.3** with the simulator and an
+  unassigned layout. Live heating devices are still untested. For startup diagnostics,
+  use `docker compose logs -f`.
 - Verify visual changes with screenshots (e.g. Playwright + Chrome) at desktop width and
   about 420 px.
 - When changing the simulator, change **both** `src/sim.js` and `sim.py`.
