@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heating panel designer</title>
+<style>
+:root{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}
+button.danger{color:#ff9a9a}
+select,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}
+header .brand{font-size:16px;font-weight:600;margin-right:6px}
+.grp{display:flex;align-items:center;gap:4px}
+.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}
+.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent}
+.seg button.on{background:var(--acc);color:#04202e;font-weight:600}
+.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}
+.badge.err{background:#7a3138} .badge.warn{background:#6d6227}
+#zoom{min-width:44px;text-align:center;color:var(--mut)}
+.main{display:grid;grid-template-columns:150px 1fr 340px;min-height:0}
+.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}
+.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}
+.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}
+.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}
+.pal .ico svg{width:34px;height:30px}
+.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2}
+.stage{overflow:auto;position:relative;background:#0b0e12}
+#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}
+#canvas .port{stroke:#0b0e12;stroke-width:1}
+#canvas .port.po{fill:var(--warn)} #canvas .port.pq{fill:#5b6573} #canvas .port.pc{fill:#9aa6b5;opacity:.65}
+#canvas .port.hot,#canvas .hotmark{fill:var(--acc);opacity:1}
+#canvas .sel{fill:none;stroke:var(--acc);stroke-dasharray:6 4;pointer-events:none}
+#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}
+#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}
+#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}
+#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}
+#canvas .h-end{fill:none;stroke:#fff;cursor:crosshair}
+#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}
+#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}
+#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}
+#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}
+#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}
+.test #canvas .comp.ctl{cursor:pointer}
+.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}
+#props{padding:10px 12px}
+#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}
+.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}
+.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f input[type=checkbox]{justify-self:start}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}
+.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}
+.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}
+.help ul{padding-left:16px;margin:4px 0}
+details{margin:8px 0} summary{cursor:pointer;color:var(--mut)}
+textarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}
+.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}
+.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}
+.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}
+#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}
+#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}
+#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}
+#issues li[data-target]:not([data-target=""]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}
+#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}
+#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}
+#issues .ok{color:var(--ok);margin:4px 0}
+footer{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}
+footer #hint{flex:1;overflow:hidden;text-overflow:ellipsis}
+.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}
+.ghost svg{width:100%;height:100%}
+#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}
+#toast.err{background:#3a1d21;border-color:#7a3138}
+dialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}
+dialog .acts{justify-content:flex-end}
+[hidden]{display:none!important}
+@media(max-width:900px){
+ .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}
+ .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}
+ .palette h4{display:none}
+ .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}
+ .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}
+ header .brand{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+ <header>
+  <span class="brand">Heating panel designer</span>
+  <div class="grp">
+   <button id="b-new" title="Start an empty layout">New</button>
+   <button id="b-open" title="Open a layout.json file">Open…</button>
+   <button id="b-paste" title="Paste layout JSON">Paste…</button>
+   <button id="b-demo" title="Load the demo system">Demo</button>
+   <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+  <div class="grp">
+   <button id="b-download" class="primary" title="Download layout.json">Download</button>
+   <button id="b-copy" title="Copy layout JSON to the clipboard">Copy</button>
+  </div>
+  <div class="grp">
+   <button id="b-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+   <button id="b-redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+  </div>
+  <div class="grp">
+   <label>Grid <select id="grid"><option>5</option><option selected>10</option><option>20</option></select></label>
+   <label><input type="checkbox" id="snap" checked> Snap</label>
+  </div>
+  <div class="grp">
+   <button id="z-out" title="Zoom out">−</button><span id="zoom">100%</span><button id="z-in" title="Zoom in">+</button>
+   <button id="z-fit" title="Zoom to fit">Fit</button>
+  </div>
+  <div class="seg" role="group" aria-label="Mode"><button id="m-edit" class="on">Edit</button><button id="m-test">Test</button></div>
+  <span id="count" class="badge" title="Validation problems"></span>
+ </header>
+ <div class="main">
+  <aside class="palette" id="palette"></aside>
+  <div class="stage" id="stage"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <aside class="side"><div id="props"></div><div id="issues"></div></aside>
+ </div>
+ <footer><span id="hint"></span><span id="pos"></span><span id="saved"></span></footer>
+</div>
+<div id="styles" hidden></div>
+<datalist id="dl-slots"></datalist><datalist id="dl-ports"></datalist>
+<div id="toast" hidden></div>
+
+<dialog id="dlg-paste">
+ <h3>Paste layout JSON</h3>
+ <p>Paste the contents of a <code>layout.json</code>. This replaces the current drawing (Undo history is cleared).</p>
+ <textarea id="paste-text" spellcheck="false"></textarea>
+ <div class="acts"><button id="paste-cancel">Cancel</button><button id="paste-ok" class="primary">Load</button></div>
+</dialog>
+<dialog id="dlg-export">
+ <h3>layout.json</h3>
+ <p>Copy this text into <code>/config/heating_panel/layout.json</code>, then press <i>Reload layout file</i> in the panel's setup mode.</p>
+ <textarea id="export-text" spellcheck="false" readonly></textarea>
+ <div class="acts"><button id="export-close" class="primary">Close</button></div>
+</dialog>
+
+<script>/*__LIB__*/</script>
+<script>window.HP_DEMO_LAYOUT = /*__DEMO_LAYOUT__*/null;</script>
+<script>/*__UI__*/</script>
+</body>
+</html>

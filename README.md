@@ -159,12 +159,69 @@ ends. It reports **warnings** for required fixed ports with no pipe, e.g. a pump
 `pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, coils, heater) depend on
 the tank's geometry and are never required. The panel shows warnings in a yellow banner.
 
+## Layout designer
+
+A standalone editor for `layout.json`. It needs no Home Assistant and no server: it is a
+single HTML file that also works offline from disk.
+
+```bash
+node src/build.js        # writes dist/designer.html
+open dist/designer.html  # or double-click it; any static web host works too
+```
+
+The designer opens with the demo system (or with your last drawing, which it keeps in the
+browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
+when the drawing has changes that you have not downloaded or copied yet.
+
+![Designer: a new plate heat exchanger selected, with its properties and open ports](docs/designer.jpg)
+![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
+
+1. **Import**: *Open…* reads a `layout.json` file (you can also drop the file onto the
+   page), *Paste…* takes the JSON text, *Demo* loads the demo system, *New* starts empty.
+2. **Draw**:
+   - Add parts from the palette: click one, or drag it onto the drawing. Drag parts to
+     move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
+   - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
+     the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
+     add a junction (tee) there; the two halves keep the pipe's route until you move one of
+     their ends. Dragging a junction moves it. To start a pipe from a junction, select it and
+     drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag the junction.
+   - Select a pipe to steer it. Drag a ◆ on a segment to add a bend (`via`), drag a ● to
+     move a bend, and double-tap it to remove it. Drag an end ring to reconnect that end.
+   - Dragging a housing also moves the parts and bends inside its frame.
+   - Pipes with an absolute route (`pts`) keep their points when parts move; edit them in
+     the pipe's raw JSON.
+3. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,
+   bindings (`$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`), tank sensors,
+   coils and heating rod, rotation, mirroring, and the raw JSON. With nothing selected it
+   shows the drawing size, *Fit to content*, header, chips and slot labels.
+4. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
+   Pipes show flow through their `active` expressions. Every input is listed with a test
+   value you can change. Test values are not exported.
+5. **Validation**: the list under the properties shows the same errors and warnings as the
+   panel, plus parts outside the drawing area. Click a message to select the part.
+6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
+
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate a pump, <kbd>M</kbd> mirror
+(heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
+redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
+an empty area selects a group. On a touch screen, drag on an empty area to pan.
+
+**Load it into Home Assistant:** save the file as `/config/heating_panel/layout.json` (for
+example with the File editor add-on), then press *Reload layout file* in the panel's setup
+mode or call `heating_panel.reload`. Entities are not assigned in the designer: new parts
+get slot names such as `$pump_1`, and you assign entities to them in the panel's setup
+mode. Duplicated parts get fresh slot names (`$pump_2`, `$burner_2`), so each copy is
+assigned on its own. Renaming a slot in the designer means assigning it again in Home Assistant.
+
 ## Development
 
 ```bash
-node --test                    # routing, port geometry and layout validation (Node.js 18+)
-node src/build.js              # builds the panel bundle + dist/preview.html + dist/gallery.html
+node --test                    # routing, port geometry, layout validation, designer editing model (Node.js 18+)
+node src/build.js              # builds the panel bundle + dist/preview.html + dist/gallery.html + dist/designer.html
 open dist/preview.html         # panel in a mock HA shell, with simulator, setup mode and layout editor
+open dist/designer.html        # standalone layout designer
 cd dev && docker compose up -d # real Home Assistant on http://localhost:8123 with the integration mounted
 ```
 
@@ -172,6 +229,8 @@ cd dev && docker compose up -d # real Home Assistant on http://localhost:8123 wi
 custom_components/heating_panel/   integration (Python) + frontend/heating-panel.js (generated)
 src/components.js                  SVG component library: state → SVG
 src/panel-core.js                  <heating-panel> web component: slots, setup mode, motion engine
+src/designer-model.js              designer editing model (no DOM; shared with the tests)
+src/designer-ui.js                 designer page: drawing, pointer input, panels
 src/sim.js                         simulator for the preview (mirrors sim.py)
 src/demo-layout.json               demo system, also shipped as default_layout.json
 dev/                               docker-compose test server
@@ -181,7 +240,7 @@ dev/                               docker-compose test server
 
 - [ ] First test against a real system (read-only)
 - [x] Port-referenced pipes (`from`/`to` ports, automatic routing, junctions)
-- [ ] Standalone layout designer (static web app; import/export)
+- [x] Standalone layout designer (static web app; import/export)
 - [ ] Housing `members` and topology-derived flow
 - [ ] Designer embedded in the panel (save directly)
 - [ ] Automation rules (part 2)
