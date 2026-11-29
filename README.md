@@ -188,3 +188,7 @@ dev/                               docker-compose test server
 - [ ] Publish to the Marketplace
 
 See `CLAUDE.md` for design decisions and the reasoning behind them.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
