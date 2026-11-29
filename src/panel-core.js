@@ -277,14 +277,14 @@
 .outline{fill:none;stroke-width:2.5;pointer-events:none}
 .outline.missing{stroke:#ff6b6b;stroke-dasharray:8 6} .outline.ok{stroke:#3ddc84;stroke-opacity:.45} .outline.sel{stroke:var(--hp-accent);stroke-width:3.5}
 .banner{max-width:1400px;margin:0 auto 12px;padding:10px 14px;border-radius:10px;font-size:13px;line-height:1.45}
-.banner.err{background:#3a1d21;border:1px solid #7a3138} .banner.warn{background:#33301b;border:1px solid #6d6227}
+.banner.err{background:#3a1d21;border:1px solid #7a3138;color:#e6ebf1} .banner.warn{background:#33301b;border:1px solid #6d6227;color:#e6ebf1}
 .banner ul{margin:6px 0 0;padding-left:18px} .banner button{margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;max-width:1400px;margin:12px auto 0}
 .chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:18px;background:var(--card-background-color,#1c2129);border:1px solid rgba(255,255,255,.08);cursor:pointer;font-size:13px;color:inherit;font-family:inherit}
 .chip b{font-weight:600} .chip .dot{width:8px;height:8px;border-radius:50%;background:#5b6573}
 .chip.on .dot{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
 .note{max-width:1400px;margin:10px auto 0;font-size:12px;opacity:.6}
-.pop{position:absolute;z-index:5;min-width:220px;max-width:300px;background:#232a33;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:13px}
+.pop{position:absolute;z-index:5;min-width:220px;max-width:300px;background:#232a33;color:#e6ebf1;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px 12px;font-size:13px}
 .pop h4{margin:0 0 6px;font-size:14px;font-weight:600} .pop .row{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
 .pop .row span:first-child{opacity:.7} .pop .row b{font-variant-numeric:tabular-nums}
 aside{width:360px;flex:none;border-left:1px solid var(--divider-color,rgba(255,255,255,.08));background:var(--card-background-color,#1a1f26);display:flex;flex-direction:column;min-height:0}
