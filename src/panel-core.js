@@ -588,7 +588,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
     _showPop(compId, ev) {
       const pop = this.$('pop'), content = this.$('content');
       const slots = [...this._slots.values()].filter((s) => s.owners.has(compId) || s.key === compId);
-      const c = this._cfg.layout.components.find((x) => x.id === compId);
+      const c = this._cfg.layout.components.find((x) => x?.id === compId);
       const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       pop.innerHTML = `<h4>${esc(title)}</h4>${slots.map((s) => `<div class="row"><span>${esc(s.label)}</span><b>${esc(this._fmtState(this._state(s.key)))}</b></div>`).join('') || '<div class="row"><span>No inputs</span></div>'}`;
       const r = content.getBoundingClientRect();
@@ -628,7 +628,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       if (comp) {
         const cid = comp.dataset.cid;
         if (this._setup) { this._sel = cid; this._pick = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
-        const c = this._cfg.layout.components.find((x) => x.id === cid);
+        const c = this._cfg.layout.components.find((x) => x?.id === cid);
         const ent = c && c.more && this._bindings[c.more];
         if (this._readOnly || !ent) return this._showPop(cid, e);
         return this._fire('hass-more-info', { entityId: ent });

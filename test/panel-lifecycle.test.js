@@ -10,7 +10,12 @@ globalThis.HTMLElement = class {
       addEventListener() {},
       querySelectorAll: () => [],
       getElementById(id) {
-        if (!nodes.has(id)) nodes.set(id, { hidden: true, innerHTML: '', focus() {}, setSelectionRange() {}, value: '' });
+        if (!nodes.has(id)) {
+          nodes.set(id, {
+            hidden: true, innerHTML: '', value: '', style: {}, focus() {}, setSelectionRange() {},
+            getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
+          });
+        }
         return nodes.get(id);
       },
     };
@@ -39,6 +44,22 @@ test('layout reload dismisses a picker for a removed slot and clears a removed s
   panel._setCfg(config([{ ...pump, id: 'new_pump', props: { on: '$new_slot' } }]));
   assert.doesNotMatch(panel.$('side').innerHTML, /Search entities|All inputs/);
   assert.match(panel.$('side').innerHTML, /data-pick="new_slot"/);
+});
+
+test('clicks outside setup mode show values even when the layout has a null component entry', () => {
+  const panel = new HeatingPanel();
+  panel.hass = { states: {} };
+  panel._setCfg({ ...config([null, pump]), read_only: true });
+  assert.ok(panel._errors.some((e) => /not an object/.test(e)));
+
+  const pop = panel.$('pop');
+  panel._onClick({ clientX: 20, clientY: 20, composedPath: () => [{ dataset: { cid: 'pump' }, classList: { contains: (name) => name === 'comp' } }] });
+  assert.equal(pop.hidden, false);
+  assert.match(pop.innerHTML, /<h4>Pump<\/h4>/);
+
+  pop.hidden = true;
+  panel._onClick({ clientX: 20, clientY: 20, composedPath: () => [{ dataset: { slot: 'pump_on' } }] });
+  assert.equal(pop.hidden, false);
 });
 
 test('navigation cancels a late websocket subscription and reconnects without duplicates', async () => {

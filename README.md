@@ -219,6 +219,7 @@ assigned on its own. Renaming a slot in the designer means assigning it again in
 
 ```bash
 node --test                    # layout, designer and panel lifecycle tests (Node.js 18+)
+python3 -m unittest discover -s test  # config entry lifecycle against stubbed HA core (no HA install)
 node src/build.js              # builds the panel bundle + dist/preview.html + dist/gallery.html + dist/designer.html
 open dist/preview.html         # panel in a mock HA shell, with simulator, setup mode and layout editor
 open dist/designer.html        # standalone layout designer

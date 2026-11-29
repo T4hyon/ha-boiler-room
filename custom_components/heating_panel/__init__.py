@@ -129,7 +129,7 @@ async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        if _OPTIONS_RELOAD.get() is not hass or entry.disabled_by:
+        if _OPTIONS_RELOAD.get() is not hass:
             frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
         hass.data.pop(DOMAIN, None)
     return ok
