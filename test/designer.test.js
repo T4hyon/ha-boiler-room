@@ -188,6 +188,64 @@ test('splitting an auto-routed pipe keeps its route on both halves', () => {
   assert.deepEqual(errorsOf(ed), []);
 });
 
+test('bends a split adds give way when an end moves; bends you place stay; none are exported', () => {
+  const length = (pts) => pts.slice(1).reduce((s, q, k) => s + Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]), 0);
+  const direct = (pts) => length(pts) === Math.abs(pts.at(-1)[0] - pts[0][0]) + Math.abs(pts.at(-1)[1] - pts[0][1]);
+  const setup = () => {
+    const ed = new Editor(blankLayout());
+    ed.addComponent('pump', 100, 100); // out at (180, 140)
+    ed.addComponent('valve2', 500, 290); // in at (500, 340)
+    ed.connect('pump_1.out', 'valve2_1.in');
+    ed.addComponent('vessel', 200, 400);
+    ed.connectToPipe('vessel_1.port', 0, [250, 140]);
+    assert.deepEqual([ed.route(0), ed.route(1)], [[[180, 140], [250, 140]], [[250, 140], [340, 140], [340, 340], [500, 340]]]);
+    return ed;
+  };
+  const drag = (ed, id, [x, y]) => {
+    const c = ed.component(id);
+    ed.beginGesture();
+    const plan = ed.dragPlan([id]);
+    ed.applyDrag(plan, 3, 2); // a small first step snaps back to the start
+    ed.applyDrag(plan, x - c.x, y - c.y);
+    ed.endGesture();
+  };
+
+  for (const to of [[340, 200], [420, 340]]) {
+    const ed = setup();
+    drag(ed, 'tee_1', to);
+    assert.ok(direct(ed.route(0)) && direct(ed.route(1)), `no detours with the tee at ${to}: ${JSON.stringify([ed.route(0), ed.route(1)])}`);
+    assert.equal('via' in ed.pipes[1], false, 'the auto bends are gone');
+    if (to[1] === 200) assert.deepEqual([ed.route(0), ed.route(1)], [[[180, 140], [340, 140], [340, 200]], [[340, 200], [340, 340], [500, 340]]]);
+    ed.undo();
+    assert.deepEqual(ed.route(1), [[250, 140], [340, 140], [340, 340], [500, 340]], 'undo brings them back');
+  }
+
+  // keyboard nudges, the x/y fields and moving the part at the other end do the same
+  for (const move of [(ed) => ed.moveBy(['tee_1'], 90, 60), (ed) => { ed.setField('tee_1', 'x', 340); ed.setField('tee_1', 'y', 200); },
+    (ed) => drag(ed, 'valve2_1', [500, 330])]) {
+    const ed = setup();
+    move(ed);
+    assert.ok(direct(ed.route(1)), JSON.stringify(ed.route(1)));
+  }
+
+  // moving both ends together keeps the shape; a bend you place survives a move
+  let ed = setup();
+  ed.moveBy(['tee_1', 'valve2_1'], 0, 20);
+  assert.deepEqual(ed.route(1), [[250, 160], [340, 160], [340, 360], [500, 360]]);
+  ed = setup();
+  ed.insertVia(1, 1, [340, 300]);
+  drag(ed, 'tee_1', [340, 200]);
+  assert.deepEqual(ed.pipes[1].via, [[340, 300]]);
+
+  ed = setup();
+  const out = JSON.parse(ed.exportText());
+  assert.deepEqual(out.pipes[1].via, [[340, 140], [340, 340]]);
+  assert.ok(out.pipes.every((p) => !p.via || p.via.every((q) => q.length === 2)), 'exported bends are plain [x, y] points');
+  assert.deepEqual(prepareLayout(out).errors, []);
+  assert.deepEqual(errorsOf(ed), []);
+  assert.deepEqual(new Editor(out).route(1), ed.route(1), 'the exported file draws the same route');
+});
+
 test('splitting an absolute pipe keeps both halves absolute and attached to the junction', () => {
   const ed = new Editor({ version: 1, width: 400, height: 400, components: [], pipes: [{ pts: [[0, 50], [200, 50], [200, 150]], t: '$x' }] });
   const id = ed.splitPipe(0, [200, 100]);
@@ -299,21 +357,46 @@ test('duplicates get their own slots in props, more and the copied pipes', () =>
   ed.setField('pump_1', 'more', 'pump_1_info');
   const i = ed.connect('pump_1.out', 'valve2_1.in');
   ed.setPipe(i, 'active', { all: ['$pump_1', '$valve2_1'] });
-  ed.setPipe(i, 't', '$pump_1_flow');
+  ed.setPipe(i, 't', { avg: ['$pump_1_flow', '$outdoor'] });
+  ed.addComponent('badge', 0, 300);
+  ed.setProp('badge_1', 't', '$outdoor_2'); // takes the first free name
   const before = clone(ed.doc);
 
   assert.deepEqual(ed.duplicate(['pump_1', 'valve2_1']), ['pump_2', 'valve2_2']);
-  assert.deepEqual(ed.component('pump_2').props, { on: '$pump_2', dir: 'right', speed: { $: 'pump_2_speed', scale: 0.01 }, fault: '$pump_10' });
+  assert.deepEqual(ed.component('pump_2').props, { on: '$pump_2', dir: 'right', speed: { $: 'pump_2_speed', scale: 0.01 }, fault: '$pump_10_2' });
   assert.equal(ed.component('pump_2').more, 'pump_2_info');
-  assert.deepEqual(ed.component('valve2_2').props, { open: '$valve2_2', color: { tc: '$outdoor' } });
-  assert.deepEqual(ed.pipes[1], { from: 'pump_2.out', to: 'valve2_2.in', active: { all: ['$pump_2', '$valve2_2'] }, t: '$pump_2_flow' });
-  assert.deepEqual(ed.doc.components.slice(0, 2), before.components, 'the originals keep their slots');
+  assert.deepEqual(ed.component('valve2_2').props, { open: '$valve2_2', color: { tc: '$outdoor_3' } });
+  assert.deepEqual(ed.pipes[1], { from: 'pump_2.out', to: 'valve2_2.in', active: { all: ['$pump_2', '$valve2_2'] }, t: { avg: ['$pump_2_flow', '$outdoor_3'] } });
+  assert.deepEqual(ed.doc.components.slice(0, 3), before.components, 'the originals keep their slots');
   assert.deepEqual(ed.pipes[0], before.pipes[0]);
 
   const slots = deriveSlots(ed.doc);
   assert.deepEqual([...slots.get('pump_1').owners], ['pump_1', 'pipe 0']);
   assert.deepEqual([...slots.get('pump_2').owners], ['pump_2', 'pipe 1']);
   assert.deepEqual([...slots.get('pump_2_speed').owners], ['pump_2']);
+});
+
+test('no duplicate of a demo part shares a slot with its original, alone or all at once', () => {
+  const slotsOf = (L, owner) => [...deriveSlots(L).values()].filter((s) => s.owners.has(owner)).map((s) => s.key);
+  for (const c of demo.components) {
+    const ed = new Editor(clone(demo));
+    const [copy] = ed.duplicate([c.id]);
+    const mine = slotsOf(ed.doc, c.id), theirs = slotsOf(ed.doc, copy);
+    assert.equal(theirs.length, mine.length, `${copy} has as many slots as ${c.id}`);
+    assert.deepEqual(theirs.filter((k) => mine.includes(k)), [], `${copy} shares no slot with ${c.id}`);
+    if (c.more) assert.notEqual(ed.component(copy).more, c.more);
+  }
+
+  const ed = new Editor(clone(demo));
+  const n = ed.pipes.length;
+  const copies = new Set(ed.duplicate(demo.components.map((c) => c.id)));
+  assert.ok(ed.pipes.length > n, 'pipes between the copies are copied too');
+  ed.pipes.slice(n).forEach((_, k) => copies.add(`pipe ${n + k}`));
+  for (const s of deriveSlots(ed.doc).values()) {
+    const owners = [...s.owners].filter((o) => o !== 'header' && o !== 'chips');
+    assert.ok(owners.every((o) => copies.has(o)) || owners.every((o) => !copies.has(o)), `"${s.key}" is shared by ${owners.join(', ')}`);
+  }
+  assert.deepEqual(errorsOf(ed), []);
 });
 
 test('validation adds the drawing area check and points at the culprit', () => {

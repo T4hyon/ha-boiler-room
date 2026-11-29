@@ -101,7 +101,7 @@
       const pad = px(5);
       s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
     }
-    if (edit) s += portLayer(comps) + pipeHandles();
+    if (edit) s += portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
@@ -143,6 +143,16 @@
     s += `<circle data-h="end" data-k="from" class="h-end" cx="${pts[0][0]}" cy="${pts[0][1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
     s += `<circle data-h="end" data-k="to" class="h-end" cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
     return s;
+  }
+
+  /** Connect handle of the one selected junction: drag it (mouse or touch) to start a pipe there. */
+  function junctionHandle() {
+    const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
+    if (!c || c.type !== 'junction' || !isNum(c.x) || !isNum(c.y)) return '';
+    const [hx, hy] = [c.x + px(24), c.y - px(24)], a = px(4.5);
+    return `<line class="h-link-stem" x1="${c.x}" y1="${c.y}" x2="${hx}" y2="${hy}" stroke-width="${px(1.5)}"/>`
+      + `<g data-h="link" data-k="${esc(c.id)}" class="h-link"><circle cx="${hx}" cy="${hy}" r="${px(10)}" stroke-width="${px(2)}"/>`
+      + `<path d="M${hx - a} ${hy}H${hx + a}M${hx} ${hy - a}V${hy + a}" stroke-width="${px(2)}"/><title>Drag to start a pipe from this junction</title></g>`;
   }
 
   function overlay() {
@@ -242,6 +252,11 @@
       return;
     }
     const handle = ev.target.closest && ev.target.closest('[data-h]');
+    if (handle && handle.dataset.h === 'link') {
+      gesture = { type: 'connect', anchor: `${handle.dataset.k}.port`, cur: p, target: null };
+      schedule();
+      return;
+    }
     const i = selectedPipe();
     if (handle && i >= 0) {
       const h = handle.dataset.h, k = handle.dataset.k;
@@ -368,7 +383,7 @@
     const k = hover && hover.kind;
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
-      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? ', Alt+drag to start a pipe from it' : ''}; Shift+click adds to the selection.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
     if ((k === 'port' ? hover.ref : null) !== prev) schedule();
@@ -565,7 +580,7 @@ ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips
 ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; <kbd>Alt</kbd>+drag starts a pipe from it.</li>
+<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
@@ -838,7 +853,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   let savedAt = -1;
   function autosave() {
     savedAt = ed.version;
-    const ok = store.set(LS_KEY, ed.exportText()) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1');
+    const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1');
     $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
   }
   function exported() { ed.markExported(); autosave(); }

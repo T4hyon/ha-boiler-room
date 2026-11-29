@@ -183,8 +183,9 @@ when the drawing has changes that you have not downloaded or copied yet.
      move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
      the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
-     add a junction (tee) there. Dragging a junction moves it; <kbd>Alt</kbd>+drag starts a
-     pipe from it.
+     add a junction (tee) there; the two halves keep the pipe's route until you move one of
+     their ends. Dragging a junction moves it. To start a pipe from a junction, select it and
+     drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag the junction.
    - Select a pipe to steer it. Drag a ◆ on a segment to add a bend (`via`), drag a ● to
      move a bend, and double-tap it to remove it. Drag an end ring to reconnect that end.
    - Dragging a housing also moves the parts and bends inside its frame.
@@ -211,7 +212,8 @@ an empty area selects a group. On a touch screen, drag on an empty area to pan.
 example with the File editor add-on), then press *Reload layout file* in the panel's setup
 mode or call `heating_panel.reload`. Entities are not assigned in the designer: new parts
 get slot names such as `$pump_1`, and you assign entities to them in the panel's setup
-mode. Renaming a slot in the designer means assigning it again in Home Assistant.
+mode. Duplicated parts get fresh slot names (`$pump_2`, `$burner_2`), so each copy is
+assigned on its own. Renaming a slot in the designer means assigning it again in Home Assistant.
 
 ## Development
 

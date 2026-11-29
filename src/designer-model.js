@@ -12,6 +12,16 @@
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
   const HISTORY = 200;
+  // Bends a split adds are kept as [x, y, 'auto'] inside the editor (never exported): they
+  // hold the route only until an end of their pipe moves.
+  const AUTO = 'auto';
+  const isAuto = (q) => Array.isArray(q) && q[2] === AUTO;
+  const hasAuto = (p) => isObj(p) && Array.isArray(p.via) && p.via.some(isAuto);
+  function dropAuto(p) {
+    p.via = p.via.filter((q) => !isAuto(q));
+    if (!p.via.length) delete p.via;
+  }
+  const shifted = (q, dx, dy) => (Array.isArray(q) ? [q[0] + dx, q[1] + dy, ...q.slice(2)] : q);
 
   const blankLayout = () => ({ version: 1, width: 1200, height: 800, components: [], pipes: [] });
 
@@ -225,7 +235,13 @@
       this._changed();
     }
 
-    exportText() { return `${JSON.stringify(this.doc, null, 2)}\n`; }
+    /** The document as exported and as the panel reads it (auto bends are plain points). */
+    layout() {
+      const d = this.doc;
+      if (!Array.isArray(d.pipes) || !d.pipes.some(hasAuto)) return d;
+      return { ...d, pipes: d.pipes.map((p) => (hasAuto(p) ? { ...p, via: p.via.map((q) => (isAuto(q) ? [q[0], q[1]] : q)) } : p)) };
+    }
+    exportText() { return `${JSON.stringify(this.layout(), null, 2)}\n`; }
     /** The current document was downloaded or copied. */
     markExported() { this._kept = this.exportText(); }
     /** True when the document differs from what was last loaded or exported. */
@@ -242,15 +258,27 @@
       if (this.undoStack.length > HISTORY) this.undoStack.shift();
       this.redoStack = [];
     }
-    /** Run fn(doc) as one undo step. Nested calls join the outer step. */
+    /**
+     * Run fn(doc) as one undo step. Nested calls join the outer step. Pipes whose ends
+     * moved relative to each other lose their auto bends (drags handle that in applyDrag).
+     */
     edit(fn) {
       if (this._depth || this._gesture != null) { this._depth++; try { return fn(this.doc); } finally { this._depth--; this._changed(); } }
       const before = this._snap();
+      const ends = new Map(this.pipes.filter(hasAuto).map((p) => [p, this._endsKey(p)]));
       this._depth++;
       let out;
       try { out = fn(this.doc); } finally { this._depth--; }
+      for (const p of this.pipes) if (hasAuto(p) && ends.has(p) && this._endsKey(p) !== ends.get(p)) dropAuto(p);
       if (this._snap() !== before) { this._push(before); this._changed(); }
       return out;
+    }
+    /** Where a pipe's two ends sit relative to each other; the same for both orders and after shifting both. */
+    _endsKey(p) {
+      const ends = [p.from, p.to].map((r) => this.resolveRef(r));
+      if (!ends[0] || !ends[1]) return null;
+      const [a, b] = ends.sort((u, v) => u.point[0] - v.point[0] || u.point[1] - v.point[1] || String(u.dir).localeCompare(String(v.dir)));
+      return `${(b.point[0] - a.point[0]).toFixed(3)},${(b.point[1] - a.point[1]).toFixed(3)},${a.dir},${b.dir}`;
     }
     beginGesture() { if (this._gesture == null) this._gesture = this._snap(); }
     endGesture() {
@@ -301,7 +329,7 @@
     /** prepareLayout() of the current document, memoised per version. */
     prepared() {
       if (!this._prep || this._prep.version !== this.version) {
-        const v = Lib.prepareLayout(this.doc);
+        const v = Lib.prepareLayout(this.layout());
         const routes = new Map((v.pipes || []).map(({ i, pts }) => [i, pts]));
         this._prep = { version: this.version, v, routes };
       }
@@ -426,8 +454,9 @@
 
     /**
      * Start positions for dragging components: the ids, plus everything inside dragged
-     * housings, plus bends of pipes that run between two moved components or lie inside a
-     * moved housing. The first entry is the anchor that snaps to the grid.
+     * housings, plus bends of pipes that run between two moved components or (placed by
+     * you) lie inside a moved housing. Auto bends of pipes with one moved end are dropped
+     * once the drag moves. The first entry is the anchor that snaps to the grid.
      */
     dragPlan(ids) {
       const moved = new Map();
@@ -436,16 +465,17 @@
       const frames = [];
       for (const c of [...moved.values()]) if (c.type === 'housing') { frames.push(housingFrame(c)); this.contents(c).forEach(add); }
       const comps = [...moved.values()].map((c) => ({ id: c.id, x: c.x, y: c.y }));
-      const vias = [];
+      const pipes = [];
       this.pipes.forEach((p, i) => {
         if (!isObj(p) || !Array.isArray(p.via)) return;
-        const ends = [p.from, p.to].map((r) => (typeof r === 'string' ? r.slice(0, r.indexOf('.')) : null));
-        const between = ends.every((id) => moved.has(id));
-        p.via.forEach((q, k) => {
-          if (Array.isArray(q) && (between || frames.some((f) => pointIn(q, f)))) vias.push({ i, k, x: q[0], y: q[1] });
-        });
+        const n = [p.from, p.to].filter((r) => typeof r === 'string' && moved.has(r.slice(0, r.indexOf('.')))).length;
+        const via = p.via.map((q) => ({
+          q, drop: isAuto(q) && n === 1,
+          move: Array.isArray(q) && (n === 2 || (!isAuto(q) && frames.some((f) => pointIn(q, f)))),
+        }));
+        if (via.some((v) => v.move || v.drop)) pipes.push({ i, via });
       });
-      return { comps, vias };
+      return { comps, pipes };
     }
 
     /** Apply a drag delta to a plan (inside a gesture); the anchor lands on the grid. */
@@ -455,7 +485,12 @@
       if (snap) { dx = this.snap(a.x + dx) - a.x; dy = this.snap(a.y + dy) - a.y; }
       this.edit(() => {
         for (const s of plan.comps) { const c = this.component(s.id); if (c) { c.x = s.x + dx; c.y = s.y + dy; } }
-        for (const s of plan.vias) { const p = this.pipes[s.i]; if (p && p.via && p.via[s.k]) p.via[s.k] = [s.x + dx, s.y + dy]; }
+        for (const s of plan.pipes) {
+          const p = this.pipes[s.i];
+          if (!isObj(p)) continue;
+          const via = s.via.filter((v) => !(v.drop && (dx || dy))).map((v) => (v.move ? shifted(v.q, dx, dy) : v.q));
+          if (via.length) p.via = via; else delete p.via;
+        }
       });
       return [dx, dy];
     }
@@ -477,10 +512,16 @@
       this.sel = [];
     }
 
+    /**
+     * Copy components and the pipes between them. Every slot the copies use gets a fresh
+     * name, unique in the layout: "$pump_1" of pump_1 becomes "$pump_2" of pump_2, other
+     * slots get a number ("$burner" -> "$burner_2"). Copies that shared a slot still share it.
+     */
     duplicate(ids) {
       const src = ids.map((id) => this.component(id)).filter(Boolean);
       if (!src.length) return [];
       const map = new Map(), copies = [], off = 2 * this.grid;
+      const used = new Set(Lib.deriveSlots(this.doc).keys()), fresh = new Map();
       this.edit((d) => {
         for (const c of src) {
           const copy = clone(c);
@@ -491,7 +532,16 @@
           d.components.push(copy);
         }
         const origs = [...map.keys()].sort((a, b) => b.length - a.length);
-        const slot = (s) => { const o = origs.find((id) => s === id || s.startsWith(`${id}_`)); return o ? map.get(o) + s.slice(o.length) : s; };
+        const slot = (s) => {
+          if (fresh.has(s)) return fresh.get(s);
+          const o = origs.find((id) => s === id || s.startsWith(`${id}_`));
+          const base = o ? map.get(o) + s.slice(o.length) : s;
+          let name = base;
+          for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
+          used.add(name);
+          fresh.set(s, name);
+          return name;
+        };
         for (const copy of copies) {
           if ('props' in copy) copy.props = renameSlots(copy.props, slot);
           if (typeof copy.more === 'string') copy.more = slot(copy.more);
@@ -500,7 +550,7 @@
         for (const p of [...this.pipes]) {
           if (!isObj(p) || !re(p.from) || !re(p.to)) continue;
           const copy = { ...renameSlots(clone(p), slot), from: re(p.from), to: re(p.to) };
-          if (Array.isArray(copy.via)) copy.via = copy.via.map(([x, y]) => [x + off, y + off]);
+          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => shifted(q, off, off));
           d.pipes.push(copy);
         }
       });
@@ -591,7 +641,7 @@
         for (const c of d.components) if (isObj(c) && isNum(c.x) && isNum(c.y)) { c.x += dx; c.y += dy; }
         for (const p of this.pipes) {
           if (!isObj(p)) continue;
-          for (const key of ['via', 'pts']) if (Array.isArray(p[key])) p[key] = p[key].map((q) => (Array.isArray(q) ? [q[0] + dx, q[1] + dy] : q));
+          for (const key of ['via', 'pts']) if (Array.isArray(p[key])) p[key] = p[key].map((q) => shifted(q, dx, dy));
         }
         d.width = Math.ceil(x1 + dx + margin);
         d.height = Math.ceil(y1 + dy + margin);
@@ -613,8 +663,9 @@
 
     /**
      * Split pipe i with a new junction at a point on its route. Both halves keep the
-     * pipe's other fields; bends and the route's corners go to the half they lie on, so
-     * the halves draw the same route. Returns the junction id.
+     * pipe's other fields; bends go to the half they lie on, and the route's corners are
+     * added as auto bends, so the halves draw the same route until an end moves.
+     * Returns the junction id.
      */
     splitPipe(i, point) {
       const p = this.pipes[i], pts = this.route(i);
@@ -630,8 +681,8 @@
         second.pts = [point, ...pts.slice(k)].filter((q, n, a) => !n || !samePoint(q, a[n - 1]));
       } else {
         first.to = ref; second.from = ref;
-        const bends = [...(Array.isArray(p.via) ? p.via : []), ...pts.slice(1, -1)]
-          .map((q) => [along(pts, q) ?? 0, [q[0], q[1]]]).sort((x, y) => x[0] - y[0])
+        const bends = [...(Array.isArray(p.via) ? p.via.map((q) => [...q]) : []), ...pts.slice(1, -1).map((q) => [q[0], q[1], AUTO])]
+          .map((q) => [along(pts, q) ?? 0, q]).sort((x, y) => x[0] - y[0])
           .filter(([, q], n, all) => !n || !samePoint(q, all[n - 1][1]));
         const a = bends.filter(([d]) => d < at).map(([, q]) => q), b = bends.filter(([d]) => d > at).map(([, q]) => q);
         if (a.length) first.via = a; else delete first.via;
