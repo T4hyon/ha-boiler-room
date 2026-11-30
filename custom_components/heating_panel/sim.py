@@ -20,8 +20,10 @@ class HeatingSim:
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
                       vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
-                      rod=0.0, hpPv=0.0, tap=0, fwCirc=22.0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0)
-        self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True, pcirc=False)
+                      rod=0.0, hpPv=0.0, tap=4, fwCirc=22.0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0,
+                      waterReading=128.437, waterToday=0.148, waterMainsFlow=0.0, waterWellFlow=0.0, waterColdFlow=0.0)
+        self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True, pcirc=False,
+                      mainsOpen=True, wellOpen=False)
         self._listeners: list[Callable[[], None]] = []
 
     # --- listeners (entities call async_write_ha_state) ---
@@ -134,7 +136,8 @@ class HeatingSim:
             s["tap"] -= 1
         elif random.random() < 0.05:
             s["tap"] = 2 + random.randrange(5)
-        if s["tap"] > 0:
+        supplied = a["mainsOpen"] != a["wellOpen"]
+        if s["tap"] > 0 and supplied:
             s["fwFlow"] = 6 + random.random() * 6
             s["fwHot"] = min(s["bt"] - 3, 50)
             s["fwRet"] = s["fwCold"] + 9
@@ -153,6 +156,16 @@ class HeatingSim:
             s["fwHot"] += (25 - s["fwHot"]) * 0.08
             s["fwRet"] += (25 - s["fwRet"]) * 0.08
         s["fwCirc"] += ((s["fwHot"] - 4 if a["pcirc"] else 22) - s["fwCirc"]) * 0.2
+
+        # Only a single selected source supplies the toy circuit; this is not a hardware interlock.
+        s["waterColdFlow"] = 4.2 if supplied and self.minutes % 18 < 4 else 0.0
+        demand = s["waterColdFlow"] + s["fwFlow"]
+        s["waterMainsFlow"] = demand if supplied and a["mainsOpen"] else 0.0
+        s["waterWellFlow"] = demand if supplied and a["wellOpen"] else 0.0
+        if not self.minutes:
+            s["waterToday"] = 0.0
+        s["waterReading"] += s["waterMainsFlow"] * 0.002
+        s["waterToday"] += s["waterMainsFlow"] * 0.002
 
         # PV heating rod: surplus after house load and heat pump
         surplus = s["pv"] - 450 - (1800 if a["hp"] else 0)

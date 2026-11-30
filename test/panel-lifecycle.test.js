@@ -89,6 +89,42 @@ test('clicks outside setup mode show values even when the layout has a null comp
   assert.equal(pop.hidden, false);
 });
 
+test('meter click always shows read-only values and gracefully omits unavailable history', async () => {
+  const panel = new HeatingPanel();
+  const messages = [];
+  const now = new Date();
+  const id = 'sensor.register';
+  panel.hass = {
+    states: { [id]: { state: '128437', attributes: { unit_of_measurement: 'L' }, last_updated: now.toISOString() } },
+    config: { time_zone: 'UTC' },
+    callWS: async (msg) => { messages.push(msg); return { [id]: [{ start: +now, change: .245 }] }; },
+  };
+  const meter = { id: 'm', type: 'meter', x: 10, y: 10, more: 'register', props: { reading: '$register', flow: 0 } };
+  panel._setCfg({ ...config([meter]), read_only: false, bindings: { register: id } });
+  const pop = panel.$('pop'), nodes = new Map();
+  pop.querySelector = (k) => {
+    if (!nodes.has(k)) nodes.set(k, { innerHTML: '' });
+    return nodes.get(k);
+  };
+  const clickMeter = () => panel._onClick({ clientX: 20, clientY: 20,
+    composedPath: () => [{ dataset: { cid: 'm' }, classList: { contains: (name) => name === 'comp' } }] });
+  clickMeter();
+  await flush();
+  assert.equal(pop.hidden, false);
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /128\.437 m³/);
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /0\.0 L\/min/);
+  assert.match(pop.querySelector('.meter-history').innerHTML, /Last 7 days/);
+  assert.match(pop.querySelector('.meter-history').innerHTML, /0\.245 m³/);
+  assert.deepEqual(messages[0].units, { volume: 'm³' });
+  assert.deepEqual(messages[0].statistic_ids, [id]);
+  panel.hass.callWS = async () => { throw new Error('Recorder unavailable'); };
+  nodes.clear();
+  clickMeter();
+  await flush();
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /128\.437 m³/);
+  assert.equal(pop.querySelector('.meter-history').innerHTML, '');
+});
+
 test('navigation cancels a late websocket subscription and reconnects without duplicates', async () => {
   const panel = new HeatingPanel();
   const pending = [];

@@ -31,6 +31,8 @@
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
+    watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
+    checkvalve: 'Check valve', meter: 'Water meter',
   };
   /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
   const PALETTE_GROUPS = [
@@ -39,6 +41,7 @@
     { id: 'pumps', title: 'Pumps', types: ['pump'] },
     { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2'] },
     { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
+    { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'meter'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
     { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
   ];
@@ -49,6 +52,8 @@
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+    'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
+    'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way', meter: 'consumption volume register odometer camera',
   };
 
   /** Palette sections with the parts that match every word of the query (title, type, keywords or section). */
@@ -82,6 +87,8 @@
       case 'vessel': return { p: s('_pressure') };
       case 'gauge': return { label: 'Pressure', p: s('_pressure') };
       case 'tap': return { flow: s('_flow') };
+      case 'watersource': return { kind: 'mains' };
+      case 'meter': return { reading: s('_reading'), flow: s('_flow'), freshness: 900 };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
       default: return null;
@@ -96,7 +103,11 @@
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false]],
+    checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false]],
+    watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind']],
+    meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
+      ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
       ['sensors.top', 'bind'], ['sensors.mid', 'bind'], ['sensors.bottom', 'bind']],
     hx: [['label', 'text'], ['mirror', 'bool', false], ['primary', 'bind'], ['secondary', 'bind'], ['tPin', 'bind'], ['tPout', 'bind'],
@@ -119,8 +130,8 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && c.type === 'pump';
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve2', 'checkvalve'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -560,11 +571,13 @@
     }
 
     // ---- components
-    addComponent(type, x, y, { center = false } = {}) {
+    addComponent(part, x, y, { center = false } = {}) {
+      const [type, variant] = part.split(':');
       if (!Lib.TYPES.includes(type)) throw new Error(`unknown type "${type}"`);
       const id = this.uniqueId(type === 'junction' ? 'tee' : type);
       const c = { id, type, x: 0, y: 0 };
       const props = defaultProps(type, id);
+      if (type === 'watersource' && ['mains', 'well', 'cistern'].includes(variant)) props.kind = variant;
       if (props) c.props = props;
       if (center && type !== 'junction') {
         const [w, h] = symbolSize(c);
@@ -960,10 +973,10 @@
   // their existing "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
-  const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3 };
+  const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const CONTROL = {
     pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
-    tap: ['flow'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
+    tap: ['flow'], meter: ['flow'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
     tank: ['heater.power', 'heater.on'], radiator: ['flow'], vessel: ['p'], gauge: ['p'], badge: ['t'],
   };
 

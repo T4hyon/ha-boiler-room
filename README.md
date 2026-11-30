@@ -125,7 +125,10 @@ coordinates in order, for example `"via": [[300, 195]]`.
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
-| `valve2`, `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `valve2`, `checkvalve` | `in`, `out`; `props.dir` rotates, `props.mirror` swaps sides before rotation |
+| `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
+| `watersource` | `out` on the right, at a height set by `props.kind` |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
 | `heatpump` | `flow`, `return`, `power` (wire, optional) |
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
@@ -146,7 +149,48 @@ For a tee or branch, add a component such as
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
 cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
 
-#### Corner and bridge style
+### Domestic water supply and metering
+
+In the designer, open **Water supply** for the three source presets, the check valve and
+water meter. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
+(`#79c9f3`) instead of `t`, dims when idle, and still animates dots using `active` and `speed`.
+
+| Component | Props and slots |
+|---|---|
+| `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
+| `watersource` — well | `kind: "well"`; optional `level` (m) and `pumpOn` (on/off; shows the pump status ring) |
+| `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
+| `checkvalve` | No slots. Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
+| `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month` and `error`. `showToday` and `showMonth` independently enable the corresponding chips. |
+
+Bind cumulative readings and period totals in `L`, `m³`/`m3`, or `gal` (US gallons;
+`imp gal` is also supported). Rates can use those volume units per `min`, `s` or `h`,
+e.g. `L/min`. Unitless and literal values are treated as m³ or L/min respectively.
+A meter is always read-only: click it to see the last good sample time, rate and
+bound period totals. The seven-day chart uses daily Home Assistant Recorder statistics
+for a directly bound register (normally a `total_increasing` water sensor). Today is
+partial; missing days are not zero. Without suitable statistics the chart is omitted.
+
+**Camera readers (e.g. AI-on-the-edge-device):** Bind the accepted cumulative register,
+not the raw OCR candidate. Only accepted samples should advance the register and the
+utility-meter entities used for Today and Month. Bind optional `error` to a binary problem
+sensor or use a mapping/comparison to turn a reader-specific status into a boolean
+(`true` = rejected). A rejection dims the last good digits seen by this panel session
+and stops meter motion. Once past `freshness` seconds (default 900, `0` disables the
+check), **Stale** takes precedence. With no accepted value, the register shows `–`.
+Freshness uses the reading entity's `last_updated`; adjust the threshold to the accepted
+scan cadence, and ensure the entity updates even for accepted scans with unchanged digits.
+Use an accepted flow sensor, or leave the rate blank; an absent rate is not a measured zero.
+
+The simulator has separate mains and well shut-offs, a non-return valve on the well
+branch and a **mains-only** meter upstream of the join. Try it in the preview: close the
+mains shut-off before opening the well shut-off. The demo shows both a cold tap and the
+DHW cold feed, but the upstream meter cannot separate hot-water use from other mains draw.
+This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
+make a physical connection safe; verify mains separation and backflow protection against
+local requirements with a qualified installer.
+
+### Pipe corners and bridges
 
 Set `pipeStyle` at the top level to style all pipes and wires. Settings are non-negative
 numbers in drawing units, not entity bindings. A pipe or wire can override each setting:
