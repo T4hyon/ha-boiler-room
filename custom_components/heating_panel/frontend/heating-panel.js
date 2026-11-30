@@ -187,13 +187,21 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
   const TANK_W = 150, TANK_H = 300;
   const HEATER_OFFSET = 16;
   const tankRadius = (w) => Math.min(w / 2 - 6, 64);
-  const heaterHeight = (h, heater) => TANK_Y + h * (heater.y ?? 0.42);
+  const SENSOR_POS = { top: 0.2, mid: 0.5, bottom: 0.82 };
+  const HEATER_Y = 0.42;
+  const heaterHeight = (h, heater) => TANK_Y + h * (heater.y ?? HEATER_Y);
+  /** Coil i of n in a tank of body height h, when the layout leaves y/turns/pitch out. */
+  const coilDefaults = (h, n, i) => ({
+    y: n === 1 ? 0.6 : i === 0 ? 0.3 : 0.62, turns: n > 1 && i === 0 ? 2 : 3, pitch: Math.max(10, Math.round(h * 0.05)),
+  });
+  /** Tank geometry defaults, for editors that step or drag these values. */
+  const tankDefaults = { w: TANK_W, h: TANK_H, sensorPos: SENSOR_POS, heaterY: HEATER_Y, coil: coilDefaults };
 
   function coilGeometry(w, h, coils, i) {
-    const c = coils[i], n = coils.length;
-    const turns = c.turns || (n > 1 && i === 0 ? 2 : 3);
-    const pitch = c.pitch || Math.max(10, Math.round(h * 0.05));
-    const y = TANK_Y + h * (c.y ?? (n === 1 ? 0.6 : i === 0 ? 0.3 : 0.62));
+    const c = coils[i], n = coils.length, def = coilDefaults(h, n, i);
+    const turns = c.turns || def.turns;
+    const pitch = c.pitch || def.pitch;
+    const y = TANK_Y + h * (c.y ?? def.y);
     const right = c.side === 'right';
     const x0 = right ? TANK_X + w - 16 : TANK_X + 16;
     return { x0, x1: right ? TANK_X + 18 : TANK_X + w - 18, y, turns, pitch, right };
@@ -228,7 +236,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     sensors = sensors || {};
     style = style || 'badge';
     if (labelY == null) labelY = style === 'badge' ? 0.1 : 0.34;
-    const POS = Object.assign({ top: 0.2, mid: 0.5, bottom: 0.82 }, sensorPos);
+    const POS = Object.assign({}, SENSOR_POS, sensorPos);
     const present = ['top', 'mid', 'bottom'].filter((k) => k in sensors);
     const known = present.filter((k) => num(sensors[k])).map((k) => [POS[k], sensors[k]]).sort((a, b) => a[0] - b[0]);
     const stops = known.length ? [[0, known[0][1]], ...known, [1, known[known.length - 1][1]]] : [[0, null], [1, null]];
@@ -907,7 +915,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
-    ports, requiredPorts, resolvePort, routePorts,
+    ports, requiredPorts, resolvePort, routePorts, tankDefaults,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
