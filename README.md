@@ -59,6 +59,7 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "version": 1,
   "width": 1310, "height": 850,                  // drawing units
   "header": { "clock": "$sim_time", "auto": "$auto" },   // optional
+  "pipeStyle": { "cornerRadius": 8, "hopRadius": 9, "bridgeMerge": 24 }, // optional
   "slots": { "buffer_top": { "label": "Buffer top" } },  // optional label overrides
   "components": [
     { "id": "pump_fw", "type": "pump", "x": 260, "y": 250, "more": "pump_fw",
@@ -67,7 +68,7 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   ],
   "pipes": [
     // drawn in order; a later pipe jumps over earlier ones it crosses
-    { "from": "pump_fw.out", "to": "fws.primaryIn", "t": "$buffer_top", "active": "$pump_fw" },
+    { "from": "pump_fw.out", "to": "fws.primaryIn", "t": "$buffer_top", "active": "$pump_fw", "radius": 4 },
     { "pts": [[1175,456],[1175,572]], "kind": "wire", "active": "$heat_pump",
       "pv": { "$": "hp_pv_share", "scale": 0.01 } }        // optional PV share: amber = PV, blue = grid
   ],
@@ -141,9 +142,22 @@ bindings, for geometry that determines a port. `HC.ports` and `HC.resolvePort` i
 For a tee or branch, add a component such as
 `{ "id": "return_tee", "type": "junction", "x": 680, "y": 800 }` and end each
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
-cross without meeting still get a hop on the later pipe; shared endpoints do not hop.
+cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
 
-A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal path. Existing
+#### Corner and bridge style
+
+Set `pipeStyle` at the top level to style all pipes and wires. Settings are non-negative
+numbers in drawing units, not entity bindings. A pipe or wire can override each setting:
+
+| Layout (`pipeStyle`) | Per pipe | Default and effect |
+|---|---|---|
+| `cornerRadius` | `radius` | `0` keeps sharp corners. Try `8` for rounded turns. The actual radius is limited to half of each adjoining segment and reduced further as needed to keep crossings, tees and bridges clear. |
+| `hopRadius` | `hopRadius` | `9` sets the height and half-length of a single hop when there is room. Hops shrink near ends or neighbouring hops. `0` disables hops. |
+| `bridgeMerge` | `bridgeMerge` | Twice the effective hop radius plus `1`. Successive crossings on the same straight run merge into one wider bridge when their spacing is at or below this distance. The bridge rises like a hop, runs straight at hop height over every crossed pipe, then descends. `0` keeps distinct crossings separate. |
+
+These settings change the drawn path (including flow dots), not port connections or waypoints.
+
+A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal route before styling. Existing
 layouts remain valid. Absolute endpoints need not name a port, which is useful for an
 intentional free end such as the demo's incoming cold-water line. An absolute endpoint at
 a junction or exactly on a port still counts as a connection. Auto-routed pipes do not leave
@@ -193,8 +207,9 @@ when the drawing has changes that you have not downloaded or copied yet.
      the pipe's raw JSON.
 3. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,
    bindings (`$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`), tank sensors,
-   coils and heating rod, rotation, mirroring, and the raw JSON. With nothing selected it
-   shows the drawing size, *Fit to content*, header, chips and slot labels.
+   coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
+   nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
+   chips and slot labels. Clear a pipe style field to inherit its default.
 4. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test
    value you can change. Test values are not exported.

@@ -91,7 +91,7 @@ See README.md for the full reference. Key points:
 - `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "wire", pv?}`.
   `from` and `to` name component ports, e.g. `pump_fw.out` and `fws.primaryIn`.
   Orthogonal routes respect port directions; `via` steers them. Use a `junction` for
-  a shared endpoint (no hop). A later pipe hops over earlier ones it crosses.
+  a shared endpoint (no hop). By default, a later pipe hops over earlier ones it crosses.
   Legacy `{pts:[[x,y],…]}` remains supported.
 - Slots are **derived** from where `$slot` is used (prop name → kind: temperature, binary,
   percent, power, pressure, number, state). This drives the filtered entity picker.

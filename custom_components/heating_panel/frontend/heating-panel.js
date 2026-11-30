@@ -859,41 +859,99 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return points.length > 1 ? simplifyRoute(points) : null;
   }
 
-  /**
-   * Orthogonal pipe router with automatic line jumps.
-   * pipes: [{pts:[[x,y],...], ...}] in draw order; a later pipe hops over every
-   * earlier pipe it crosses (T-junctions, i.e. shared endpoints, are not hops).
-   * Returns the SVG path string for each pipe.
-   */
-  function routeWithHops(pipes, r = 9) {
-    const segs = [];
-    return pipes.map((p) => {
-      const own = [];
-      let d = `M${p.pts[0][0]} ${p.pts[0][1]}`;
-      for (let i = 1; i < p.pts.length; i++) {
-        const [x1, y1] = p.pts[i - 1], [x2, y2] = p.pts[i];
-        const horiz = y1 === y2;
-        const dir = horiz ? Math.sign(x2 - x1) : Math.sign(y2 - y1);
-        const hits = [];
-        for (const s of segs) {
-          if (horiz && s.v) {
-            const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
-            if (s.x > lo + r && s.x < hi - r && y1 > s.a + 0.5 && y1 < s.b - 0.5) hits.push(s.x);
-          } else if (!horiz && !s.v) {
-            const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
-            if (s.y > lo + r && s.y < hi - r && x1 > s.a + 0.5 && x1 < s.b - 0.5) hits.push(s.y);
-          }
+  const pipeSize = (value, fallback) => num(value) && value >= 0 ? value : fallback;
+  const PIPE_END_GAP = 0.5;
+
+  function pipeSegment(a, b) {
+    const axis = a[1] === b[1] ? 0 : 1;
+    const dir = Math.sign(b[axis] - a[axis]), length = Math.abs(b[axis] - a[axis]);
+    const offset = a[1 - axis];
+    return {
+      axis, dir, length, offset, hits: new Set(), stops: new Set(), clearance: [length / 2, length / 2],
+      distance: (coord) => dir * (coord - a[axis]),
+      point: (distance, lift = 0) => {
+        const coord = distance === length ? b[axis] : a[axis] + dir * distance;
+        return axis === 0 ? `${coord} ${offset - lift}` : `${offset + lift} ${coord}`;
+      },
+    };
+  }
+
+  // A corner may only borrow straight line up to the nearest crossing, tee, or hop.
+  function keepStraight(seg, start, end = start) {
+    seg.clearance[0] = Math.min(seg.clearance[0], start);
+    seg.clearance[1] = Math.min(seg.clearance[1], seg.length - end);
+  }
+
+  function markCrossing(seg, earlier) {
+    if (seg.axis === earlier.axis) return;
+    const a = seg.distance(earlier.offset), b = earlier.distance(seg.offset);
+    if (a < 0 || a > seg.length || b < 0 || b > earlier.length) return;
+    keepStraight(seg, a);
+    keepStraight(earlier, b);
+    const interior = (dist, length) => dist > PIPE_END_GAP && dist < length - PIPE_END_GAP;
+    earlier.stops.add(b);
+    if (interior(a, seg.length) && interior(b, earlier.length)) seg.hits.add(a);
+    else seg.stops.add(a);
+  }
+
+  function pipeBridges(seg, radius, merge) {
+    if (!radius || !seg.hits.size) return [];
+    // A bridge cannot span a tee or a later pipe's crossing. Group consecutive hits
+    // only within each interval of the segment between those points.
+    const stops = [...seg.stops, seg.length].sort((a, b) => a - b);
+    let from = 0, stop = 0;
+    const groups = [];
+    for (const hit of [...seg.hits].sort((a, b) => a - b)) {
+      while (hit >= stops[stop]) from = stops[stop++];
+      const to = stops[stop];
+      if (hit <= from + PIPE_END_GAP || hit >= to - PIPE_END_GAP) continue;
+      const group = groups.at(-1);
+      if (group?.to === to && hit - group.last <= merge) group.last = hit;
+      else groups.push({ first: hit, last: hit, from, to });
+    }
+    return groups.map(({ first, last, from, to }, i) => {
+      // Fit the arc between stops and its neighbours, even with merging off.
+      const prev = groups[i - 1], next = groups[i + 1];
+      const before = prev?.to === to ? (first - prev.last) / 2 : first - from - PIPE_END_GAP;
+      const after = next?.to === to ? (next.first - last) / 2 : to - last - PIPE_END_GAP;
+      const rise = Math.min(radius, before, after);
+      const start = first - rise, end = last + rise;
+      keepStraight(seg, start, end);
+      const arc = ` A${rise} ${rise} 0 0 ${seg.dir > 0 ? 1 : 0} `;
+      if (first === last) return ` L${seg.point(start)}${arc}${seg.point(end)}`;
+      return ` L${seg.point(start)}${arc}${seg.point(first, rise)} L${seg.point(last, rise)}${arc}${seg.point(end)}`;
+    });
+  }
+
+  /** Build SVG paths from raw or prepared orthogonal routes. A later pipe bridges
+   * earlier pipes it crosses. Find all crossings before rounding either route. */
+  function routeWithHops(pipes, style = {}) {
+    const segments = [];
+    const routes = pipes.map((route) => {
+      const { pts, p = route } = route;
+      const points = simplifyRoute(pts);
+      const segs = points.slice(1).map((b, i) => pipeSegment(points[i], b));
+      for (const seg of segs) for (const earlier of segments) markCrossing(seg, earlier);
+      segments.push(...segs);
+      const hop = pipeSize(p.hopRadius, pipeSize(style?.hopRadius, 9));
+      const merge = pipeSize(p.bridgeMerge, pipeSize(style?.bridgeMerge, 2 * hop + 1));
+      return {
+        start: points[0], segs, hop, merge,
+        radius: pipeSize(p.radius, pipeSize(style?.cornerRadius, 0)),
+      };
+    });
+    return routes.map(({ start, segs, radius, hop, merge }) => {
+      const bridges = segs.map((seg) => pipeBridges(seg, hop, merge));
+      let d = `M${start[0]} ${start[1]}`;
+      segs.forEach((seg, i) => {
+        const next = segs[i + 1];
+        const r = next && seg.axis !== next.axis ? Math.min(radius, seg.clearance[1], next.clearance[0]) : 0;
+        d += bridges[i].join('') + ` L${seg.point(seg.length - r)}`;
+        if (r) {
+          const sweep = seg.dir * next.dir === (seg.axis === 0 ? 1 : -1) ? 1 : 0;
+          d += ` A${r} ${r} 0 0 ${sweep} ${next.point(r)}`;
         }
-        hits.sort((a, b) => (a - b) * dir);
-        for (const c of hits) {
-          d += horiz ? ` L${c - dir * r} ${y1} A${r} ${r} 0 0 ${dir > 0 ? 1 : 0} ${c + dir * r} ${y1}`
-                     : ` L${x1} ${c - dir * r} A${r} ${r} 0 0 ${dir > 0 ? 1 : 0} ${x1} ${c + dir * r}`;
-        }
-        d += ` L${x2} ${y2}`;
-        own.push(horiz ? { v: false, y: y1, a: Math.min(x1, x2), b: Math.max(x1, x2) }
-                       : { v: true, x: x1, a: Math.min(y1, y2), b: Math.max(y1, y2) });
-      }
-      segs.push(...own);
+      });
       return d;
     });
   }
@@ -942,6 +1000,14 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
+    const checkPipeSizes = (obj, keys, report) => {
+      for (const key of keys) if (Object.hasOwn(obj, key) && (!isNum(obj[key]) || obj[key] < 0)) report(`"${key}" must be a non-negative number.`);
+    };
+    if ('pipeStyle' in L) {
+      const style = L.pipeStyle;
+      if (!style || typeof style !== 'object' || Array.isArray(style)) errors.push('"pipeStyle" must be an object.');
+      else checkPipeSizes(style, ['cornerRadius', 'hopRadius', 'bridgeMerge'], (message) => errors.push(`pipeStyle: ${message}`));
+    }
     const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
@@ -974,6 +1040,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
       if (p.kind && !['pipe', 'wire'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      checkPipeSizes(p, ['radius', 'hopRadius', 'bridgeMerge'], problem);
       if ('pts' in p) {
         if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
         const bad = absolutePipeProblem(p.pts);
@@ -1284,7 +1351,7 @@ aside[hidden]{display:none}
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
-      const paths = HC.routeWithHops(v.pipes || []);
+      const paths = HC.routeWithHops(v.pipes || [], { ...L?.pipeStyle });
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
       const pop = this.$('pop'); if (pop) pop.hidden = true;
