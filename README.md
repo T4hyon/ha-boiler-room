@@ -87,6 +87,8 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
   "w": 110, "h": 240, "label": "DHW 300 l",
   "sensors": { "top": "$dhw_top", "bottom": "$dhw_bottom" },   // any of top / mid / bottom
   "sensorStyle": "badge",                                      // badge (inside) | side | none
+  "sensorPos": { "top": 0.15 },                                 // optional sensor heights (0 = top, 1 = bottom);
+                                                               // defaults top 0.2, mid 0.5, bottom 0.82
   "coils": [ { "t": "$hp_flow", "active": "$hp_dhw" },          // 0, 1 or 2 coils; y/turns/pitch optional
              { "t": "$collector", "active": "$pump_solar", "side": "right" } ],
   "heater": { "power": "$rod_power", "maxPower": 3000 }         // heating rod: "power" (W) -> ring fills by power,
@@ -187,14 +189,21 @@ The designer opens with the demo system (or with your last drawing, which it kee
 browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
 when the drawing has changes that you have not downloaded or copied yet.
 
-![Designer: a new plate heat exchanger selected, with its properties and open ports](docs/designer.jpg)
+![Designer: grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch and sensor positions](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
 
 1. **Import**: *Open…* reads a `layout.json` file (you can also drop the file onto the
    page), *Paste…* takes the JSON text, *Demo* loads the demo system, *New* starts empty.
 2. **Draw**:
-   - Add parts from the palette: click one, or drag it onto the drawing. Drag parts to
-     move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
+   - Add parts from the palette: click one, or drag it onto the drawing. The palette is
+     grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
+     PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
+     *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
+     exchanger, radiator / heating circuit, tap), *Sensors & displays* (temperature badge,
+     pressure gauge) and *Piping & layout* (junction, housing). All sections start open;
+     click a section title to fold it. *Search parts* filters all sections by name (also
+     e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
+   - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
      the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
      add a junction (tee) there; the two halves keep the pipe's route until you move one of
@@ -210,6 +219,17 @@ when the drawing has changes that you have not downloaded or copied yet.
    coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
    nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
    chips and slot labels. Clear a pipe style field to inherit its default.
+   - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
+     rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
+     − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
+     step by one grid unit (coil `turns` by 1), so the result lies on the grid: a coil or tank
+     port moves to the next grid line, even when the value is a fraction of the tank height.
+     The note next to a fraction field shows the distance in drawing units. Switch *steps*
+     to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold
+     <kbd>Alt</kbd> for a single 1 px step. You can still type any value; a decimal comma works too.
+   - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
+     1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
+     style) up or down on the drawing; it snaps to the grid unless *Snap* is off.
 4. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test
    value you can change. Test values are not exported.

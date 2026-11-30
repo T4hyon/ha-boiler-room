@@ -147,7 +147,7 @@ cd dev && docker compose up -d    # real HA on :8123 with the integration mounte
 - When changing the simulator, change **both** `src/sim.js` and `sim.py`.
 - When adding a component type: `components.js` (function + `HC` export + `HC.ports`),
   `panel-core.js` `TYPES` (+ `PROP_KIND` for new prop names), `states.js` (gallery),
-  `designer-model.js` (`TITLES`, `PALETTE`, `SCHEMA`, `defaultProps`), README.
+  `designer-model.js` (`TITLES`, `PALETTE_GROUPS`, `SCHEMA`, `defaultProps`), README.
 
 ## Pitfalls seen so far
 

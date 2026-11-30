@@ -27,13 +27,41 @@
 
   // ------------------------------------------------------------------ component catalogue
   const TITLES = {
-    pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank',
-    hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator', boiler: 'Boiler',
+    pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
+    hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
   };
-  const PALETTE = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'hx', 'boiler', 'heatpump', 'collector', 'radiator',
-    'pv', 'regulator', 'vessel', 'gauge', 'tap', 'badge', 'junction', 'housing'];
+  /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
+  const PALETTE_GROUPS = [
+    { id: 'sources', title: 'Heat & energy sources', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator'] },
+    { id: 'storage', title: 'Storage & vessels', types: ['tank', 'vessel'] },
+    { id: 'pumps', title: 'Pumps', types: ['pump'] },
+    { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2'] },
+    { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
+    { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
+    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
+  ];
+  const PALETTE = PALETTE_GROUPS.flatMap((g) => g.types);
+  // Extra words the palette search finds a part by.
+  const KEYWORDS = {
+    boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
+    tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
+    mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
+    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+  };
+
+  /** Palette sections with the parts that match every word of the query (title, type, keywords or section). */
+  function filterPalette(query) {
+    const words = String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
+    return PALETTE_GROUPS.map((g) => ({
+      ...g,
+      types: g.types.filter((t) => {
+        const text = `${t} ${TITLES[t]} ${KEYWORDS[t] || ''} ${g.title}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      }),
+    })).filter((g) => g.types.length);
+  }
 
   /** Props for a new component. The main inputs get slots named after the id. */
   function defaultProps(type, id) {
@@ -161,6 +189,108 @@
   function fraction(f) {
     const s = Math.max(0, Math.min(1, f)).toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
     return s === '' ? '0' : s;
+  }
+
+  // ------------------------------------------------------------------ position stepping
+  // Steppers in the properties panel move positions in grid units by default, so ports,
+  // coils and sensors stay on the grid lines that pipes snap to; pixel steps move by 1 unit.
+  const EPS = 1e-6;
+  const tidy = (v) => Math.round(v * 1e6) / 1e6;
+  /** The next grid line strictly beyond v in direction dir; an off-grid value lands on the nearest line that way. */
+  function gridStep(v, dir, grid) {
+    const k = v / grid;
+    return tidy((dir < 0 ? Math.ceil(k - EPS) - 1 : Math.floor(k + EPS) + 1) * grid);
+  }
+  /** Clamp v to [lo, hi], keeping to the grid lines inside that range when there are any. */
+  function clampToGrid(v, lo, hi, grid) {
+    if (grid > 0) {
+      const a = Math.ceil(lo / grid - EPS) * grid, b = Math.floor(hi / grid + EPS) * grid;
+      if (a <= b) { lo = a; hi = b; }
+    }
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  /**
+   * One step (dir +1 or -1) of a numeric field. spec.kind:
+   *  coord  - a drawing coordinate: to the next grid line
+   *  length - a size or distance: to the next grid multiple, at least one grid unit (1 in pixel mode)
+   *  count  - a whole number: by 1, at least spec.min
+   *  frac   - a fraction of the span starting at drawing coordinate spec.origin: the absolute
+   *           position goes to the next grid line inside the span; the result is a fraction again
+   * A value that is not a number starts from spec.def. pixel: step by 1 drawing unit instead.
+   */
+  function stepValue(v, dir, spec, { grid = 10, pixel = false } = {}) {
+    dir = dir < 0 ? -1 : 1;
+    if (!isNum(v)) v = isNum(spec.def) ? spec.def : 0;
+    if (!(grid > 0)) pixel = true;
+    const next = (u) => (pixel ? tidy(u + dir) : gridStep(u, dir, grid));
+    switch (spec.kind) {
+      case 'count': return Math.max(isNum(spec.min) ? spec.min : 0, Math.round(v) + dir);
+      case 'length': {
+        const min = pixel ? 1 : grid, n = next(v);
+        return n < min ? (dir > 0 ? min : Math.min(v, min)) : n;
+      }
+      case 'frac': {
+        const { origin, span } = spec;
+        if (!isNum(origin) || !isNum(span) || span <= 0) return v;
+        const cur = origin + span * v, at = clampToGrid(next(cur), origin, origin + span, pixel ? 0 : grid);
+        if (dir * (at - cur) <= EPS) return v; // at the end of the span: no step back the other way
+        return Number(fraction((at - origin) / span));
+      }
+      default: return next(v);
+    }
+  }
+
+  /**
+   * Stepping spec of a numeric prop path ('w', 'coils.0.y', 'sensorPos.top', ...) of a
+   * component, or null when the prop is not a position or size.
+   */
+  function positionSpec(c, path) {
+    if (!isObj(c)) return null;
+    const keys = (Array.isArray(path) ? path : String(path).split('.')).map(String), key = keys.join('.');
+    const p = isObj(c.props) ? c.props : {};
+    if (c.type === 'housing' && (key === 'w' || key === 'h')) return { kind: 'length', def: key === 'w' ? 200 : 120 };
+    if (c.type !== 'tank') return null;
+    const T = HC.tankDefaults;
+    if (key === 'w' || key === 'h') return { kind: 'length', def: T[key] };
+    const body = tankBody(c);
+    const frac = (def) => (body ? { kind: 'frac', def, origin: body.y, span: body.h } : null);
+    if (keys.length === 2 && keys[0] === 'sensorPos' && Object.hasOwn(T.sensorPos, keys[1])) return frac(T.sensorPos[keys[1]]);
+    if (key === 'heater.y') return frac(T.heaterY);
+    if (keys.length === 3 && keys[0] === 'coils' && Array.isArray(p.coils)) {
+      const n = +keys[1];
+      if (!Number.isInteger(n) || n < 0 || n >= p.coils.length) return null;
+      const def = T.coil(isNum(p.h) && p.h > 0 ? p.h : T.h, p.coils.length, n);
+      if (keys[2] === 'y') return frac(def.y);
+      if (keys[2] === 'turns') return { kind: 'count', def: def.turns, min: 1 };
+      if (keys[2] === 'pitch') return { kind: 'length', def: def.pitch };
+    }
+    return null;
+  }
+
+  /** Sensors of a tank in the layout (top, mid, bottom), whether drawn or not. */
+  function tankSensors(c) {
+    const p = isObj(c && c.props) ? c.props : {};
+    if (isObj(p.sensors)) return ['top', 'mid', 'bottom'].filter((k) => k in p.sensors);
+    return Array.isArray(p.temps) ? ['top', 'mid', 'bottom'] : [];
+  }
+
+  /** Drawn sensor indicators of a tank, in drawing coordinates: [{key, f, x, y, w, h}]. */
+  function sensorHandles(c) {
+    if (!isObj(c) || c.type !== 'tank' || !isNum(c.x) || !isNum(c.y)) return [];
+    const p = isObj(c.props) ? c.props : {};
+    const body = tankBody(c);
+    let style = p.sensorStyle;
+    if (!isObj(p.sensors) && Array.isArray(p.temps)) style = style || (p.showTemps === false ? 'none' : 'side');
+    style = style || 'badge';
+    if (!body || (style !== 'badge' && style !== 'side')) return [];
+    const pos = isObj(p.sensorPos) ? p.sensorPos : {};
+    return tankSensors(c).map((key) => {
+      const f = isNum(pos[key]) ? pos[key] : HC.tankDefaults.sensorPos[key], y = body.y + body.h * f;
+      if (style === 'side') return { key, f, x: body.x + body.w + 3, y: y - 10, w: 62, h: 20 };
+      const bw = Math.min(78, body.w - 20);
+      return { key, f, x: body.x + body.w / 2 - bw / 2, y: y - 12, w: bw, h: 24 };
+    });
   }
 
   // ------------------------------------------------------------------ routes
@@ -601,6 +731,77 @@
       return o;
     }
 
+    /**
+     * Step a position or size prop (see positionSpec) one grid unit, or 1 unit with pixel.
+     * from: the value to step from (e.g. typed but not yet applied); default the current one.
+     * Returns the new value, or undefined when the prop is not steppable.
+     */
+    stepProp(id, path, dir, { pixel = false, from, grid = this.grid } = {}) {
+      const spec = positionSpec(this.component(id), path);
+      if (!spec) return undefined;
+      const v = stepValue(from !== undefined ? from : this.getProp(id, path), dir, spec, { grid, pixel });
+      if (Array.isArray(path) ? path[0] === 'sensorPos' : String(path).startsWith('sensorPos.')) {
+        this.setSensorFraction(id, String(Array.isArray(path) ? path[1] : String(path).split('.')[1]), v);
+      } else this.setProp(id, path, v);
+      return v;
+    }
+
+    /** Step a component's x or y to the next grid line (or by 1 with pixel). */
+    stepField(id, key, dir, { pixel = false, from, grid = this.grid } = {}) {
+      const c = this.component(id);
+      if (!c || (key !== 'x' && key !== 'y')) return undefined;
+      const v = stepValue(from !== undefined ? from : c[key], dir, { kind: 'coord', def: 0 }, { grid, pixel });
+      this.setField(id, key, v);
+      return v;
+    }
+
+    /** Set a tank sensor height (fraction of the body; undefined = default). Drops an empty sensorPos. */
+    setSensorFraction(id, key, f) {
+      const c = this.component(id);
+      if (!c) return;
+      const pos = isObj(c.props) && isObj(c.props.sensorPos) ? { ...c.props.sensorPos } : {};
+      if (f === undefined) delete pos[key]; else pos[key] = f;
+      this.setProp(id, 'sensorPos', Object.keys(pos).length ? pos : undefined);
+    }
+
+    /**
+     * Move a tank sensor to drawing height y (a drag): snapped to the grid unless snap is
+     * false, kept inside the tank body. Stores the height as sensorPos[key]; returns it.
+     */
+    dragSensor(id, key, y, { snap = true } = {}) {
+      const c = this.component(id), body = c && c.type === 'tank' ? tankBody(c) : null;
+      if (!body || !isNum(y)) return null;
+      const at = clampToGrid(snap ? this.snap(y) : y, body.y, body.y + body.h, snap ? this.grid : 0);
+      const f = Number(fraction((at - body.y) / body.h));
+      if (this.getProp(id, ['sensorPos', key]) !== f) this.setSensorFraction(id, key, f);
+      return f;
+    }
+
+    /** A pipe end on a tank side ("buffer.left@0.33"): {id, side, f, spec}, else null. */
+    sideEnd(i, end) {
+      const p = this.pipes[i];
+      const m = isObj(p) && typeof p[end] === 'string' ? /^([^.]+)\.(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(p[end]) : null;
+      const c = m && this.component(m[1]), body = c && c.type === 'tank' ? tankBody(c) : null;
+      if (!body || +m[3] > 1) return null;
+      const vertical = m[2] === 'left' || m[2] === 'right';
+      return { id: m[1], side: m[2], f: +m[3], spec: { kind: 'frac', def: +m[3], origin: vertical ? body.y : body.x, span: vertical ? body.h : body.w } };
+    }
+    /** Move a tank side pipe end to fraction f of its side. */
+    setSideEnd(i, end, f) {
+      const s = this.sideEnd(i, end);
+      if (!s || !isNum(f)) return false;
+      this.setPipe(i, end, `${s.id}.${s.side}@${fraction(f)}`);
+      return true;
+    }
+    /** Step a tank side pipe end along its side; returns the new fraction. */
+    stepSideEnd(i, end, dir, { pixel = false, from, grid = this.grid } = {}) {
+      const s = this.sideEnd(i, end);
+      if (!s) return undefined;
+      const f = stepValue(from !== undefined ? from : s.f, dir, s.spec, { grid, pixel });
+      this.setSideEnd(i, end, f);
+      return f;
+    }
+
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
     setField(id, key, value) {
       const c = this.component(id);
@@ -882,6 +1083,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, PALETTE, SCHEMA, COIL_FIELDS, HEATER_FIELDS,
+    TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS,
+    gridStep, stepValue, positionSpec, tankSensors, sensorHandles,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

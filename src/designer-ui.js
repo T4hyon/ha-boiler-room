@@ -22,7 +22,8 @@
     ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1' }) : new D.Editor(DEMO);
   } catch (e) { ed = new D.Editor(DEMO); }
   const test = new D.TestValues();
-  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit' });
+  // pxSteps: position steppers move by 1 px instead of one grid unit
+  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit', pxSteps: false });
   let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
@@ -101,7 +102,7 @@
       const pad = px(5);
       s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
     }
-    if (edit) s += portLayer(comps) + pipeHandles() + junctionHandle();
+    if (edit) s += sensorLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
@@ -143,6 +144,13 @@
     s += `<circle data-h="end" data-k="from" class="h-end" cx="${pts[0][0]}" cy="${pts[0][1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
     s += `<circle data-h="end" data-k="to" class="h-end" cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="${px(9)}" stroke-width="${px(2)}"><title>Drag to another port</title></circle>`;
     return s;
+  }
+
+  /** Drag handles over the sensor indicators of the one selected tank. */
+  function sensorLayer() {
+    const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
+    const active = gesture && gesture.type === 'sensor' ? gesture.key : null;
+    return D.sensorHandles(c).map((s) => `<rect data-h="sensor" data-k="${s.key}" class="h-sensor${s.key === active ? ' on' : ''}" x="${s.x - px(3)}" y="${s.y - px(3)}" width="${s.w + px(6)}" height="${s.h + px(6)}" rx="${px(6) + s.h / 2}" stroke-width="${px(1.5)}"><title>Drag to move the ${s.key} sensor</title></rect>`).join('');
   }
 
   /** Connect handle of the one selected junction: drag it (mouse or touch) to start a pipe there. */
@@ -257,6 +265,12 @@
       schedule();
       return;
     }
+    if (handle && handle.dataset.h === 'sensor') {
+      const c = ed.component(ed.sel[0].slice(2)), s = D.sensorHandles(c).find((q) => q.key === handle.dataset.k);
+      if (s) gesture = { type: 'sensor', id: c.id, key: s.key, y0: s.y + s.h / 2, start: p, started: false };
+      schedule();
+      return;
+    }
     const i = selectedPipe();
     if (handle && i >= 0) {
       const h = handle.dataset.h, k = handle.dataset.k;
@@ -339,6 +353,14 @@
         ed.insertVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
         g.started = true;
       } else ed.moveVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
+    } else if (g.type === 'sensor') {
+      if (!g.started) {
+        if (Math.abs(p[1] - g.start[1]) < px(3)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
+      const f = ed.dragSensor(g.id, g.key, g.y0 + p[1] - g.start[1], { snap: view.snap });
+      if (f != null) hint(`${g.key} sensor at ${f.toFixed(3)} of the tank height`);
     } else if (g.type === 'connect' || g.type === 'end') {
       g.cur = p;
       g.target = dropTarget(p, g.anchor);
@@ -353,11 +375,11 @@
     if (!g) return;
     if (g.type === 'pinch') { if (pointers.size < 2) gesture = null; return; }
     gesture = null;
-    if (cancelled) { if (['move', 'via', 'seg'].includes(g.type)) ed.cancelGesture(); schedule(); return; }
+    if (cancelled) { if (['move', 'via', 'seg', 'sensor'].includes(g.type)) ed.cancelGesture(); schedule(); return; }
     if (g.type === 'move') {
       ed.endGesture();
       if (!g.moved && !g.shift) ed.sel = [g.key];
-    } else if ((g.type === 'via' || g.type === 'seg') && g.started) ed.endGesture();
+    } else if ((g.type === 'via' || g.type === 'seg' || g.type === 'sensor') && g.started) ed.endGesture();
     else if (g.type === 'connect') {
       if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
@@ -387,7 +409,7 @@
     const k = hover && hover.kind;
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
-      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : ''}; Shift+click adds to the selection.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.sensorHandles(hover.c).length ? '; select it to drag its sensors up or down' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
     if ((k === 'port' ? hover.ref : null) !== prev) schedule();
@@ -427,11 +449,20 @@
     badge: () => HC.badge({ t: 45 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
   };
-  $('palette').innerHTML = `<h4>Add</h4>${D.PALETTE.map((type) => {
+  const palButtons = new Map(D.PALETTE.map((type) => {
     let icon = '';
     try { icon = (THUMB[type] || (() => HC[type]({})))(); } catch (e) { icon = ''; }
-    return `<button class="pal" data-type="${type}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[type])}</span></button>`;
-  }).join('')}`;
+    return [type, `<button class="pal" data-type="${type}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[type])}</span></button>`];
+  }));
+  $('palette').innerHTML = `<h4>Add</h4><input type="search" id="pal-q" placeholder="Search parts" aria-label="Search parts" autocomplete="off" spellcheck="false"><div id="pal-list"></div>`;
+  function renderPalette() {
+    const q = $('pal-q').value.trim(), groups = D.filterPalette(q);
+    $('pal-list').innerHTML = groups.length ? groups.map((g) => `<details class="psec" open><summary>${esc(g.title)}</summary><div class="pitems">${g.types.map((t) => palButtons.get(t)).join('')}</div></details>`).join('')
+      : '<p class="help pnone">No parts match.</p>';
+  }
+  renderPalette();
+  $('pal-q').addEventListener('input', renderPalette);
+  $('pal-q').addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && ev.target.value) { ev.target.value = ''; renderPalette(); } });
 
   $('palette').addEventListener('pointerdown', (ev) => {
     const btn = ev.target.closest('.pal');
@@ -469,7 +500,7 @@
   });
 
   // ------------------------------------------------------------------ side panel
-  const handlers = new Map(), actions = new Map();
+  const handlers = new Map(), actions = new Map(), steps = new Map();
   let sideKey = '';
 
   function fmtValue(v) { return v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v); }
@@ -515,6 +546,48 @@
     }
     return `<div class="f"><label for="${id}" title="${esc(label)}">${esc(label)}</label>${input}</div>`;
   }
+  /**
+   * Number field with − / + buttons. The buttons, the arrow keys and the mouse wheel (while
+   * the field has focus) call step(from, dir, pixel): one grid unit, or 1 px in pixel mode or
+   * with Alt held. from is the typed number, or undefined to step the stored value.
+   */
+  function stepper(label, value, commit, step, { def, note = '', noteTip = '' } = {}) {
+    const k = `f${fieldNo++}`, id = `in-${k}`;
+    const typed = (el) => { const s = el.value.trim(); return s === '' ? undefined : Number(s.replace(',', '.')); };
+    handlers.set(k, (el) => {
+      const n = typed(el);
+      if (n !== undefined && !isFinite(n)) throw new Error(`"${el.value.trim()}" is not a number.`);
+      commit(n);
+    });
+    steps.set(k, (el, dir, alt) => {
+      const n = typed(el);
+      step(isNum(n) && !(isNum(value) && n === value) ? n : undefined, dir, view.pxSteps || alt);
+    });
+    const tip = view.pxSteps ? 'Steps by 1 px (switch to grid steps above)' : `Steps by one grid unit (${view.grid}); hold Alt for 1 px`;
+    const ph = value !== undefined && !isNum(value) ? fmtValue(value) : isNum(def) ? `${def} (default)` : '';
+    return `<div class="f"><label for="${id}" title="${esc(label)}">${esc(label)}</label><span class="stepper" title="${esc(tip)}">`
+      + `<input type="text" inputmode="decimal" id="${id}" data-k="${k}" data-step="${k}" value="${isNum(value) ? value : ''}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false">`
+      + `<button type="button" data-step="${k}" data-dir="-1" tabindex="-1" aria-label="Step down">−</button><button type="button" data-step="${k}" data-dir="1" tabindex="-1" aria-label="Step up">+</button>`
+      + `${note ? `<span class="unit" title="${esc(noteTip)}">${esc(note)}</span>` : ''}</span></div>`;
+  }
+  /** Stepper for a position or size prop of component c (see HPDesigner.positionSpec); a plain number field for any other number prop. */
+  function propStepper(c, path, label) {
+    const id = c.id, spec = D.positionSpec(c, path), value = ed.getProp(id, path);
+    const commit = path[0] === 'sensorPos' ? (v) => ed.setSensorFraction(id, path[1], v) : (v) => ed.setProp(id, path, v);
+    if (!spec) return field(label, 'num', value, commit);
+    return stepper(label, value, commit, (from, dir, pixel) => ed.stepProp(id, path, dir, { pixel, from, grid: view.grid }),
+      { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body' });
+  }
+  /** A fraction field's distance from the start of its span, in drawing units. */
+  function offsetNote(spec, v) {
+    const f = isNum(v) ? v : spec.def;
+    return isNum(f) ? `${Math.round(spec.span * f * 10) / 10} px` : '';
+  }
+  /** Grid / 1 px switch for the steppers. */
+  function stepMode() {
+    const set = (v) => () => { view.pxSteps = v; };
+    return `<div class="f"><label title="How − / +, arrow keys and the wheel step positions and sizes">steps</label><span class="seg mini" title="Grid steps keep ports, coils and sensors on the grid. Alt steps 1 px once.">${action(`Grid (${view.grid})`, set(false), view.pxSteps ? '' : 'on')}${action('1 px', set(true), view.pxSteps ? 'on' : '')}</span></div>`;
+  }
   function action(label, fn, cls = '') {
     const k = `a${fieldNo++}`;
     actions.set(k, fn);
@@ -534,10 +607,10 @@
 
   function renderSide() {
     const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#props') ? document.activeElement.id : null;
-    const key = `${view.mode}|${ed.version}|${ed.sel.join()}|${testRev}`;
+    const key = `${view.mode}|${view.grid}|${view.pxSteps}|${ed.version}|${ed.sel.join()}|${testRev}`;
     if (key === sideKey) return;
     sideKey = key;
-    handlers.clear(); actions.clear(); fieldNo = 0;
+    handlers.clear(); actions.clear(); steps.clear(); fieldNo = 0;
     const slots = [...test.slots.keys()].sort();
     $('dl-slots').innerHTML = slots.map((s) => `<option value="$${esc(s)}">`).join('');
     $('dl-ports').innerHTML = ed.components.flatMap((c) => D.portList(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
@@ -557,10 +630,37 @@
     try { fn(ev.target); } catch (e) { flash(e.message, true); sideKey = ''; }
     schedule();
   });
+  function doStep(k, dir, alt) {
+    const fn = steps.get(k), el = fn && $('props').querySelector(`input[data-step="${k}"]`);
+    if (!el) return;
+    const a = document.activeElement;
+    if (a !== el && $('props').contains(a)) a.blur();
+    try { fn(el, dir, alt); delete el.dataset.k; } catch (e) { flash(e.message, true); }
+    sideKey = '';
+    schedule();
+  }
   $('props').addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
+    if ((ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && ev.target.dataset && ev.target.dataset.step) {
+      ev.preventDefault();
+      doStep(ev.target.dataset.step, ev.key === 'ArrowUp' ? 1 : -1, ev.altKey);
+    }
   });
+  let wheelSum = 0;
+  $('props').addEventListener('wheel', (ev) => {
+    const el = ev.target;
+    if (!el.dataset || !el.dataset.step || el.tagName !== 'INPUT' || document.activeElement !== el) return;
+    ev.preventDefault();
+    wheelSum += ev.deltaMode ? ev.deltaY * 40 : ev.deltaY;
+    if (Math.abs(wheelSum) < 40) return;
+    const dir = wheelSum < 0 ? 1 : -1;
+    wheelSum = 0;
+    doStep(el.dataset.step, dir, ev.altKey);
+  }, { passive: false });
+  $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step]')) ev.preventDefault(); });
   $('props').addEventListener('click', (ev) => {
+    const s = ev.target.closest('button[data-step]');
+    if (s) { doStep(s.dataset.step, +s.dataset.dir, ev.altKey); return; }
     const b = ev.target.closest('[data-act]');
     if (!b) return;
     const fn = actions.get(b.dataset.act);
@@ -612,11 +712,16 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
     const set = (path) => (v) => ed.setProp(id, path, v);
     let h = `<h3>${esc(D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
     h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
-    h += field('x', 'num', c.x, (v) => ed.setField(id, 'x', v === undefined ? 0 : v));
-    h += field('y', 'num', c.y, (v) => ed.setField(id, 'y', v === undefined ? 0 : v));
+    h += stepMode();
+    for (const key of ['x', 'y']) {
+      h += stepper(key, c[key], (v) => ed.setField(id, key, v === undefined ? 0 : v),
+        (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
+    }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
-    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) h += field(path, kind, ed.getProp(id, path), set(path), opt);
+    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
+      h += kind === 'num' ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
+    }
     if (c.type === 'tank') h += tankExtras(c, props);
     const ports = D.portList(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
@@ -630,20 +735,35 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
   function tankExtras(c, props) {
     const id = c.id;
     const coils = Array.isArray(props.coils) ? props.coils : [];
-    let h = `<h4>Coils</h4>`;
+    const sensors = D.tankSensors(c);
+    let h = '';
+    if (sensors.length) {
+      h += '<h4>Sensor positions</h4>';
+      for (const k of sensors) h += propStepper(c, ['sensorPos', k], k);
+      h += `<p class="help">Height in the tank: 0 = top, 1 = bottom (<code>sensorPos</code>).${D.sensorHandles(c).length ? ' Or drag a sensor up or down on the drawing.' : ''}</p>`;
+    }
+    h += `<h4>Coils</h4>`;
     coils.forEach((coil, n) => {
       h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
         const next = coils.filter((_, k) => k !== n);
         ed.setProp(id, 'coils', next.length ? next : undefined);
       }, 'danger')}</div>`;
-      for (const [key, kind, opt] of D.COIL_FIELDS) h += field(key, kind, isObj(coil) ? coil[key] : undefined, (v) => ed.setProp(id, ['coils', n, key], v), opt);
+      for (const [key, kind, opt] of D.COIL_FIELDS) {
+        const path = ['coils', n, key];
+        h += kind === 'num' ? propStepper(c, path, key) : field(key, kind, isObj(coil) ? coil[key] : undefined, (v) => ed.setProp(id, path, v), opt);
+      }
       h += '</div>';
     });
     h += `<div class="acts">${action('Add coil', () => ed.setProp(id, 'coils', [...coils, { side: 'left' }]))}</div>`;
     const heater = isObj(props.heater) ? props.heater : null;
     h += `<h4>Heating rod</h4>`;
     h += field('fitted', 'bool', !!heater, (v) => ed.setProp(id, 'heater', v ? { power: `$${id}_rod_power`, maxPower: 3000 } : undefined), false);
-    if (heater) for (const [key, kind, opt] of D.HEATER_FIELDS) h += field(key, kind, heater[key], (v) => ed.setProp(id, ['heater', key], v), opt);
+    if (heater) {
+      for (const [key, kind, opt] of D.HEATER_FIELDS) {
+        const path = ['heater', key];
+        h += kind === 'num' ? propStepper(c, path, key) : field(key, kind, heater[key], (v) => ed.setProp(id, path, v), opt);
+      }
+    }
     return h;
   }
 
@@ -657,6 +777,14 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
     else {
       h += field('from', 'ports', p.from, set('from'));
       h += field('to', 'ports', p.to, set('to'));
+      const sides = ['from', 'to'].map((end) => [end, ed.sideEnd(i, end)]).filter(([, s]) => s);
+      if (sides.length) h += stepMode();
+      for (const [end, s] of sides) {
+        h += stepper(`${end} position`, s.f, (v) => {
+          if (!isNum(v) || v < 0 || v > 1) throw new Error('A tank side position is a fraction from 0 to 1.');
+          ed.setSideEnd(i, end, v);
+        }, (from, dir, pixel) => ed.stepSideEnd(i, end, dir, { pixel, from, grid: view.grid }), { note: offsetNote(s.spec, s.f), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+      }
     }
     h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'wire']);
     if (!wire) h += field('t (temperature)', 'bind', p.t, set('t'));
@@ -854,7 +982,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
     else if (mod) handled = false;
     else if (key === 'delete' || key === 'backspace') ed.deleteSelection();
-    else if (key === 'escape') { if (gesture) { if (['move', 'via', 'seg'].includes(gesture.type)) ed.cancelGesture(); gesture = null; } else ed.sel = []; } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
+    else if (key === 'escape') { if (gesture) { if (['move', 'via', 'seg', 'sensor'].includes(gesture.type)) ed.cancelGesture(); gesture = null; } else ed.sel = []; } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
     else if (key === 'm') comps.forEach((id) => ed.mirror(id));
     else if (key === 't') setMode(view.mode === 'test' ? 'edit' : 'test');
     else if (ev.key.startsWith('Arrow') && comps.length) {
