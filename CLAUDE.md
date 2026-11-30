@@ -18,7 +18,7 @@ visible steps, then verify with screenshots before moving on.
 ```
 /config/heating_panel/panel.json    project: tabs -> drawing ids, home, nav settings, header
 /config/heating_panel/drawings/*.json  one drawing per file (components, pipes, slots). NO entity ids.
-  (or a plain layout.json = one drawing, used while panel.json is absent)
+  (or a plain layout.json = one drawing, used while panel.json is absent or is the demo project, "demo": true)
             +
 bindings (slot -> entity_id)        assigned in the panel's setup mode, stored via HA Store
             +
