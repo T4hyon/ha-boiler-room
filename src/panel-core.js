@@ -29,6 +29,14 @@
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
+    const checkPipeSizes = (obj, keys, report) => {
+      for (const key of keys) if (Object.hasOwn(obj, key) && (!isNum(obj[key]) || obj[key] < 0)) report(`"${key}" must be a non-negative number.`);
+    };
+    if ('pipeStyle' in L) {
+      const style = L.pipeStyle;
+      if (!style || typeof style !== 'object' || Array.isArray(style)) errors.push('"pipeStyle" must be an object.');
+      else checkPipeSizes(style, ['cornerRadius', 'hopRadius', 'bridgeMerge'], (message) => errors.push(`pipeStyle: ${message}`));
+    }
     const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
@@ -61,6 +69,7 @@
       const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
       if (p.kind && !['pipe', 'wire'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      checkPipeSizes(p, ['radius', 'hopRadius', 'bridgeMerge'], problem);
       if ('pts' in p) {
         if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
         const bad = absolutePipeProblem(p.pts);
@@ -371,7 +380,7 @@ aside[hidden]{display:none}
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
-      const paths = HC.routeWithHops(v.pipes || []);
+      const paths = HC.routeWithHops(v.pipes || [], { ...L?.pipeStyle });
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
       this._sig = {};
       const pop = this.$('pop'); if (pop) pop.hidden = true;
