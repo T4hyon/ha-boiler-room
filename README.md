@@ -186,9 +186,9 @@ when the drawing has changes that you have not downloaded or copied yet.
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
      *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
      exchanger, radiator / heating circuit, tap), *Sensors & displays* (temperature badge,
-     pressure gauge) and *Piping & layout* (junction, housing). Click a section title to
-     fold it; the designer remembers folded sections. *Search parts* filters all sections
-     by name (also e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
+     pressure gauge) and *Piping & layout* (junction, housing). All sections start open;
+     click a section title to fold it. *Search parts* filters all sections by name (also
+     e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
    - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
      the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to

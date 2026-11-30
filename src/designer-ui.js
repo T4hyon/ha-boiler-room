@@ -10,7 +10,6 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view';
-  const LS_PALETTE = 'hp-designer-palette';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -455,26 +454,15 @@
     try { icon = (THUMB[type] || (() => HC[type]({})))(); } catch (e) { icon = ''; }
     return [type, `<button class="pal" data-type="${type}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[type])}</span></button>`];
   }));
-  // Collapsed sections are remembered; while searching, every section with a match is open.
-  const palState = Object.assign({ closed: [] }, safeParse(store.get(LS_PALETTE)) || {});
-  if (!Array.isArray(palState.closed)) palState.closed = [];
   $('palette').innerHTML = `<h4>Add</h4><input type="search" id="pal-q" placeholder="Search parts" aria-label="Search parts" autocomplete="off" spellcheck="false"><div id="pal-list"></div>`;
   function renderPalette() {
     const q = $('pal-q').value.trim(), groups = D.filterPalette(q);
-    $('pal-list').innerHTML = groups.length ? groups.map((g) => `<details class="psec" data-g="${g.id}" ${q || !palState.closed.includes(g.id) ? 'open' : ''}><summary>${esc(g.title)}</summary><div class="pitems">${g.types.map((t) => palButtons.get(t)).join('')}</div></details>`).join('')
+    $('pal-list').innerHTML = groups.length ? groups.map((g) => `<details class="psec" open><summary>${esc(g.title)}</summary><div class="pitems">${g.types.map((t) => palButtons.get(t)).join('')}</div></details>`).join('')
       : '<p class="help pnone">No parts match.</p>';
   }
   renderPalette();
   $('pal-q').addEventListener('input', renderPalette);
   $('pal-q').addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && ev.target.value) { ev.target.value = ''; renderPalette(); } });
-  $('pal-list').addEventListener('toggle', (ev) => { // toggle does not bubble; this listener captures it
-    const sec = ev.target.closest && ev.target.closest('.psec');
-    if (!sec || $('pal-q').value.trim()) return;
-    const closed = new Set(palState.closed);
-    if (sec.open) closed.delete(sec.dataset.g); else closed.add(sec.dataset.g);
-    palState.closed = [...closed];
-    store.set(LS_PALETTE, JSON.stringify(palState));
-  }, true);
 
   $('palette').addEventListener('pointerdown', (ev) => {
     const btn = ev.target.closest('.pal');
@@ -581,10 +569,11 @@
       + `<button type="button" data-step="${k}" data-dir="-1" tabindex="-1" aria-label="Step down">−</button><button type="button" data-step="${k}" data-dir="1" tabindex="-1" aria-label="Step up">+</button>`
       + `${note ? `<span class="unit" title="${esc(noteTip)}">${esc(note)}</span>` : ''}</span></div>`;
   }
-  /** Stepper for a position or size prop of component c (see HPDesigner.positionSpec). */
+  /** Stepper for a position or size prop of component c (see HPDesigner.positionSpec); a plain number field for any other number prop. */
   function propStepper(c, path, label) {
     const id = c.id, spec = D.positionSpec(c, path), value = ed.getProp(id, path);
     const commit = path[0] === 'sensorPos' ? (v) => ed.setSensorFraction(id, path[1], v) : (v) => ed.setProp(id, path, v);
+    if (!spec) return field(label, 'num', value, commit);
     return stepper(label, value, commit, (from, dir, pixel) => ed.stepProp(id, path, dir, { pixel, from, grid: view.grid }),
       { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body' });
   }
@@ -617,7 +606,7 @@
 
   function renderSide() {
     const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#props') ? document.activeElement.id : null;
-    const key = `${view.mode}|${ed.version}|${ed.sel.join()}|${testRev}`;
+    const key = `${view.mode}|${view.grid}|${view.pxSteps}|${ed.version}|${ed.sel.join()}|${testRev}`;
     if (key === sideKey) return;
     sideKey = key;
     handlers.clear(); actions.clear(); steps.clear(); fieldNo = 0;
@@ -721,7 +710,7 @@ ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      h += kind === 'num' && D.positionSpec(c, path) ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
+      h += kind === 'num' ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
     }
     if (c.type === 'tank') h += tankExtras(c, props);
     const ports = D.portList(c), conn = ed.connections();
@@ -751,7 +740,7 @@ ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
       }, 'danger')}</div>`;
       for (const [key, kind, opt] of D.COIL_FIELDS) {
         const path = ['coils', n, key];
-        h += kind === 'num' && D.positionSpec(c, path) ? propStepper(c, path, key) : field(key, kind, isObj(coil) ? coil[key] : undefined, (v) => ed.setProp(id, path, v), opt);
+        h += kind === 'num' ? propStepper(c, path, key) : field(key, kind, isObj(coil) ? coil[key] : undefined, (v) => ed.setProp(id, path, v), opt);
       }
       h += '</div>';
     });
@@ -762,7 +751,7 @@ ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
     if (heater) {
       for (const [key, kind, opt] of D.HEATER_FIELDS) {
         const path = ['heater', key];
-        h += kind === 'num' && D.positionSpec(c, path) ? propStepper(c, path, key) : field(key, kind, heater[key], (v) => ed.setProp(id, path, v), opt);
+        h += kind === 'num' ? propStepper(c, path, key) : field(key, kind, heater[key], (v) => ed.setProp(id, path, v), opt);
       }
     }
     return h;
