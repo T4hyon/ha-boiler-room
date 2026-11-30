@@ -175,7 +175,7 @@ The designer opens with the demo system (or with your last drawing, which it kee
 browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
 when the drawing has changes that you have not downloaded or copied yet.
 
-![Designer: a new plate heat exchanger selected, with its properties and open ports](docs/designer.jpg)
+![Designer: grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch and sensor positions](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
 
 1. **Import**: *Open…* reads a `layout.json` file (you can also drop the file onto the
