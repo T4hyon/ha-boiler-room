@@ -23,7 +23,7 @@
   } catch (e) { ed = new D.Editor(DEMO); }
   const test = new D.TestValues();
   // pxSteps: position steppers move by 1 px instead of one grid unit
-  const view = Object.assign({ zoom: 1, grid: 10, snap: true, pxSteps: false }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit' });
+  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit', pxSteps: false });
   let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
@@ -63,7 +63,7 @@
     document.body.classList.toggle('test', view.mode === 'test');
     renderToolbar();
     if (!gesture) { renderSide(); renderIssues(); }
-    store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap, pxSteps: view.pxSteps }));
+    store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
   }
 
   function scene(W, H) {
@@ -553,14 +553,15 @@
    */
   function stepper(label, value, commit, step, { def, note = '', noteTip = '' } = {}) {
     const k = `f${fieldNo++}`, id = `in-${k}`;
+    const typed = (el) => { const s = el.value.trim(); return s === '' ? undefined : Number(s.replace(',', '.')); };
     handlers.set(k, (el) => {
-      const s = el.value.trim(), n = Number(s);
-      if (s !== '' && !isFinite(n)) throw new Error(`"${s}" is not a number.`);
-      commit(s === '' ? undefined : n);
+      const n = typed(el);
+      if (n !== undefined && !isFinite(n)) throw new Error(`"${el.value.trim()}" is not a number.`);
+      commit(n);
     });
     steps.set(k, (el, dir, alt) => {
-      const s = el.value.trim(), n = Number(s);
-      step(s !== '' && isFinite(n) && !(isNum(value) && n === value) ? n : undefined, dir, view.pxSteps || alt);
+      const n = typed(el);
+      step(isNum(n) && !(isNum(value) && n === value) ? n : undefined, dir, view.pxSteps || alt);
     });
     const tip = view.pxSteps ? 'Steps by 1 px (switch to grid steps above)' : `Steps by one grid unit (${view.grid}); hold Alt for 1 px`;
     const ph = value !== undefined && !isNum(value) ? fmtValue(value) : isNum(def) ? `${def} (default)` : '';
@@ -632,7 +633,9 @@
   function doStep(k, dir, alt) {
     const fn = steps.get(k), el = fn && $('props').querySelector(`input[data-step="${k}"]`);
     if (!el) return;
-    try { fn(el, dir, alt); } catch (e) { flash(e.message, true); }
+    const a = document.activeElement;
+    if (a !== el && $('props').contains(a)) a.blur();
+    try { fn(el, dir, alt); delete el.dataset.k; } catch (e) { flash(e.message, true); }
     sideKey = '';
     schedule();
   }
@@ -654,6 +657,7 @@
     wheelSum = 0;
     doStep(el.dataset.step, dir, ev.altKey);
   }, { passive: false });
+  $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step]')) ev.preventDefault(); });
   $('props').addEventListener('click', (ev) => {
     const s = ev.target.closest('button[data-step]');
     if (s) { doStep(s.dataset.step, +s.dataset.dir, ev.altKey); return; }

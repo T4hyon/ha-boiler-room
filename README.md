@@ -210,8 +210,8 @@ when the drawing has changes that you have not downloaded or copied yet.
      step by one grid unit, so the result lies on the grid: a coil or tank port moves to
      the next grid line, even when the value is a fraction of the tank height. The note next to
      the field shows the distance in drawing units. Switch *steps* to *1 px* for
-     pixel-precise steps, or hold <kbd>Alt</kbd> for a single 1 px step. You can still
-     type any value.
+     pixel-precise steps (each visit starts with grid steps), or hold <kbd>Alt</kbd> for a
+     single 1 px step. You can still type any value; a decimal comma works too.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor badge up or down on
      the drawing; it snaps to the grid unless *Snap* is off.

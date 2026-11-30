@@ -228,7 +228,7 @@
       case 'count': return Math.max(isNum(spec.min) ? spec.min : 0, Math.round(v) + dir);
       case 'length': {
         const min = pixel ? 1 : grid, n = next(v);
-        return n < min ? Math.min(v, min) : n;
+        return n < min ? (dir > 0 ? min : Math.min(v, min)) : n;
       }
       case 'frac': {
         const { origin, span } = spec;

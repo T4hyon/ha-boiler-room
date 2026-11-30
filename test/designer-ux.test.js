@@ -70,6 +70,9 @@ test('grid steps land on the next grid line; pixel steps move by 1', () => {
   assert.equal(stepValue(10, -1, len), 10, 'a length stays at least one grid unit');
   assert.equal(stepValue(5, -1, len), 5, 'and never grows when stepped down');
   assert.equal(stepValue(1, -1, len, { pixel: true }), 1);
+  assert.equal(stepValue(-5, 1, len), 10, 'stepping up from below the minimum reaches it');
+  assert.equal(stepValue(0, 1, len), 10);
+  assert.equal(stepValue(-5, 1, len, { pixel: true }), 1);
   assert.equal(stepValue('$x', 1, len), 20, 'a binding steps from the default');
 
   const count = { kind: 'count', def: 3, min: 1 };
