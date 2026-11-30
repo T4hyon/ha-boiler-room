@@ -1,4 +1,4 @@
-"""Holds layout, bindings and options; notifies open panels on changes."""
+"""Holds layout, bindings, panel settings and options; notifies open panels on changes."""
 from __future__ import annotations
 
 import json
@@ -18,6 +18,7 @@ from .const import (
     CONF_TEMP_UNIT,
     CONF_TITLE,
     DEFAULT_LAYOUT_FILE,
+    DEFAULT_SETTINGS,
     DEFAULT_TITLE,
     SIGNAL_UPDATED,
     STORAGE_KEY,
@@ -38,6 +39,7 @@ class PanelManager:
         self.layout: dict | None = None
         self.errors: list[str] = []
         self.bindings: dict[str, str] = {}
+        self.settings: dict[str, bool] = dict(DEFAULT_SETTINGS)
         self.sim: HeatingSim | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
@@ -54,6 +56,11 @@ class PanelManager:
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         self.bindings = dict((stored or {}).get("bindings", {}))
+        saved = (stored or {}).get("settings")
+        saved = saved if isinstance(saved, dict) else {}
+        self.settings = {
+            k: saved[k] if isinstance(saved.get(k), bool) else default for k, default in DEFAULT_SETTINGS.items()
+        }
         if self.sim is not None and not self.bindings:
             # first start with the simulator: pre-assign the simulated entities
             self.bindings = await self.hass.async_add_executor_job(
@@ -95,8 +102,15 @@ class PanelManager:
         await self._save()
         self.notify()
 
+    # ---------------------------------------------------------------- panel settings
+    async def async_set_settings(self, changes: dict[str, bool]) -> None:
+        """Change panel settings (known keys only) and notify open panels."""
+        self.settings.update({k: bool(v) for k, v in changes.items() if k in DEFAULT_SETTINGS})
+        await self._save()
+        self.notify()
+
     async def _save(self) -> None:
-        await self._store.async_save({"bindings": self.bindings})
+        await self._store.async_save({"bindings": self.bindings, "settings": self.settings})
 
     # ---------------------------------------------------------------- state for the panel
     def units(self) -> dict[str, str]:
@@ -117,6 +131,7 @@ class PanelManager:
             "layout_file": self.layout_file,
             "layout": self.layout,
             "bindings": self.bindings,
+            "settings": dict(self.settings),
             "errors": self.errors,
         }
 

@@ -404,6 +404,28 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.panel())
         self.assertNotIn(DOMAIN, self.hass.data)
 
+    async def test_panel_settings_reach_open_panels_and_survive_a_reload(self):
+        conn = FakeConnection()
+        self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": 3})
+        self.assertEqual(conn.events[-1]["settings"], {"tabs": True, "gates": True, "tiles": True})
+
+        await self.hass.ws_commands["heating_panel/set_settings"](self.hass, conn, {"id": 4, "tabs": False, "tiles": False})
+        self.assertIn(4, conn.results)
+        self.assertEqual(conn.events[-1]["settings"], {"tabs": False, "gates": True, "tiles": False})
+        stored = self.hass.storage["heating_panel.bindings"]
+        self.assertEqual(stored["settings"], {"tabs": False, "gates": True, "tiles": False})
+        self.assertIn("bindings", stored)
+
+        await self.update_options({"title": "Boiler room"})
+        self.assertEqual(conn.events[-1]["settings"], {"tabs": False, "gates": True, "tiles": False})
+
+    async def test_unknown_or_malformed_stored_settings_fall_back_to_the_defaults(self):
+        self.hass.storage["heating_panel.bindings"] = {"bindings": {"a": "sensor.a"}, "settings": {"tabs": "no", "gates": False, "x": True}}
+        self.assertTrue(await self.hass.config_entries.async_reload(self.entry.entry_id))
+        snapshot = self.hass.data[DOMAIN].snapshot()
+        self.assertEqual(snapshot["settings"], {"tabs": True, "gates": False, "tiles": True})
+        self.assertEqual(snapshot["bindings"], {"a": "sensor.a"})
+
 
 if __name__ == "__main__":
     unittest.main()

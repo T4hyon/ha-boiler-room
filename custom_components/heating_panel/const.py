@@ -20,6 +20,9 @@ PRESSURE_UNITS = ["auto", "bar", "psi"]
 DEFAULT_TITLE = "Heating"
 DEFAULT_LAYOUT_FILE = "heating_panel/layout.json"
 
+# Panel settings stored with the bindings: how users move between the layout's views.
+DEFAULT_SETTINGS = {"tabs": True, "gates": True, "tiles": True}
+
 STORAGE_KEY = f"{DOMAIN}.bindings"
 STORAGE_VERSION = 1
 SIGNAL_UPDATED = f"{DOMAIN}_updated"

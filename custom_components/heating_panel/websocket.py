@@ -7,7 +7,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, SIGNAL_UPDATED
+from .const import DEFAULT_SETTINGS, DOMAIN, SIGNAL_UPDATED
 
 
 def _mgr(hass: HomeAssistant):
@@ -20,6 +20,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_set_binding)
     websocket_api.async_register_command(hass, ws_reload)
+    websocket_api.async_register_command(hass, ws_set_settings)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "heating_panel/get"})
@@ -73,4 +74,22 @@ async def ws_reload(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
         return
     await mgr.async_load_layout()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "heating_panel/set_settings",
+        **{vol.Optional(key): bool for key in DEFAULT_SETTINGS},
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_settings(hass, connection, msg):
+    """Panel settings (navigation: tabs, gates, tiles); shared by all users."""
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    await mgr.async_set_settings({key: msg[key] for key in DEFAULT_SETTINGS if key in msg})
     connection.send_result(msg["id"])

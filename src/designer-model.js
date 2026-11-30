@@ -31,6 +31,7 @@
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
+    gate: 'Gate (pipe to another view)', tile: 'Tile (view summary)',
   };
   /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
   const PALETTE_GROUPS = [
@@ -41,6 +42,7 @@
     { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
     { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
+    { id: 'views', title: 'Views & navigation', types: ['gate', 'tile'] },
   ];
   const PALETTE = PALETTE_GROUPS.flatMap((g) => g.types);
   // Extra words the palette search finds a part by.
@@ -49,6 +51,7 @@
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+    gate: 'link off-page connector', tile: 'card overview summary link',
   };
 
   /** Palette sections with the parts that match every word of the query (title, type, keywords or section). */
@@ -84,6 +87,8 @@
       case 'tap': return { flow: s('_flow') };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
+      case 'gate': return { dir: 'right' };
+      case 'tile': return { rows: [{ label: 'Temperature', value: s('_t') }] };
       default: return null;
     }
   }
@@ -114,12 +119,16 @@
     badge: [['t', 'bind'], ['name', 'text']],
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
+    gate: [['view', 'view'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
+    tile: [['view', 'view'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
+  /** Fields of one tile row (props.rows[i]). */
+  const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && c.type === 'pump';
+  const canRotate = (c) => !!c && (c.type === 'pump' || c.type === 'gate');
   const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
@@ -343,7 +352,25 @@
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renameSlots(x, rename)]));
   }
 
+  /** A view id from a title: "Heating – central station" -> "heating-central-station". */
+  function slugify(title) {
+    return String(title == null ? '' : title).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'view';
+  }
+  /** A drawing with its auto bends turned into plain points (as exported). */
+  function stripAuto(v) {
+    if (!isObj(v) || !Array.isArray(v.pipes) || !v.pipes.some(hasAuto)) return v;
+    return { ...v, pipes: v.pipes.map((p) => (hasAuto(p) ? { ...p, via: p.via.map((q) => (isAuto(q) ? [q[0], q[1]] : q)) } : p)) };
+  }
+  let docCount = 0;
+
   // ------------------------------------------------------------------ editor
+  /**
+   * Edits one layout file. A layout with "views" holds several drawings; the editor works on
+   * one of them at a time (the current view). Components, pipes and every drawing edit refer
+   * to the current view; slots, header and slot labels are shared by all views. A layout
+   * without views is a single drawing and is exported unchanged until a view is added.
+   */
   class Editor {
     constructor(layout, opts) {
       this.grid = 10;
@@ -354,12 +381,27 @@
     /**
      * Replace the document (import). Throws on layouts the editor cannot work with.
      * unsaved: the layout exists nowhere else yet (e.g. restored from the browser).
+     * view: the view to open (default: the home view).
      */
-    load(L, { unsaved = false } = {}) {
+    load(L, { unsaved = false, view } = {}) {
       if (!isObj(L)) throw new Error('Layout must be a JSON object.');
-      if (!Array.isArray(L.components)) throw new Error('"components" is missing or not a list.');
-      if (L.pipes != null && !Array.isArray(L.pipes)) throw new Error('"pipes" must be a list.');
+      if ('views' in L) {
+        if (!Array.isArray(L.views) || !L.views.length) throw new Error('"views" must be a non-empty list.');
+        const ids = new Set();
+        L.views.forEach((v, i) => {
+          if (!isObj(v)) throw new Error(`views[${i}] is not an object.`);
+          if (typeof v.id !== 'string' || !v.id || ids.has(v.id)) throw new Error(`views[${i}] needs a unique "id".`);
+          ids.add(v.id);
+          if (!Array.isArray(v.components)) throw new Error(`views[${i}] "${v.id}": "components" is missing or not a list.`);
+          if (v.pipes != null && !Array.isArray(v.pipes)) throw new Error(`views[${i}] "${v.id}": "pipes" must be a list.`);
+        });
+      } else {
+        if (!Array.isArray(L.components)) throw new Error('"components" is missing or not a list.');
+        if (L.pipes != null && !Array.isArray(L.pipes)) throw new Error('"pipes" must be a list.');
+      }
       this.doc = clone(L);
+      this.docId = ++docCount;
+      this.viewId = this.multi ? (this.doc.views.some((v) => v.id === view) ? view : Lib.homeView(this.doc)) : null;
       this.undoStack = []; this.redoStack = []; this.sel = []; this._gesture = null; this._depth = 0;
       this._kept = unsaved ? null : this.exportText();
       this._changed();
@@ -368,20 +410,136 @@
     /** The document as exported and as the panel reads it (auto bends are plain points). */
     layout() {
       const d = this.doc;
-      if (!Array.isArray(d.pipes) || !d.pipes.some(hasAuto)) return d;
-      return { ...d, pipes: d.pipes.map((p) => (hasAuto(p) ? { ...p, via: p.via.map((q) => (isAuto(q) ? [q[0], q[1]] : q)) } : p)) };
+      if (!this.multi) return stripAuto(d);
+      return d.views.some((v) => stripAuto(v) !== v) ? { ...d, views: d.views.map(stripAuto) } : d;
     }
+    /** The current view's drawing as exported. */
+    viewLayout() { return stripAuto(this.cur); }
     exportText() { return `${JSON.stringify(this.layout(), null, 2)}\n`; }
     /** The current document was downloaded or copied. */
     markExported() { this._kept = this.exportText(); }
     /** True when the document differs from what was last loaded or exported. */
     get unsaved() { return this.exportText() !== this._kept; }
-    get components() { return this.doc.components; }
-    get pipes() { return Array.isArray(this.doc.pipes) ? this.doc.pipes : []; }
+    /** True when the layout has a "views" list. */
+    get multi() { return Array.isArray(this.doc.views); }
+    /** The drawing being edited: the current view, or the layout itself without views. */
+    get cur() { return this.multi ? this.doc.views.find((v) => v.id === this.viewId) || this.doc.views[0] : this.doc; }
+    /** Id of the current view ("main" for a layout without views). */
+    get currentView() { return this.multi ? this.cur.id : Lib.MAIN_VIEW; }
+    get components() { return this.cur.components; }
+    get pipes() { return Array.isArray(this.cur.pipes) ? this.cur.pipes : []; }
+    /** Key of a current-view component in slot owner sets (see deriveSlots). */
+    ownerKey(id) { return Lib.ownerKey(this.doc, this.currentView, id); }
     snap(v) { return Math.round(v / this.grid) * this.grid; }
 
+    // ---- views
+    /** [{id, title, icon, home}]; a layout without views lists its drawing as "main" (implicit). */
+    views() {
+      if (!this.multi) return [{ id: Lib.MAIN_VIEW, title: 'Main', icon: undefined, home: true, implicit: true }];
+      const home = Lib.homeView(this.doc);
+      return this.doc.views.map((v) => ({ id: v.id, title: String(v.title || v.id), icon: v.icon, home: v.id === home }));
+    }
+    view(id) { return this.multi ? this.doc.views.find((v) => v.id === id) || null : null; }
+    /** Show another view (not an undo step). */
+    switchView(id) {
+      if (!this.multi || id === this.viewId || !this.view(id) || this._gesture != null) return false;
+      this.viewId = id;
+      this.sel = [];
+      this._changed();
+      return true;
+    }
+    /** Move the drawing of a layout without views into a first view "main". */
+    _toMulti() {
+      if (this.multi) return;
+      const d = this.doc, view = { id: Lib.MAIN_VIEW, title: 'Main' };
+      for (const k of Lib.DRAWING_KEYS) if (k in d) view[k] = d[k];
+      const rest = Object.fromEntries(Object.entries(d).filter(([k]) => !Lib.DRAWING_KEYS.includes(k)));
+      this.doc = { ...rest, home: Lib.MAIN_VIEW, views: [view] };
+      this.viewId = Lib.MAIN_VIEW;
+    }
+    _freeViewId(base) {
+      const used = new Set(this.views().map((v) => v.id));
+      let id = base;
+      for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+      return id;
+    }
+    /** Add an empty view (the current drawing becomes view "main" first if needed) and show it. */
+    addView(title = 'New view') {
+      title = String(title == null ? '' : title).trim() || 'New view';
+      const { width, height } = this.cur;
+      let id;
+      this.edit(() => {
+        this._toMulti();
+        id = this._freeViewId(slugify(title));
+        this.doc.views.push({ id, title, width: isNum(width) && width > 0 ? width : 1200, height: isNum(height) && height > 0 ? height : 800, components: [], pipes: [] });
+      });
+      this.switchView(id);
+      return id;
+    }
+    /** Delete a view. Returns an error text or null. Gates and tiles that pointed to it stay (validation lists them). */
+    removeView(id) {
+      if (!this.multi || this.doc.views.length < 2) return 'The only view cannot be deleted.';
+      const k = this.doc.views.findIndex((v) => v.id === id);
+      if (k < 0) return `No view "${id}".`;
+      this.edit(() => {
+        this.doc.views.splice(k, 1);
+        if (this.doc.home === id) this.doc.home = this.doc.views[0].id;
+      });
+      if (this.viewId === id) { this.viewId = Lib.homeView(this.doc); this.sel = []; this._changed(); }
+      return null;
+    }
+    /** Change a view's id; the home setting and gates and tiles that point to it follow. Returns an error text or null. */
+    setViewId(id, newId) {
+      newId = String(newId == null ? '' : newId).trim();
+      if (newId === id) return null;
+      if (!Lib.VIEW_ID.test(newId)) return 'A view id uses letters, digits, "_" and "-" only (it is part of the address).';
+      if (this.views().some((v) => v.id === newId)) return `"${newId}" is already used.`;
+      if (!this.views().some((v) => v.id === id)) return `No view "${id}".`;
+      this.edit(() => {
+        this._toMulti();
+        this.view(id).id = newId;
+        if (this.doc.home === id) this.doc.home = newId;
+        for (const v of this.doc.views) {
+          for (const c of Array.isArray(v.components) ? v.components : []) {
+            if (isObj(c) && Lib.LINK_TYPES.includes(c.type) && isObj(c.props) && c.props.view === id) c.props.view = newId;
+          }
+        }
+        if (this.viewId === id) this.viewId = newId;
+      });
+      return null;
+    }
+    /** Set a view's title or icon (undefined deletes it). */
+    setView(id, key, value) {
+      if (!['title', 'icon'].includes(key)) return;
+      this.edit(() => {
+        this._toMulti();
+        const v = this.view(id);
+        if (!v) return;
+        if (value === undefined) delete v[key]; else v[key] = value;
+      });
+    }
+    /** Move a view by delta places in the list (the tab order). */
+    moveView(id, delta) {
+      if (!this.multi) return false;
+      const k = this.doc.views.findIndex((v) => v.id === id), to = k + delta;
+      if (k < 0 || to < 0 || to >= this.doc.views.length) return false;
+      this.edit(() => { const [v] = this.doc.views.splice(k, 1); this.doc.views.splice(to, 0, v); });
+      return true;
+    }
+    /** The view the panel opens first. */
+    setHome(id) {
+      if (!this.view(id)) return false;
+      this.edit(() => { this.doc.home = id; });
+      return true;
+    }
+
     // ---- history
-    _snap() { return JSON.stringify(this.doc); }
+    _snap() { return JSON.stringify([this.viewId, this.doc]); }
+    _restore(s) {
+      const [viewId, doc] = JSON.parse(s);
+      this.doc = doc;
+      this.viewId = this.multi ? (this.view(viewId) ? viewId : Lib.homeView(doc)) : null;
+    }
     _changed() { this.version++; this._prep = null; }
     _push(before) {
       this.undoStack.push(before);
@@ -389,16 +547,17 @@
       this.redoStack = [];
     }
     /**
-     * Run fn(doc) as one undo step. Nested calls join the outer step. Pipes whose ends
-     * moved relative to each other lose their auto bends (drags handle that in applyDrag).
+     * Run fn(drawing) as one undo step, with the current view's drawing. Nested calls join
+     * the outer step. Pipes whose ends moved relative to each other lose their auto bends
+     * (drags handle that in applyDrag). An undo returns to the view where the step was made.
      */
     edit(fn) {
-      if (this._depth || this._gesture != null) { this._depth++; try { return fn(this.doc); } finally { this._depth--; this._changed(); } }
+      if (this._depth || this._gesture != null) { this._depth++; try { return fn(this.cur); } finally { this._depth--; this._changed(); } }
       const before = this._snap();
       const ends = new Map(this.pipes.filter(hasAuto).map((p) => [p, this._endsKey(p)]));
       this._depth++;
       let out;
-      try { out = fn(this.doc); } finally { this._depth--; }
+      try { out = fn(this.cur); } finally { this._depth--; }
       for (const p of this.pipes) if (hasAuto(p) && ends.has(p) && this._endsKey(p) !== ends.get(p)) dropAuto(p);
       if (this._snap() !== before) { this._push(before); this._changed(); }
       return out;
@@ -416,7 +575,7 @@
       this._gesture = null;
     }
     cancelGesture() {
-      if (this._gesture != null) { this.doc = JSON.parse(this._gesture); this._changed(); }
+      if (this._gesture != null) { this._restore(this._gesture); this._changed(); }
       this._gesture = null;
     }
     get canUndo() { return this.undoStack.length > 0; }
@@ -426,7 +585,7 @@
     _swap(from, to) {
       if (!from.length || this._gesture != null) return false;
       to.push(this._snap());
-      this.doc = JSON.parse(from.pop());
+      this._restore(from.pop());
       this._changed();
       this.sel = this.sel.filter((k) => this.exists(k));
       return true;
@@ -436,11 +595,13 @@
     component(id) { return this.components.find((c) => isObj(c) && c.id === id) || null; }
     exists(key) {
       if (key.startsWith('c:')) return !!this.component(key.slice(2));
+      if (key.startsWith('v:')) return !!this.view(key.slice(2));
       const i = +key.slice(2);
       return Number.isInteger(i) && i >= 0 && i < this.pipes.length;
     }
+    /** A component id not used in any view, so a new part's default slot names are new too. */
     uniqueId(base) {
-      const ids = new Set(this.components.map((c) => isObj(c) && c.id));
+      const ids = new Set(this.allComponents().map((c) => c.id));
       base = String(base).replace(/\./g, '_') || 'item';
       let n = 1;
       while (ids.has(`${base}_${n}`)) n++;
@@ -456,10 +617,15 @@
       return !!c && isWirePort(c.type, ref.slice(dot + 1));
     }
 
-    /** prepareLayout() of the current document, memoised per version. */
+    /** Components of every view. */
+    allComponents() {
+      return (this.multi ? this.doc.views : [this.doc]).flatMap((v) => (isObj(v) && Array.isArray(v.components) ? v.components.filter(isObj) : []));
+    }
+
+    /** prepareDrawing() of the current view, memoised per version. */
     prepared() {
       if (!this._prep || this._prep.version !== this.version) {
-        const v = Lib.prepareLayout(this.layout());
+        const v = Lib.prepareDrawing(this.viewLayout(), { viewIds: this.views().map((x) => x.id), self: this.currentView });
         const routes = new Map((v.pipes || []).map(({ i, pts }) => [i, pts]));
         this._prep = { version: this.version, v, routes };
       }
@@ -468,17 +634,34 @@
     route(i) { return this.prepared().routes.get(i) || null; }
 
     /** Errors and warnings as [{level, text, target}], including designer-only checks. */
+    /**
+     * Errors and warnings as [{level, text, target}]: the layout itself, the current view
+     * (target: "c:<id>" or "p:<i>"), then other views (target: "v:<view id>").
+     */
     validate() {
+      if (this._issues && this._issues.version === this.version) return this._issues.list;
       const { v } = this.prepared();
-      const out = [...v.errors.map((text) => ({ level: 'error', text })), ...v.warnings.map((text) => ({ level: 'warning', text }))];
+      const top = Lib.layoutProblems(this.layout());
+      const msg = (level, at) => (text) => ({ level, text, target: at === undefined ? targetOf(text) : at });
+      const out = [...top.errors.map(msg('error', null)), ...v.errors.map(msg('error')), ...top.warnings.map(msg('warning', null)), ...v.warnings.map(msg('warning'))];
       if (!v.fatal) {
-        const area = { x: 0, y: 0, w: this.doc.width, h: this.doc.height };
+        const D = this.cur, area = { x: 0, y: 0, w: D.width, h: D.height };
         for (const c of this.components) {
           if (!isObj(c) || !isNum(c.x) || !isNum(c.y) || !c.id) continue;
-          if (!inside(bbox(c), area)) out.push({ level: 'warning', text: `component "${c.id}" lies outside the drawing area (${this.doc.width} × ${this.doc.height}); use "Fit to content".` });
+          if (!inside(bbox(c), area)) out.push(msg('warning')(`component "${c.id}" lies outside the drawing area (${D.width} × ${D.height}); use "Fit to content".`));
         }
       }
-      return out.map((m) => ({ ...m, target: targetOf(m.text) }));
+      if (this.multi) {
+        const ids = this.views().map((x) => x.id);
+        for (const view of this.doc.views) {
+          if (!isObj(view) || view.id === this.currentView) continue;
+          const r = Lib.prepareDrawing(stripAuto(view), { viewIds: ids, self: view.id });
+          const at = `view "${view.title || view.id}": `;
+          out.push(...r.errors.map((t) => msg('error', `v:${view.id}`)(at + t)), ...r.warnings.map((t) => msg('warning', `v:${view.id}`)(at + t)));
+        }
+      }
+      this._issues = { version: this.version, list: out };
+      return out;
     }
 
     /** Port references attached by pipes, with counts. */
@@ -566,6 +749,10 @@
       const c = { id, type, x: 0, y: 0 };
       const props = defaultProps(type, id);
       if (props) c.props = props;
+      if (Lib.LINK_TYPES.includes(type)) {
+        const target = this.views().find((v) => v.id !== this.currentView);
+        if (target) c.props = { view: target.id, ...c.props };
+      }
       if (center && type !== 'junction') {
         const [w, h] = symbolSize(c);
         x -= w / 2; y -= h / 2;
@@ -648,28 +835,70 @@
      * slots get a number ("$burner" -> "$burner_2"). Copies that shared a slot still share it.
      */
     duplicate(ids) {
+      const clip = this.copy(ids);
+      return clip ? this._insert(clip.components, clip.pipes, { offset: 2 * this.grid, fresh: true }) : [];
+    }
+
+    /** Components (and the pipes between them) of the current view, for paste(). Null if none. */
+    copy(ids) {
       const src = ids.map((id) => this.component(id)).filter(Boolean);
-      if (!src.length) return [];
-      const map = new Map(), copies = [], off = 2 * this.grid;
-      const used = new Set(Lib.deriveSlots(this.doc).keys()), fresh = new Map();
+      if (!src.length) return null;
+      const set = new Set(src.map((c) => c.id));
+      const inside = (r) => typeof r === 'string' && set.has(r.slice(0, r.indexOf('.')));
+      const pipes = this.pipes.filter((p) => isObj(p) && inside(p.from) && inside(p.to));
+      return { source: `${this.docId}:${this.currentView}`, view: this.currentView, components: clone(src), pipes: clone(pipes) };
+    }
+
+    /**
+     * Insert copied components into the current view. Into another view (or another
+     * layout) they keep their ids where free, their position and their slot names, so they
+     * show the same entities there. Into the view they were copied from, paste works like
+     * duplicate(): offset copies with fresh slot names. Returns the new ids.
+     */
+    paste(clip) {
+      if (!isObj(clip) || !Array.isArray(clip.components) || !clip.components.some(isObj)) return [];
+      const same = clip.source === `${this.docId}:${this.currentView}`;
+      const comps = clip.components.filter(isObj), pipes = Array.isArray(clip.pipes) ? clip.pipes.filter(isObj) : [];
+      if (same) return this._insert(comps, pipes, { offset: 2 * this.grid, fresh: true });
+      // Same place as in the source view, moved inside this drawing if it would stick out.
+      const boxes = comps.filter((c) => isNum(c.x) && isNum(c.y)).map((c) => (c.type === 'housing' ? housingFrame(c) : bbox(c)));
+      let dx = 0, dy = 0;
+      if (boxes.length) {
+        const fit = (lo, hi, size) => { const d = hi > size ? size - hi : 0; return lo + d < 0 ? -lo : d; };
+        const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
+        const y0 = Math.min(...boxes.map((b) => b.y)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+        const W = isNum(this.cur.width) ? this.cur.width : Infinity, H = isNum(this.cur.height) ? this.cur.height : Infinity;
+        const out = (d) => (d < 0 ? Math.floor(d / this.grid) : Math.ceil(d / this.grid)) * this.grid; // whole grid steps, never short
+        dx = out(fit(x0, x1, W)); dy = out(fit(y0, y1, H));
+      }
+      return this._insert(comps, pipes, { offset: [dx, dy], fresh: false });
+    }
+
+    _insert(src, srcPipes, { offset = 0, fresh = false } = {}) {
+      const map = new Map(), copies = [];
+      const [offX, offY] = Array.isArray(offset) ? offset : [offset, offset];
+      const used = new Set(Lib.deriveSlots(this.doc).keys()), freshNames = new Map();
       this.edit((d) => {
         for (const c of src) {
           const copy = clone(c);
-          copy.id = this.uniqueId(c.id.replace(/_\d+$/, ''));
-          copy.x += off; copy.y += off;
+          const id = String(c.id || copy.type || 'item');
+          copy.id = fresh || this.component(id) || !c.id || id.includes('.') ? this.uniqueId(id.replace(/_\d+$/, '')) : id;
+          if (isNum(copy.x)) copy.x += offX;
+          if (isNum(copy.y)) copy.y += offY;
           map.set(c.id, copy.id);
           copies.push(copy);
           d.components.push(copy);
         }
         const origs = [...map.keys()].sort((a, b) => b.length - a.length);
         const slot = (s) => {
-          if (fresh.has(s)) return fresh.get(s);
+          if (!fresh) return s;
+          if (freshNames.has(s)) return freshNames.get(s);
           const o = origs.find((id) => s === id || s.startsWith(`${id}_`));
           const base = o ? map.get(o) + s.slice(o.length) : s;
           let name = base;
           for (let n = 2; used.has(name); n++) name = `${base}_${n}`;
           used.add(name);
-          fresh.set(s, name);
+          freshNames.set(s, name);
           return name;
         };
         for (const copy of copies) {
@@ -677,10 +906,12 @@
           if (typeof copy.more === 'string') copy.more = slot(copy.more);
         }
         const re = (r) => (typeof r === 'string' && map.has(r.slice(0, r.indexOf('.'))) ? map.get(r.slice(0, r.indexOf('.'))) + r.slice(r.indexOf('.')) : null);
-        for (const p of [...this.pipes]) {
+        for (const p of srcPipes) {
           if (!isObj(p) || !re(p.from) || !re(p.to)) continue;
           const copy = { ...renameSlots(clone(p), slot), from: re(p.from), to: re(p.to) };
-          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => shifted(q, off, off));
+          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => shifted(q, offX, offY));
+          if (Array.isArray(copy.pts)) copy.pts = copy.pts.map((q) => shifted(q, offX, offY));
+          if (!Array.isArray(d.pipes)) d.pipes = [];
           d.pipes.push(copy);
         }
       });
@@ -828,7 +1059,13 @@
       return null;
     }
 
-    setLayout(key, value) { this.edit((d) => { if (value === undefined) delete d[key]; else d[key] = value; }); }
+    /** Set a layout key: drawing keys (width, height, chips, pipeStyle, ...) on the current view, others (header, slots) for all views. */
+    setLayout(key, value) {
+      this.edit((d) => {
+        const o = Lib.DRAWING_KEYS.includes(key) ? d : this.doc;
+        if (value === undefined) delete o[key]; else o[key] = value;
+      });
+    }
 
     /** Shift everything so the content starts at `margin`, and size the drawing to fit. */
     fitToContent(margin = 20) {
@@ -995,8 +1232,10 @@
       }
       for (const [k, x] of Object.entries(v)) walk(x, k);
     };
-    for (const c of L.components || []) if (isObj(c)) walk(c.props, null);
-    for (const p of Array.isArray(L.pipes) ? L.pipes : []) if (isObj(p)) ['t', 'active', 'speed', 'pv'].forEach((k) => walk(p[k], k));
+    for (const { drawing: D } of Lib.layoutViews(L)) {
+      for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) walk(c.props, null);
+      for (const p of Array.isArray(D.pipes) ? D.pipes : []) if (isObj(p)) ['t', 'active', 'speed', 'pv'].forEach((k) => walk(p[k], k));
+    }
     walk(L.header, null);
     return use;
   }
@@ -1065,8 +1304,8 @@
       this.values.set(key, next);
       return next;
     }
-    /** The slot a click on this component switches (one with values to cycle through). */
-    controlSlot(c) {
+    /** The slot a click on this component switches (one with values to cycle through). owner: its key in slot owners. */
+    controlSlot(c, owner = isObj(c) ? c.id : null) {
       if (!isObj(c)) return null;
       const props = isObj(c.props) ? c.props : {};
       const switchable = (s) => typeof s === 'string' && !!this.cands.get(s);
@@ -1075,7 +1314,7 @@
         if (switchable(s)) return s;
       }
       if (switchable(c.more)) return c.more;
-      for (const s of this.slots.values()) if (s.owners.has(c.id) && switchable(s.key)) return s.key;
+      for (const s of this.slots.values()) if (s.owners.has(owner) && switchable(s.key)) return s.key;
       return null;
     }
   }
@@ -1083,7 +1322,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS,
-    gridStep, stepValue, positionSpec, tankSensors, sensorHandles,
+    TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

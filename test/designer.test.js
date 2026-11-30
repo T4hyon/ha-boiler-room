@@ -10,6 +10,8 @@ require('../src/designer-model.js');
 const { Editor, TestValues, blankLayout, tankBody, targetOf, portList } = globalThis.HPDesigner;
 const { prepareLayout, resolveBinding, deriveSlots } = globalThis.HeatingPanelLib;
 const demo = require('../src/demo-layout.json');
+// The demo's schematic is its "heating" view; the editor opens the home view unless told otherwise.
+const heating = demo.views.find((v) => v.id === 'heating');
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const errorsOf = (ed) => ed.validate().filter((m) => m.level === 'error').map((m) => m.text);
 
@@ -34,7 +36,7 @@ test('resolveBinding keeps the panel semantics for every binding form', () => {
 });
 
 test('export after import returns the demo layout unchanged, also after edit + undo', () => {
-  const ed = new Editor(demo);
+  const ed = new Editor(demo, { view: 'heating' });
   assert.deepEqual(JSON.parse(ed.exportText()), demo);
   ed.moveBy(['pump_solar'], 20, 0);
   ed.connect('pv.out', 'heatpump.power');
@@ -303,7 +305,7 @@ test('bends: insert in route order, move, remove; reverse and reconnect', () => 
 });
 
 test('rename updates pipe references; ids must stay unique and dot-free', () => {
-  const ed = new Editor(clone(demo));
+  const ed = new Editor(clone(demo), { view: 'heating' });
   assert.equal(ed.rename('buffer', 'dhw'), '"dhw" is already used.');
   assert.equal(ed.rename('buffer', 'buf.x'), 'The id must not contain ".".');
   assert.equal(ed.rename('buffer', 'storage'), null);
@@ -343,7 +345,7 @@ test('rotate, mirror and properties edit the props the ports depend on', () => {
 });
 
 test('dragging a housing moves its contents and the bends inside it', () => {
-  const ed = new Editor(clone(demo));
+  const ed = new Editor(clone(demo), { view: 'heating' });
   const inside = ['mag_solar', 'pump_solar'].map((id) => [ed.component(id).x, ed.component(id).y]);
   const tank = [ed.component('buffer').x, ed.component('buffer').y];
   ed.insertVia(3, 0, [300, 240]); // pump_solar.out -> collector.in, inside the frame
@@ -400,8 +402,8 @@ test('duplicates get their own slots in props, more and the copied pipes', () =>
 
 test('no duplicate of a demo part shares a slot with its original, alone or all at once', () => {
   const slotsOf = (L, owner) => [...deriveSlots(L).values()].filter((s) => s.owners.has(owner)).map((s) => s.key);
-  for (const c of demo.components) {
-    const ed = new Editor(clone(demo));
+  for (const c of heating.components) {
+    const ed = new Editor(clone(demo), { view: 'heating' });
     const [copy] = ed.duplicate([c.id]);
     const mine = slotsOf(ed.doc, c.id), theirs = slotsOf(ed.doc, copy);
     assert.equal(theirs.length, mine.length, `${copy} has as many slots as ${c.id}`);
@@ -409,9 +411,9 @@ test('no duplicate of a demo part shares a slot with its original, alone or all 
     if (c.more) assert.notEqual(ed.component(copy).more, c.more);
   }
 
-  const ed = new Editor(clone(demo));
+  const ed = new Editor(clone(demo), { view: 'heating' });
   const n = ed.pipes.length;
-  const copies = new Set(ed.duplicate(demo.components.map((c) => c.id)));
+  const copies = new Set(ed.duplicate(heating.components.map((c) => c.id)));
   assert.ok(ed.pipes.length > n, 'pipes between the copies are copied too');
   ed.pipes.slice(n).forEach((_, k) => copies.add(`pipe ${n + k}`));
   for (const s of deriveSlots(ed.doc).values()) {
@@ -434,7 +436,7 @@ test('validation adds the drawing area check and points at the culprit', () => {
 });
 
 test('hit testing finds ports, components (housings last) and pipes', () => {
-  const ed = new Editor(clone(demo));
+  const ed = new Editor(clone(demo), { view: 'heating' });
   assert.equal(ed.portAt([301, 254], 6).ref, 'pump_solar.out');
   assert.equal(ed.componentAt([300, 290]).id, 'pump_solar');
   assert.equal(ed.componentAt([350, 360]).id, 'house_solar');
@@ -446,8 +448,8 @@ test('hit testing finds ports, components (housings last) and pipes', () => {
 test('test mode switches pumps and valves and lights the pipes through their active expressions', () => {
   const L = clone(demo);
   const t = new TestValues().sync(L);
-  const ed = new Editor(L);
-  const live = () => prepareLayout(L).pipes.filter(({ p }) => t.resolve(p.active)).map(({ i }) => i);
+  const ed = new Editor(L, { view: 'heating' });
+  const live = () => prepareLayout(L).views.find((v) => v.id === 'heating').pipes.filter(({ p }) => t.resolve(p.active)).map(({ i }) => i);
   assert.deepEqual(live(), []);
   assert.equal(t.controlSlot(ed.component('pump_solar')), 'pump_solar');
   assert.equal(t.controlSlot(ed.component('valve_hp')), 'valve_hp');
@@ -467,7 +469,7 @@ test('test mode switches pumps and valves and lights the pipes through their act
   assert.deepEqual(live(), [12, 15, 16, 17, 18]);
   assert.equal(t.resolve(ed.component('valve_hp').props.path), 'B');
   // values survive a re-sync (e.g. after an edit) and new slots get defaults
-  L.components.push({ id: 'p2', type: 'pump', x: 0, y: 0, props: { on: '$p2' } });
+  L.views[1].components.push({ id: 'p2', type: 'pump', x: 0, y: 0, props: { on: '$p2' } });
   t.sync(L);
   assert.equal(t.val('valve_hp'), 'dhw');
   assert.equal(t.val('p2'), false);
@@ -494,7 +496,7 @@ test('test mode clicks switch new parts with free values, and skip slots without
 });
 
 test('unsaved tracks changes since the last load or export, also for a restored drawing', () => {
-  const ed = new Editor(clone(demo));
+  const ed = new Editor(clone(demo), { view: 'heating' });
   assert.equal(ed.unsaved, false);
   ed.moveBy(['pump_solar'], 20, 0);
   assert.equal(ed.unsaved, true);
@@ -506,7 +508,7 @@ test('unsaved tracks changes since the last load or export, also for a restored 
   ed.undo();
   assert.equal(ed.unsaved, true, 'the loaded drawing differs from the exported one');
 
-  const restored = new Editor(clone(demo), { unsaved: true });
+  const restored = new Editor(clone(demo), { unsaved: true, view: 'heating' });
   assert.equal(restored.canUndo, false);
   assert.equal(restored.unsaved, true, 'a restored drawing counts as unsaved until it is exported');
   restored.markExported();

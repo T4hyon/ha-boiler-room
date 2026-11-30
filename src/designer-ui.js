@@ -9,7 +9,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view';
+  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view', LS_CURRENT = 'hp-designer-current-view';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -19,8 +19,9 @@
   let ed;
   try {
     const saved = store.get(LS_KEY);
-    ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1' }) : new D.Editor(DEMO);
+    ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1', view: store.get(LS_CURRENT) }) : new D.Editor(DEMO);
   } catch (e) { ed = new D.Editor(DEMO); }
+  let clipboard = null; // components copied with Ctrl+C, for pasting into this or another view
   const test = new D.TestValues();
   // pxSteps: position steppers move by 1 px instead of one grid unit
   const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit', pxSteps: false });
@@ -40,8 +41,17 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
 
   const artCache = new Map();
+  /** Title of a gate's or tile's target view, or '' when it names no view. */
+  function targetTitle(c) {
+    const v = isObj(c.props) && ed.views().find((x) => x.id === c.props.view);
+    return v ? v.title : '';
+  }
   function art(c) {
     const props = test.resolve(isObj(c.props) ? c.props : {});
+    if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
+      props.target = targetTitle(c);
+      props.link = !!props.target && c.props.view !== ed.currentView;
+    }
     const key = c.type + JSON.stringify(props);
     let m = artCache.get(key);
     if (m === undefined) {
@@ -55,13 +65,14 @@
 
   function draw() {
     if (syncedAt !== ed.version) { test.sync(ed.doc); syncedAt = ed.version; }
-    const L = ed.doc, W = dim(L.width, 1200), H = dim(L.height, 800);
+    const L = ed.cur, W = dim(L.width, 1200), H = dim(L.height, 800);
     svg.setAttribute('viewBox', `${-MARGIN} ${-MARGIN} ${W + 2 * MARGIN} ${H + 2 * MARGIN}`);
     svg.style.width = `${Math.round((W + 2 * MARGIN) * view.zoom)}px`;
     svg.style.height = `${Math.round((H + 2 * MARGIN) * view.zoom)}px`;
     svg.innerHTML = scene(W, H);
     document.body.classList.toggle('test', view.mode === 'test');
     renderToolbar();
+    renderViews();
     if (!gesture) { renderSide(); renderIssues(); }
     store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
   }
@@ -76,7 +87,7 @@
 <rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
     for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
     const pipes = v.pipes || [];
-    const paths = HC.routeWithHops(pipes, { ...ed.doc.pipeStyle });
+    const paths = HC.routeWithHops(pipes, Lib.viewPipeStyle(ed.doc, { single: !ed.multi, drawing: ed.cur }));
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.t === undefined ? null : test.resolve(p.t);
@@ -90,7 +101,7 @@
     for (const c of comps) if (c.type === 'junction') s += `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`;
     for (const c of comps) {
       if (c.type === 'housing' || c.type === 'junction') continue;
-      const ctl = !edit && test.controlSlot(c) ? ' ctl' : '';
+      const ctl = !edit && (test.controlSlot(c, ed.ownerKey(c.id)) || linkTarget(c)) ? ' ctl' : '';
       s += `<g class="comp${ctl}" pointer-events="none">${art(c)}</g>`;
     }
     // selection outlines
@@ -180,6 +191,12 @@
   }
 
   const rectOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
+  /** The view a gate or tile opens (in test mode), or null. */
+  function linkTarget(c) {
+    if (!isObj(c) || !Lib.LINK_TYPES.includes(c.type) || !isObj(c.props)) return null;
+    const id = c.props.view;
+    return id !== ed.currentView && ed.view(id) ? id : null;
+  }
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
 
   // ------------------------------------------------------------------ pointer input
@@ -248,7 +265,9 @@
     const p = toLayout(ev);
     if (view.mode === 'test') {
       const c = ed.componentAt(p);
-      const slot = c && test.controlSlot(c);
+      const target = linkTarget(c);
+      if (target) { goView(target); flash(`Opened view "${targetTitle(c)}"`); return; }
+      const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
       if (slot) {
         const value = test.cycle(slot);
         testRev++;
@@ -399,9 +418,9 @@
 
   function updateHover(p, alt) {
     if (view.mode === 'test') {
-      const c = ed.componentAt(p), slot = c && test.controlSlot(c);
-      svg.style.cursor = slot ? 'pointer' : 'grab';
-      hint(slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them.');
+      const c = ed.componentAt(p), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
+      svg.style.cursor = slot || target ? 'pointer' : 'grab';
+      hint(target ? `Click to open the view "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their view.');
       return;
     }
     const prev = hover && hover.kind === 'port' ? hover.ref : null;
@@ -434,7 +453,7 @@
     stage.scrollLeft = sx; stage.scrollTop = sy;
   }
   function zoomFit() {
-    const L = ed.doc, W = dim(L.width, 1200) + 2 * MARGIN, H = dim(L.height, 800) + 2 * MARGIN;
+    const L = ed.cur, W = dim(L.width, 1200) + 2 * MARGIN, H = dim(L.height, 800) + 2 * MARGIN;
     const r = stage.getBoundingClientRect();
     view.zoom = Math.max(0.15, Math.min(2, Math.min((r.width - 8) / W, (r.height - 8) / H)));
     draw();
@@ -533,6 +552,11 @@
       handlers.set(k, (el) => commit(el.value === '' ? undefined : Number(el.value)));
     } else if (kind === 'text') {
       input = `<input type="text" id="${id}" data-k="${k}" value="${esc(value == null ? '' : value)}">`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'view') {
+      const list = ed.views().filter((v) => !v.implicit);
+      const missing = value !== undefined && value !== '' && !list.some((v) => v.id === value);
+      input = `<select id="${id}" data-k="${k}"><option value="">(none)</option>${list.map((v) => `<option value="${esc(v.id)}" ${v.id === value ? 'selected' : ''}>${esc(v.title)}${v.id === ed.currentView ? ' (this view)' : ''}</option>`).join('')}${missing ? `<option value="${esc(value)}" selected>${esc(value)} (missing)</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'ports') {
       input = `<input type="text" id="${id}" data-k="${k}" list="dl-ports" value="${esc(value == null ? '' : value)}" autocomplete="off">`;
@@ -669,32 +693,48 @@
 
   const pipeStyleFields = [['Corner radius', 'cornerRadius'], ['Hop radius', 'hopRadius'], ['Bridge merge distance', 'bridgeMerge']];
 
+  function viewSection() {
+    if (!ed.multi) {
+      return `<h3>Views</h3><p class="help">This layout is one drawing. <b>+ View</b> above the drawing adds another view, for example an overview with tiles or the substation of a district heating system. Every view has its own size, parts and pipes; inputs (<code>$slots</code>) and their entity assignments are shared. Link views with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>Views &amp; navigation</i>).</p>`;
+    }
+    const vid = ed.currentView, me = ed.views().find((v) => v.id === vid), V = ed.cur;
+    return `<h3>View<small>${esc(vid)}</small></h3>
+${field('title', 'text', V.title, (v) => ed.setView(vid, 'title', v))}
+${field('id', 'text', vid, (v) => { const err = ed.setViewId(vid, v); if (err) throw new Error(err); })}
+${field('icon', 'text', V.icon, (v) => ed.setView(vid, 'icon', v))}
+<div class="acts">${me && me.home ? '' : action('Set as home', () => ed.setHome(vid))}${action('← Move', () => ed.moveView(vid, -1))}${action('Move →', () => ed.moveView(vid, 1))}${action('Delete view…', () => askDeleteView(vid), 'danger')}</div>
+<p class="help">${me && me.home ? '⌂ Home view: the panel opens it first. ' : ''}The id is part of the panel address (<code>/heating/${esc(vid)}</code>); gates and tiles name it. Icon: an <code>mdi:</code> name for the tab, e.g. <code>mdi:radiator</code>.</p>`;
+  }
+
   function layoutPanel() {
-    const L = ed.doc, hd = isObj(L.header) ? L.header : {};
+    const L = ed.cur, hd = isObj(ed.doc.header) ? ed.doc.header : {};
     const style = isObj(L.pipeStyle) ? L.pipeStyle : {};
     const setNested = (section, values, k) => (v) => {
       const next = { ...values };
       if (v === undefined) delete next[k]; else next[k] = v;
       ed.setLayout(section, Object.keys(next).length ? next : undefined);
     };
-    return `<h3>Layout</h3>
+    return `${viewSection()}
+<h4>${ed.multi ? 'Drawing of this view' : 'Layout'}</h4>
 ${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
 ${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
 <div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
-${field('header clock', 'bind', hd.clock, setNested('header', hd, 'clock'))}
-${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
+${clipboard ? `<div class="acts">${action(`Paste ${clipboard.components.length} copied part${clipboard.components.length > 1 ? 's' : ''} (Ctrl+V)`, pasteClip)}</div>` : ''}
 ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips', v))}
-${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
 <h4>Pipe style</h4>
 ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNested('pipeStyle', style, key))).join('')}
 <p class="help">Drawing units. Blank defaults: sharp corners (0), hops of 9, and merging within twice the hop radius plus 1. Use 0 to turn a feature off.</p>
+<h4>${ed.multi ? 'All views' : 'Header and inputs'}</h4>
+${field('header clock', 'bind', hd.clock, setNested('header', hd, 'clock'))}
+${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
+${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
 <li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
-<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
-<li>Test mode: click pumps and valves to switch them and check the flow.</li>
+<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another view) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
+<li>Test mode: click pumps and valves to switch them and check the flow; click a gate or tile to open its view.</li>
 <li>Bindings: <code>$slot</code> names an input; entities are assigned later in the panel's setup mode.</li>
 </ul></div>`;
   }
@@ -702,7 +742,7 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
   function multiPanel() {
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     return `<h3>${ed.sel.length} items selected</h3>
-<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
+<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
 <p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
   }
 
@@ -718,10 +758,12 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
-    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
       h += kind === 'num' ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
     }
+    if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
+    if (c.type === 'tile') h += tileRows(c, props);
     if (c.type === 'tank') h += tankExtras(c, props);
     const ports = D.portList(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
@@ -730,6 +772,28 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
     }
     if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return h;
+  }
+
+  function linkHelp(c) {
+    const target = linkTarget(c);
+    const what = c.type === 'gate' ? 'A gate marks where a pipe continues in another view. Connect a pipe to its port; the label defaults to the target view\'s title, value (or t) shows a live reading under it.'
+      : 'A tile summarises another view: title (defaults to the target view\'s title), a few readings and an optional status dot (true/false, "ok"/"warn"/"alarm", or a colour such as <code>{ "tc": "$slot" }</code>).';
+    return `<p class="help">${what} In the panel a click opens the view (if enabled in the panel settings).${!ed.multi ? ' Add a view first (<b>+ View</b> above the drawing).' : ''}</p>${target ? `<div class="acts">${action(`Open "${targetTitle(c)}"`, () => goView(target))}</div>` : ''}`;
+  }
+
+  function tileRows(c, props) {
+    const id = c.id, rows = Array.isArray(props.rows) ? props.rows : [];
+    let h = '<h4>Rows</h4>';
+    rows.forEach((row, n) => {
+      h += `<div class="sub"><div class="hd">Row ${n + 1} ${action('Remove', () => {
+        const next = rows.filter((_, k) => k !== n);
+        ed.setProp(id, 'rows', next.length ? next : undefined);
+      }, 'danger')}</div>`;
+      for (const [key, kind] of D.ROW_FIELDS) h += field(key, kind, isObj(row) ? row[key] : undefined, (v) => ed.setProp(id, ['rows', n, key], v));
+      h += '</div>';
+    });
+    if (rows.length < 6) h += `<div class="acts">${action('Add row', () => ed.setProp(id, 'rows', [...rows, { label: 'Value', value: `$${id}_${rows.length + 1}` }]))}</div>`;
+    return `${h}<p class="help">unit: <code>°C</code>, <code>bar</code> and <code>W</code> follow the panel's display units; other text is shown as is. Left blank, the panel takes the unit of the assigned entity.</p>`;
   }
 
   function tankExtras(c, props) {
@@ -858,6 +922,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('issues').addEventListener('click', (ev) => {
     const li = ev.target.closest('li[data-target]');
     if (!li || !li.dataset.target || !ed.exists(li.dataset.target)) return;
+    if (li.dataset.target.startsWith('v:')) { goView(li.dataset.target.slice(2)); return; }
     setMode('edit');
     ed.sel = [li.dataset.target];
     reveal(li.dataset.target);
@@ -873,6 +938,67 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const r = stage.getBoundingClientRect();
     stage.scrollLeft = (pt[0] + MARGIN) * view.zoom - r.width / 2;
     stage.scrollTop = (pt[1] + MARGIN) * view.zoom - r.height / 2;
+  }
+
+  // ------------------------------------------------------------------ views
+  let viewsKey = '';
+  function renderViews() {
+    const list = ed.views(), n = clipboard ? clipboard.components.length : 0;
+    const key = JSON.stringify([list, ed.currentView, n]);
+    if (key === viewsKey) return;
+    viewsKey = key;
+    $('vbar').innerHTML = list.map((v) => `<button class="vt ${v.id === ed.currentView ? 'on' : ''}" data-view="${esc(v.id)}" title="${esc(v.implicit ? 'The layout is one drawing. + View adds another.' : `View "${v.id}"${v.home ? ' · home view' : ''}`)}">${v.home && ed.multi ? '<span class="home" title="Home view">⌂</span>' : ''}${esc(v.title)}</button>`).join('')
+      + '<button class="vadd" id="b-addview" title="Add a view: a separate drawing with its own size. Inputs and entity assignments are shared.">+ View</button><span class="vsp"></span>'
+      + (n ? `<span class="vclip">${n} part${n > 1 ? 's' : ''} copied · Ctrl+V pastes</span>` : '');
+  }
+  $('vbar').addEventListener('click', (ev) => {
+    const t = ev.target.closest('[data-view]');
+    if (t) { goView(t.dataset.view); return; }
+    if (ev.target.closest('#b-addview')) {
+      setMode('edit');
+      ed.addView(`View ${ed.multi ? ed.views().length + 1 : 2}`);
+      afterViewChange();
+      const title = $('props').querySelector('input[type=text]');
+      if (title) { title.focus(); title.select(); }
+      flash('Added a view. Give it a title; add gates or tiles in other views to link to it.');
+    }
+  });
+  function goView(id) { if (!gesture && ed.switchView(id)) afterViewChange(); }
+  function afterViewChange() { hover = null; zoomFit(); }
+  let deleting = null;
+  function askDeleteView(id) {
+    const v = ed.views().find((x) => x.id === id);
+    if (!v) return;
+    if (ed.views().length < 2) { flash('The only view cannot be deleted.', true); return; }
+    const links = ed.multi ? ed.doc.views.flatMap((w) => (Array.isArray(w.components) ? w.components : []).filter((c) => isObj(c) && Lib.LINK_TYPES.includes(c.type) && isObj(c.props) && c.props.view === id)).length : 0;
+    const n = (ed.view(id) || ed.cur).components.length;
+    deleting = id;
+    $('delview-text').textContent = `"${v.title}" and its ${n} part${n === 1 ? '' : 's'} will be removed.${links ? ` ${links} gate${links > 1 ? 's' : ''} or tile${links > 1 ? 's' : ''} link to it.` : ''} Undo brings it back.`;
+    $('dlg-delview').showModal();
+  }
+  $('delview-cancel').onclick = () => { deleting = null; $('dlg-delview').close(); };
+  $('delview-ok').onclick = () => {
+    $('dlg-delview').close();
+    if (deleting == null) return;
+    const err = ed.removeView(deleting);
+    deleting = null;
+    if (err) flash(err, true); else afterViewChange();
+  };
+  function copySel(ids) {
+    const clip = ed.copy(ids);
+    if (!clip) return;
+    clipboard = clip;
+    const n = clip.components.length;
+    flash(`Copied ${n} part${n > 1 ? 's' : ''}. In another view, Ctrl+V shows ${n > 1 ? 'them' : 'it'} there with the same inputs.`);
+    viewsKey = ''; sideKey = '';
+    schedule();
+  }
+  function pasteClip() {
+    if (!clipboard) { flash('Nothing copied yet: select parts and press Ctrl+C.'); return; }
+    const same = clipboard.source === `${ed.docId}:${ed.currentView}`;
+    const ids = ed.paste(clipboard);
+    if (ids.length) flash(same ? `Pasted ${ids.length} cop${ids.length > 1 ? 'ies' : 'y'} with new input names.` : `Pasted ${ids.length} part${ids.length > 1 ? 's' : ''} with the same inputs (same entities as in "${(ed.views().find((v) => v.id === clipboard.view) || { title: clipboard.view }).title}").`);
+    schedule();
   }
 
   // ------------------------------------------------------------------ toolbar
@@ -979,6 +1105,8 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     let handled = true;
     if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
     else if (mod && key === 'd') ed.duplicate(comps);
+    else if (mod && key === 'c' && comps.length) copySel(comps);
+    else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
     else if (mod) handled = false;
     else if (key === 'delete' || key === 'backspace') ed.deleteSelection();
@@ -997,7 +1125,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   let savedAt = -1;
   function autosave() {
     savedAt = ed.version;
-    const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1');
+    const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1') && store.set(LS_CURRENT, ed.currentView);
     $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
   }
   function exported() { ed.markExported(); autosave(); }

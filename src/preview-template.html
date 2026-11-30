@@ -110,6 +110,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
     layoutText: LS.get('layout') || JSON.stringify(DEMO_LAYOUT, null, 1),
     bindings: LS.get('bindings') || { ...SIM_BINDINGS },
     readOnly: LS.get('ro') ?? false,
+    settings: { tabs: true, gates: true, tiles: true, ...(LS.get('settings') || {}) },
     units: LS.get('units') || { temp: 'C', pressure: 'bar' },
     layout: null, errors: [], subs: new Set(),
     load() {
@@ -117,7 +118,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
       catch (e) { this.layout = null; this.errors = [`heating_panel/layout.json is not valid JSON: ${e.message}`]; }
       this.notify();
     },
-    snapshot() { return { title: 'Heating', read_only: this.readOnly, units: { ...this.units }, layout_file: 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, errors: this.errors }; },
+    snapshot() { return { title: 'Heating', read_only: this.readOnly, units: { ...this.units }, layout_file: 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, settings: { ...this.settings }, errors: this.errors }; },
     notify() { for (const cb of this.subs) cb(this.snapshot()); },
     async ws(msg) {
       switch (msg.type) {
@@ -126,6 +127,9 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
         case 'heating_panel/set_binding':
           if (msg.entity_id) this.bindings[msg.slot] = msg.entity_id; else delete this.bindings[msg.slot];
           LS.set('bindings', this.bindings); this.notify(); return null;
+        case 'heating_panel/set_settings':
+          for (const k of ['tabs', 'gates', 'tiles']) if (typeof msg[k] === 'boolean') this.settings[k] = msg[k];
+          LS.set('settings', this.settings); this.notify(); return null;
         default: throw { code: 'unknown_command', message: msg.type };
       }
     },
@@ -174,8 +178,20 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
   document.getElementById('ed-demo').onclick = () => { edText.value = JSON.stringify(DEMO_LAYOUT, null, 1); };
   document.getElementById('reset').onclick = () => {
     backend.layoutText = JSON.stringify(DEMO_LAYOUT, null, 1); backend.bindings = { ...SIM_BINDINGS }; backend.readOnly = false; ro.checked = false; backend.units = { temp: 'C', pressure: 'bar' }; ut.value = 'C'; up.value = 'bar'; LS.set('units', null);
+    backend.settings = { tabs: true, gates: true, tiles: true }; LS.set('settings', null);
     LS.set('layout', null); LS.set('bindings', null); LS.set('ro', false); backend.load();
   };
+
+  // Home Assistant's router: the panel lives at /heating, a view at /heating/<view id>. Here the
+  // address is kept in the URL hash, so views are bookmarkable and the browser's back button works.
+  const PREFIX = '#/heating';
+  const setRoute = () => {
+    const h = location.hash.startsWith(PREFIX) ? location.hash.slice(PREFIX.length) : '';
+    panel.route = { prefix: PREFIX, path: h };
+  };
+  window.addEventListener('location-changed', setRoute);
+  window.addEventListener('popstate', setRoute);
+  setRoute();
   setNarrow();
   for (let i = 0; i < 20; i++) sim.tick();
   step(false);
