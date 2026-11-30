@@ -299,6 +299,8 @@
       default: return n;
     }
   }
+  /** The unit (°C, bar, W) that toInternal turns a value in unit u into; other units unchanged. */
+  const internalUnit = (u) => (/^(°C|°F|K)$/.test(u) ? '°C' : /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(u) ? 'bar' : u === 'kW' ? 'W' : u);
 
   // ---------------------------------------------------------------- slots
   const PROP_KIND = {
@@ -789,16 +791,14 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       });
     }
 
-    /** Unit of a value bound directly to a slot, from its entity, in internal units (°C, bar, W). */
-    _unitOf(raw) {
-      if (typeof raw !== 'string' || raw[0] !== '$') return undefined;
-      const st = this._state(raw.slice(1));
-      const u = st && st.attributes.unit_of_measurement;
-      if (!u) return undefined;
-      if (/^(°C|°F|K)$/.test(u)) return '°C';
-      if (/^(bar|mbar|hPa|kPa|Pa|psi)$/.test(u)) return 'bar';
-      if (u === 'kW') return 'W';
-      return u;
+    /**
+     * Unit of a gate or tile value. A value bound directly to a slot is in internal units, so
+     * its unit (given, else its entity's) becomes °C, bar or W where the panel converts it.
+     */
+    _valueUnit(raw, unit) {
+      if (typeof raw !== 'string' || raw[0] !== '$') return unit;
+      if (unit == null) { const st = this._state(raw.slice(1)); unit = st && st.attributes.unit_of_measurement; }
+      return unit ? internalUnit(String(unit)) : undefined;
     }
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c) {
@@ -807,9 +807,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
       p.link = !!this._linkOf(c);
-      if (c.type === 'gate' && p.unit == null) p.unit = this._unitOf(raw.value);
+      if (c.type === 'gate') p.unit = this._valueUnit(raw.value, p.unit);
       if (c.type === 'tile' && Array.isArray(p.rows)) {
-        p.rows = p.rows.map((row, k) => (isObj(row) && row.unit == null && Array.isArray(raw.rows) && isObj(raw.rows[k]) ? { ...row, unit: this._unitOf(raw.rows[k].value) } : row));
+        p.rows = p.rows.map((row, k) => (isObj(row) && Array.isArray(raw.rows) && isObj(raw.rows[k]) ? { ...row, unit: this._valueUnit(raw.rows[k].value, row.unit) } : row));
       }
       return p;
     }

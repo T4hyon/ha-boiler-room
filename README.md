@@ -114,8 +114,10 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
   the window only explains how to make it a project.
 
 `unit` of a gate or tile value: `°C`, `bar` and `W` follow the panel's display units (and
-`W` becomes `kW` from 1000 W); any other text is shown as is. Left out, the unit of the
-assigned entity is used.
+`W` becomes `kW` from 1000 W). For a value bound to a `$slot`, the units the panel converts
+do too: `°F` and `K` show as temperatures, `mbar`, `hPa`, `kPa`, `Pa` and `psi` as pressures,
+and `kW` as power. Any other text is shown as is. Left out, the unit of the assigned entity
+is used.
 
 **From a plain layout to a project:** open the layout in the [designer](#layout-designer),
 add a tab (*+ Tab*) and save into the same folder (*Save*, or *Download* and copy the files

@@ -48,6 +48,7 @@ const states = {
   'sensor.flow': { state: '122.0', attributes: { unit_of_measurement: '°F' } },
   'sensor.pressure': { state: '1500', attributes: { unit_of_measurement: 'mbar' } },
   'switch.pump': { state: 'on', attributes: {} },
+  'sensor.hp': { state: '1.5', attributes: { unit_of_measurement: 'kW' } },
 };
 const bindings = { flow: 'sensor.flow', pressure: 'sensor.pressure', pump: 'switch.pump' };
 const comp = (cid) => ({ dataset: { cid }, classList: { contains: (name) => name === 'comp' } });
@@ -136,6 +137,27 @@ test('gates and tiles show the target tab and live values in display units', () 
   assert.equal(tile.rows[0].unit, '°C', 'a °F sensor is converted to °C internally');
   assert.ok(Math.abs(tile.rows[0].value - 50) < 1e-9);
   assert.equal(tile.status, true);
+});
+
+test('an explicit unit the panel converts shows the bound value in the display units', () => {
+  const L = project();
+  L.drawings.overview.components[0].props.rows = [
+    { label: 'Heat pump', value: '$hp', unit: 'kW' },
+    { label: 'Flow', value: '$flow', unit: '°F' },
+    { label: 'Pressure', value: '$pressure', unit: 'mbar' },
+    { label: 'Fixed', value: 2.5, unit: 'kW' },
+  ];
+  L.drawings.plant.components[1].props.unit = 'mbar';
+  const panel = open({ layout: L, bindings: { ...bindings, hp: 'sensor.hp' }, units: { temp: 'C', pressure: 'bar' } });
+  const rows = panel._props(panel._drawing.components[0]).rows;
+  assert.deepEqual(rows.map((r) => [r.value, r.unit]), [[1500, 'W'], [50, '°C'], [1.5, 'bar'], [2.5, 'kW']]);
+  assert.match(panel.$('card').innerHTML, />1\.50 kW</);
+  assert.match(panel.$('card').innerHTML, />50\.0°C</);
+  assert.match(panel.$('card').innerHTML, />1\.50 bar</);
+  assert.match(panel.$('card').innerHTML, />2\.5 kW</, 'a fixed value keeps its unit');
+  panel._go('central');
+  const gate = panel._props(panel._drawing.components[1]);
+  assert.deepEqual([gate.value, gate.unit], [1.5, 'bar']);
 });
 
 test('the settings turn tabs, gates and tiles off; a click then shows values instead', async () => {
