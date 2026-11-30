@@ -62,6 +62,13 @@ test('project validation: tab ids, missing drawings, home, and gate or tile targ
   assert.deepEqual(views.map((v) => [v.id, v.fatal]), [['home', false], ['central', false], ['lost', true], ['home', false]]);
 
   assert.deepEqual(Lib.prepareLayout({ version: 1, tabs: [] }).errors, ['"tabs" must be a non-empty list.']);
+  const spaced = project({ tabs: [{ id: 'home', drawing: 'overview' }, { id: 'central', drawing: 'Central station' }] });
+  const fileRule = 'tabs[1] "central": "drawing" must be letters, digits, "_" or "-" (it is the file name).';
+  for (const drawings of [spaced.drawings, { ...spaced.drawings, 'Central station': drawing('Central') }]) {
+    const { errors: named } = Lib.layoutProblems({ ...spaced, drawings });
+    assert.ok(named.includes(fileRule), 'the integration does not read drawings/Central station.json');
+    assert.ok(!named.some((e) => e.includes('no drawing')), 'not reported as missing');
+  }
   const top = Lib.layoutProblems({ version: 1, tabs: [{ id: 'a', drawing: 'a' }], drawings: { a: drawing('a') }, components: [], pipeStyle: {}, chips: [] }).errors;
   for (const key of ['components', 'pipeStyle', 'chips']) assert.ok(top.includes(`"${key}" belongs in a drawing, not in the project.`), key);
 });

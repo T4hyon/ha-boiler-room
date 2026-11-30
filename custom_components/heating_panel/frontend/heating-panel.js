@@ -1180,6 +1180,7 @@ ${rowSvg}`);
       else if (ids.has(t.id)) errors.push(`tabs[${i}]: duplicate tab id "${t.id}".`);
       else ids.add(t.id);
       if (typeof t.drawing !== 'string' || !t.drawing) errors.push(`tabs[${i}]${t.id ? ` "${t.id}"` : ''}: "drawing" must name a drawing.`);
+      else if (!TAB_ID.test(t.drawing)) errors.push(`tabs[${i}]${t.id ? ` "${t.id}"` : ''}: "drawing" must be letters, digits, "_" or "-" (it is the file name).`);
       else if (!Object.hasOwn(drawings, t.drawing) || !isObj(drawings[t.drawing])) errors.push(`tab "${t.id}": no drawing "${t.drawing}" (drawings/${t.drawing}.json).`);
     });
     if (L.home != null && !ids.has(L.home)) errors.push(`"home": no tab "${L.home}".`);
