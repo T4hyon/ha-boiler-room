@@ -809,12 +809,13 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
    * Tag-shaped connector where a pipe leaves this view. The port sits on the blunt end, the
    * point shows dir (the way the pipe continues). label defaults to target (the title of
    * the target view); value + unit (or temperature t) is shown under it; t also colours the
-   * pipe stub. link: drawn as a link (the panel opens the target view on click).
+   * pipe stub, unless kind is 'water' (a cold-water pipe: the stub has the water colour).
+   * link: drawn as a link (the panel opens the target view on click).
    */
-  function gate({ label = '', target = '', value, unit, t, dir = 'right', w, link = false } = {}) {
+  function gate({ label = '', target = '', value, unit, t, kind, dir = 'right', w, link = false } = {}) {
     if (!GATE_DIRS.includes(dir)) dir = 'right';
     const [W, H] = gateSize(dir, w);
-    const col = xml(t === undefined ? '#6b7685' : tempColor(t));
+    const col = xml(kind === 'water' ? WATER : t === undefined ? '#6b7685' : tempColor(t));
     const title = String(label || target || 'View');
     let sub = value !== undefined ? fmtValue(value, unit) : t !== undefined ? ft(num(t) ? t : null) : '';
     if (target && label && label !== target) sub = sub ? `${sub} · ${target}` : String(target);

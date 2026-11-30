@@ -131,7 +131,7 @@
     badge: [['t', 'bind'], ['name', 'text']],
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
-    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
+    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
   /** Fields of one tile row (props.rows[i]). */

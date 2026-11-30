@@ -85,8 +85,8 @@ A **project** splits the panel into tabs. It is stored in the folder of the layo
 }
 ```
 
-![Demo project in the panel: the Home tab with summary tiles, the tab bar at the top](docs/panel-tabs.jpg)
-![The Heating tab, opened through a tile: breadcrumb back to Home, and the cold-water gate at the end of the cold-water pipe](docs/panel-gate.jpg)
+![Demo project in the panel: the Home tab with summary tiles, the tab bar (Home, Heating, Water) at the top](docs/panel-tabs.jpg)
+![The Heating tab, opened through a tile: breadcrumb back to Home, and the Cold water gate to the Water tab at the end of the cold-water pipe](docs/panel-gate.jpg)
 
 Each tab shows a **drawing** from the library, `drawings/<id>.json`, which has the
 format of a plain layout (below) plus an optional `title`. Several tabs may show the same
@@ -102,6 +102,7 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
 - **Gates** (`gate`) mark where a pipe continues in another tab. Connect a pipe to the
   gate's `port`; the gate shows the target tab's title (or its own `label`) and a live
   reading (`value` with an optional `unit`, or a temperature `t` that also colours the stub).
+  On a cold-water pipe, `"kind": "water"` draws the stub in the water colour instead.
   `dir` sets the way it points (`right`, `down`, `left`, `up`).
 - **Tiles** (`tile`) summarise a tab, typically on the home tab: a `title` (default: the
   target tab's title), up to six `rows` `{ "label", "value", "unit" }` and an optional

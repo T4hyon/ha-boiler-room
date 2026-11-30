@@ -154,6 +154,7 @@
     { id: 'gate', title: 'Gate (pipe continues in another tab)', states: [
       ['right', 'To "Substation", 58 °C', () => HC.gate({ target: 'Substation', t: 58, link: true })],
       ['left', 'Labelled, with a value', () => HC.gate({ dir: 'left', label: 'Mains water', target: 'Home', value: 2.4, unit: 'L/min', t: 12, link: true })],
+      ['water', 'On a cold-water pipe', () => HC.gate({ label: 'Cold water', target: 'Water', t: 12, kind: 'water', link: true })],
       ['down', 'Pointing down', () => HC.gate({ dir: 'down', target: 'Water', t: 45, link: true })],
       ['nolink', 'Navigation off / no value', () => HC.gate({ target: 'Heating', t: null })],
     ] },

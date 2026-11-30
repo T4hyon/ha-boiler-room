@@ -422,6 +422,7 @@
     "tab": "water",
     "label": "Cold water",
     "t": "$fw_cold",
+    "kind": "water",
     "dir": "right"
    }
   }

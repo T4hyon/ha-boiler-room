@@ -125,6 +125,7 @@
     "tab": "heating",
     "label": "Fresh-water station",
     "t": "$fw_cold",
+    "kind": "water",
     "dir": "up",
     "w": 170
    }

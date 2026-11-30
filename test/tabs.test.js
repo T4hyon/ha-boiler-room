@@ -123,6 +123,17 @@ test('gate ports follow dir and width; tiles grow with their rows', () => {
   assert.match(HC.gate({ label: 'Mains', target: 'Home', t: 12 }), />12\.0°C · Home</);
 });
 
+test('a gate on a cold-water pipe draws its stub in the water colour', () => {
+  const stub = (svg) => /stroke="([^"]+)" stroke-width="7"/.exec(svg)[1];
+  assert.equal(stub(HC.gate({ t: 12 })), HC.tempColor(12));
+  for (const dir of ['right', 'up']) assert.equal(stub(HC.gate({ dir, t: 12, kind: 'water' })), HC.WATER, dir);
+  assert.match(HC.gate({ label: 'Cold water', target: 'Water', t: 12, kind: 'water' }), />12\.0°C · Water</, 'the temperature is still the reading');
+  const ends = Lib.prepareLayout(demo).views.flatMap((v) => v.pipes.flatMap(({ p }) => [p.from, p.to].map((ref) =>
+    [p.kind, v.drawing.components.find((c) => c.type === 'gate' && `${c.id}.port` === ref)]))).filter(([, gate]) => gate);
+  assert.deepEqual(ends.map(([kind, gate]) => [gate.id, kind, stub(HC.gate(gate.props)) === HC.WATER]),
+    [['gate_mains', 'water', true], ['gate_fws', 'water', true]], 'the demo gates match their cold-water pipes');
+});
+
 test('a status or temperature from an entity cannot leave its attribute', () => {
   const evil = 'rgb("/><img src=x onerror="alert&#40;document.domain&#41;" x=")';
   const grey = HC.statusColor(false);
