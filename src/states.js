@@ -96,6 +96,7 @@
     { id: 'checkvalve', title: 'Non-return valve', states: [
       ['right', 'Flow to the right', () => HC.checkvalve()],
       ['mirror', 'Flow to the left', () => HC.checkvalve({ mirror: true })],
+      ['active', 'Water flowing', () => HC.checkvalve({ active: true })],
     ] },
     { id: 'meter', title: 'Water meter', states: [
       ['idle', 'Idle – 0.0 L/min', () => HC.meter({ reading: 128.437, flow: 0 })],

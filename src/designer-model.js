@@ -88,7 +88,7 @@
       case 'gauge': return { label: 'Pressure', p: s('_pressure') };
       case 'tap': return { flow: s('_flow') };
       case 'watersource': return { kind: 'mains' };
-      case 'meter': return { reading: s('_reading'), flow: s('_flow'), freshness: 900 };
+      case 'meter': return { reading: s('_reading'), flow: s('_flow') };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
       default: return null;
@@ -103,11 +103,11 @@
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false]],
-    checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false]],
-    watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind']],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false], ['active', 'bind']],
+    watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
-      ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
+      ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
       ['sensors.top', 'bind'], ['sensors.mid', 'bind'], ['sensors.bottom', 'bind']],
     hx: [['label', 'text'], ['mirror', 'bool', false], ['primary', 'bind'], ['secondary', 'bind'], ['tPin', 'bind'], ['tPout', 'bind'],
@@ -131,7 +131,7 @@
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
   const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve2', 'checkvalve'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'checkvalve'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();

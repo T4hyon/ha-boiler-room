@@ -126,7 +126,8 @@ coordinates in order, for example `"via": [[300, 195]]`.
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
 | `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
-| `valve2`, `checkvalve` | `in`, `out`; `props.dir` rotates, `props.mirror` swaps sides before rotation |
+| `valve2` | `in`, `out`, rotated by `props.dir` |
+| `checkvalve` | `in`, `out`; `props.dir` rotates, `props.mirror` swaps sides before rotation |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
@@ -158,32 +159,46 @@ water meter. Select **water** as the kind of a cold-water pipe: it uses fixed li
 | Component | Props and slots |
 |---|---|
 | `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
-| `watersource` — well | `kind: "well"`; optional `level` (m) and `pumpOn` (on/off; shows the pump status ring) |
+| `watersource` — well | `kind: "well"`; optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) and `pumpOn` (on/off; shows the pump status ring) |
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
-| `checkvalve` | No slots. Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
-| `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month` and `error`. `showToday` and `showMonth` independently enable the corresponding chips. |
+| `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
+| `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 
-Bind cumulative readings and period totals in `L`, `m³`/`m3`, or `gal` (US gallons;
-`imp gal` is also supported). Rates can use those volume units per `min`, `s` or `h`,
-e.g. `L/min`. Unitless and literal values are treated as m³ or L/min respectively.
-A meter is always read-only: click it to see the last good sample time, rate and
+Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
+`"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
+pipe's `active` and animates the short internal pipe with the connected line. Without it,
+that pipe stays idle, except in a well whose pump is running.
+
+Bind cumulative readings and period totals in `mL`, `L`, `m³`/`m3`, `ft³`, `CCF`, or
+`gal` (US gallons; `imp gal` is also supported). Rates can use those volume units per `s`,
+`min`, `h` or `d`, e.g. `L/min` or `gal/d`. Unitless and literal values are treated as m³ or L/min respectively.
+A meter is always read-only: click it to see the sample time, rate and
 bound period totals. The seven-day chart uses daily Home Assistant Recorder statistics
 for a directly bound register (normally a `total_increasing` water sensor). Today is
 partial; missing days are not zero. Without suitable statistics the chart is omitted.
 
 **Camera readers (e.g. AI-on-the-edge-device):** Bind the accepted cumulative register,
 not the raw OCR candidate. Only accepted samples should advance the register and the
-utility-meter entities used for Today and Month. Bind optional `error` to a binary problem
-sensor or use a mapping/comparison to turn a reader-specific status into a boolean
-(`true` = rejected). A rejection dims the last good digits seen by this panel session
-and stops meter motion. Once past `freshness` seconds (default 900, `0` disables the
-check), **Stale** takes precedence. With no accepted value, the register shows `–`.
-Freshness uses the reading entity's `last_updated`; adjust the threshold to the accepted
-scan cadence, and ensure the entity updates even for accepted scans with unchanged digits.
-Use an accepted flow sensor, or leave the rate blank; an absent rate is not a measured zero.
+utility-meter entities used for Today and Month. The panel always shows
+the bound register's value. Bind optional `error` to a binary problem sensor, or use a
+mapping/comparison to turn a reader-specific status into a boolean (`true` = rejected). While
+the reader reports an error, the register's digits (the last accepted value) are dimmed,
+**Read error** is shown and meter motion stops. With no usable register value, the register
+shows `–`.
 
-The simulator has separate mains and well shut-offs, a non-return valve on the well
-branch and a **mains-only** meter upstream of the join. Try it in the preview: close the
+**Freshness** is off by default. Set `freshness` (seconds) to show **Stale**, which
+takes precedence over Read error, once the reader has not been heard from for that long.
+The reader was last heard from at the newest of these times: the state of the optional
+`scan` slot (bound to the reader's last-scan timestamp entity), and the `last_updated` and
+`last_reported` times of the `scan`, `error` and `reading` entities. Home Assistant updates
+`last_updated` only when the state changes. A register alone therefore looks stale whenever no
+water is used, so bind `scan` (or a status entity that changes on every round) before you
+enable freshness, and set the window above the scan interval. Use an accepted flow sensor,
+or leave the rate blank; an absent rate is not a measured zero.
+
+The simulator has separate mains and well shut-offs and a **mains-only** meter. A
+non-return valve after the meter, on the mains branch upstream of the join, keeps well
+water from flowing back into the mains. Try it in the preview: close the
 mains shut-off before opening the well shut-off. The demo shows both a cold tap and the
 DHW cold feed, but the upstream meter cannot separate hot-water use from other mains draw.
 This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
@@ -281,8 +296,8 @@ when the drawing has changes that you have not downloaded or copied yet.
    panel, plus parts outside the drawing area. Click a message to select the part.
 6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate a pump, <kbd>M</kbd> mirror
-(heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, shut-off valve, check
+valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, check valve), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

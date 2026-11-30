@@ -42,8 +42,8 @@
   const artCache = new Map();
   function art(c) {
     let props = test.resolve(isObj(c.props) ? c.props : {});
-    if (c.type === 'meter') props = Lib.meterSample(props, null, null).props;
-    const key = c.type + (c.type === 'watersource' ? c.id : '') + JSON.stringify(props);
+    if (c.type === 'meter') props = Lib.meterSample(props, null).props;
+    const key = c.type + JSON.stringify(props);
     let m = artCache.get(key);
     if (m === undefined) {
       try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props) : null; } catch (e) { m = null; }
@@ -726,8 +726,8 @@ ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNeste
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
       const sourceKind = c.props?.kind || 'mains';
-      if (c.type === 'watersource' && path !== 'kind' && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
-      const title = path === 'freshness' ? 'freshness (seconds; 0 disables)' : path;
+      if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
+      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
       h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
     }
     if (c.type === 'tank') h += tankExtras(c, props);

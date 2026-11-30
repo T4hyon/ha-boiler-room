@@ -185,6 +185,10 @@
       case 'kPa': return n / 100;
       case 'Pa': return n / 100000;
       case 'psi': return n / 14.5038;
+      case 'mm': return n / 1000;
+      case 'cm': return n / 100;
+      case 'in': return n * 0.0254;
+      case 'ft': return n * 0.3048;
       default: return n;
     }
   }
@@ -196,10 +200,10 @@
     if (!unit) return n;
     if (typeof unit !== 'string') return null;
     const [volume, period, extra] = unit.trim().replace('³', '3').split('/');
-    const litres = { L: 1, l: 1, m3: 1000, gal: 3.785411784, 'US gal': 3.785411784, 'imp gal': 4.54609 };
+    const litres = { mL: .001, L: 1, l: 1, m3: 1000, ft3: 28.316846592, CCF: 2831.6846592, gal: 3.785411784, 'US gal': 3.785411784, 'imp gal': 4.54609 };
     if (!Object.hasOwn(litres, volume) || extra !== undefined) return null;
     if (kind === 'waterVolume') return period === undefined ? n * (litres[volume] / 1000) : null;
-    const minutes = { s: 1 / 60, min: 1, h: 60 };
+    const minutes = { s: 1 / 60, min: 1, h: 60, d: 1440 };
     const rate = Object.hasOwn(minutes, period) ? n * (litres[volume] / minutes[period]) : null;
     return isNum(rate) ? rate : null;
   }
@@ -208,23 +212,14 @@
   const meterError = (v) => v === true || (typeof v === 'number' && v !== 0) ||
     (typeof v === 'string' && !/^(?:|0|false|ok|no error|none|idle|off|success)$/i.test(v.trim()));
 
-  function meterSample(props, prev, timestamp, now = Date.now()) {
-    const numeric = isNum(props.reading) && props.reading >= 0;
-    const reportedError = meterError(props.error);
-    // Clearing the status alone must not promote the same rejected register update.
-    const rejectedAt = timestamp != null && numeric && reportedError && props.reading !== prev?.sample?.reading
-      ? timestamp : prev?.rejectedAt;
-    const error = reportedError || (timestamp != null && timestamp === rejectedAt);
-    const good = numeric && !error;
-    const sample = good ? { reading: props.reading, timestamp, today: props.today, month: props.month } : prev?.sample;
-    const freshness = isNum(props.freshness) && props.freshness >= 0 ? props.freshness : 900;
-    const deadline = sample?.timestamp != null && freshness > 0 ? sample.timestamp + freshness * 1000 : null;
-    const quality = deadline != null && now >= deadline ? 'stale' : error ? 'error' : good ? 'ok' : 'unavailable';
-    return { sample, rejectedAt: good ? undefined : rejectedAt, deadline, props: { ...props, quality,
-      reading: quality === 'unavailable' ? null : sample?.reading,
-      timestamp: quality === 'unavailable' ? null : sample?.timestamp,
-      flow: quality === 'ok' ? props.flow : null,
-      today: error ? sample?.today : props.today, month: error ? sample?.month : props.month } };
+  function meterSample(props, timestamp, now = Date.now()) {
+    const reading = isNum(props.reading) && props.reading >= 0 ? props.reading : null;
+    const freshness = isNum(props.freshness) && props.freshness > 0 ? props.freshness : 0;
+    const deadline = reading !== null && timestamp != null && freshness ? timestamp + freshness * 1000 : null;
+    const quality = reading === null ? 'unavailable' : deadline != null && now >= deadline ? 'stale'
+      : meterError(props.error) ? 'error' : 'ok';
+    return { deadline, props: { ...props, quality, reading, timestamp: reading === null ? null : timestamp,
+      flow: quality === 'ok' ? props.flow : null } };
   }
 
   function meterDays(rows, now, timeZone) {
@@ -272,7 +267,7 @@
   const TYPE_PROP_KIND = {
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
-    meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any' },
+    meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
   };
 
   function deriveSlots(L) {
@@ -301,7 +296,7 @@
     };
     for (const c of L.components || []) for (const [k, v] of Object.entries(c?.props || {})) {
       const special = (TYPE_PROP_KIND[c.type] || {})[k];
-      const optional = c.type === 'watersource' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+      const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
       walk(v, k, c.id, optional, special);
     }
     for (const c of L.components || []) if (c?.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
@@ -390,7 +385,7 @@ aside[hidden]{display:none}
       super();
       this.attachShadow({ mode: 'open' });
       this._setup = false; this._sel = null; this._pick = null; this._q = ''; this._all = false;
-      this._sig = {}; this._motion = new Map(); this._meterSamples = new Map();
+      this._sig = {}; this._motion = new Map();
       this.shadowRoot.innerHTML = `<style>${CSS}</style>
 <div class="toolbar" id="tb"></div>
 <div class="body"><div class="content" id="content"><div id="banner"></div><div class="card" id="card"></div>
@@ -450,8 +445,6 @@ aside[hidden]{display:none}
       if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
       const paths = HC.routeWithHops(v.pipes || [], { ...L?.pipeStyle });
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
-      const meters = new Set((this._layoutOk ? L.components : []).filter((c) => c?.type === 'meter').map((c) => c.id));
-      for (const id of this._meterSamples.keys()) if (!meters.has(id)) this._meterSamples.delete(id);
       this._sig = {};
       this._openMeter = null;
       const pop = this.$('pop'); if (pop) pop.hidden = true;
@@ -485,7 +478,7 @@ aside[hidden]{display:none}
     }
     _r(x) { return resolveBinding(x, (key) => this._val(key)); }
     _meter(c, now) {
-      const raw = c.props || {}, slot = bindingSlot(raw.reading);
+      const raw = c.props || {};
       const props = this._r(raw);
       for (const key of ['reading', 'flow', 'today', 'month']) {
         const kind = waterKind(key);
@@ -495,13 +488,13 @@ aside[hidden]{display:none}
         });
         props[key] = waterValue(value, null, kind);
       }
-      const time = Date.parse(this._state(slot)?.last_updated);
-      const key = JSON.stringify([raw.reading, raw.today, raw.month, raw.error,
-        ...['reading', 'today', 'month', 'error'].map((prop) => this._bindings[bindingSlot(raw[prop])])]);
-      const prev = this._meterSamples.get(c.id);
-      const result = meterSample(props, key === prev?.key ? prev : null, Number.isFinite(time) ? time : null, now);
-      this._meterSamples.set(c.id, { key, sample: result.sample, rejectedAt: result.rejectedAt });
-      return result;
+      const live = (prop) => {
+        const st = this._state(bindingSlot(raw[prop]));
+        return st && st.state !== 'unavailable' && st.state !== 'unknown' ? st : null;
+      };
+      const times = [Date.parse(live('scan')?.state), ...['scan', 'error', 'reading']
+        .flatMap((prop) => [live(prop)?.last_updated, live(prop)?.last_reported].map(Date.parse))].filter(Number.isFinite);
+      return meterSample(props, times.length ? Math.max(...times) : null, now);
     }
     _fmtState(st) {
       if (!st) return '–';
@@ -561,7 +554,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         if (c.type !== 'meter') return { c, p: this._r(c.props || {}) };
         const { props, deadline } = this._meter(c, now);
         if (deadline > now) next = Math.min(next, deadline);
-        const { timestamp, error, ...p } = props;
+        const { timestamp, error, scan, ...p } = props;
         return { c, p };
       });
       clearTimeout(this._meterTimer);
@@ -721,7 +714,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         timeZone: this._meterZone(), dateStyle: 'short', timeStyle: 'medium',
       }).format(p.timestamp);
       const volume = (v) => isNum(v) ? `${HC.meterTotal(v)} m³` : '–';
-      const rows = [['Total reading', volume(p.reading)], ['Last good sample', time],
+      const rows = [['Total reading', volume(p.reading)], ['Sample time', time],
         ['Current flow', isNum(p.flow) ? `${p.flow.toFixed(1)} L/min` : '–'],
         ['Today', volume(p.today)], ['Month', volume(p.month)]];
       if (p.quality !== 'ok') rows.push(['Status', { stale: 'Stale', error: 'Read error', unavailable: 'Unavailable' }[p.quality]]);

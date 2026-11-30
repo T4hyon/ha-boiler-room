@@ -89,8 +89,8 @@
   const DIRECTIONS = ['right', 'down', 'left', 'up'];
   const pumpTurns = (dir) => Math.max(0, DIRECTIONS.indexOf(dir));
   /** speed: 0..1 (omit for plain on/off pumps → full ring); showPct: small % label */
-  function pump({ on = false, speed, fault = false, dir = 'right', showPct = true } = {}) {
-    const g = uid('pg');
+  function pump({ on = false, speed, fault = false, dir = 'right', showPct = true, flat = false } = {}) {
+    const g = flat ? null : uid('pg');
     const rot = pumpTurns(dir) * 90;
     const blades = [0, 1, 2, 3, 4, 5].map((k) =>
       `<path d="M40 40 Q46 31 44 21.5 Q40.5 28 40 40Z" transform="rotate(${k * 60} 40 40)"/>`).join('');
@@ -101,20 +101,20 @@
     let ring = `<circle cx="40" cy="40" r="${R}" fill="none" stroke="#3a424e" stroke-width="4.5"/>`;
     if (fault) ring += `<circle class="hc-pulse" cx="40" cy="40" r="${R}" fill="none" stroke="${C.fault}" stroke-width="4.5"/>`;
     else if (running && frac > 0) ring += `<circle cx="40" cy="40" r="${R}" fill="none" stroke="${C.ok}" stroke-width="4.5" stroke-linecap="round"
-      stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 40 40)" filter="url(#${g}g)"/>`;
+      stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 40 40)"${g ? ` filter="url(#${g}g)"` : ''}/>`;
     const vert = rot === 90 || rot === 270;
     const [lx, ly] = vert ? [67, 33.5] : [25, 70];
     const pct = showPct && running && speed != null
       ? `<rect x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
 <text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text>` : '';
     return svg(vert ? '0 0 98 80' : '0 0 80 86', `
-<defs>
+${g ? `<defs>
  <radialGradient id="${g}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#7b8696"/><stop offset=".65" stop-color="#3a424e"/><stop offset="1" stop-color="#232931"/></radialGradient>
  <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-</defs>
+</defs>` : ''}
 <path d="M0 40H12M68 40H80" stroke="#4a5361" stroke-width="7" transform="rotate(${rot} 40 40)"/>
 <circle cx="40" cy="42" r="29" fill="#000" opacity=".35"/>
-<circle cx="40" cy="40" r="29.5" fill="url(#${g})"/>
+<circle cx="40" cy="40" r="29.5" fill="${g ? `url(#${g})` : '#4a5361'}"/>
 ${ring}
 <circle cx="40" cy="40" r="20.5" fill="${C.dark}" stroke="#0a0d11" stroke-width="1.5"/>
 <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:${dur}s" fill="${running ? '#7d8a9c' : '#3a4350'}">
@@ -175,9 +175,9 @@ ${actuator('M')}
     `rotate(${pumpTurns(dir) * 90} ${cx} ${cy})${mirror ? ` translate(${2 * cx} 0) scale(-1 1)` : ''}`;
 
   /** 2-way zone valve */
-  function valve2({ open = true, color = C.hot, motor = true, dir, mirror } = {}) {
+  function valve2({ open = true, color = C.hot, motor = true, dir } = {}) {
     const f = open ? color : '#252c36';
-    return svg('0 0 80 80', `<g transform="${inlineTransform(dir, mirror)}">
+    return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
 ${stub('M2 50H16', open ? color : '#3b4451')}${stub('M64 50H78', open ? color : '#3b4451')}
 ${motor ? actuator('M') : ''}
 <polygon points="14,35 14,65 40,50" fill="${f}" ${VSTROKE}/>
@@ -192,12 +192,14 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
 <text x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
   const sleeve = (x, y) => `<rect x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
 
-  function watersource({ kind = 'mains', p, t, level, fill, pumpOn } = {}) {
+  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active } = {}) {
+    const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
     if (kind === 'well' || kind === 'cistern') {
       const well = kind === 'well';
+      if (label === undefined) label = well ? 'Well' : 'Cistern';
       const y = well ? 23 : 87;
       const value = well ? level : fill;
-      const known = num(value) && value >= 0 && (well || value <= 100);
+      const known = num(value) && (well || (value >= 0 && value <= 100));
       // A well level in metres has no implied full-scale depth; show a schematic waterline.
       const fy = well ? 55 : 98 - value * 0.74;
       const x = well ? 19 : 15, end = well ? 86 : 110;
@@ -206,23 +208,24 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
 <rect x="${x}" y="20" width="${end - x}" height="79" rx="5" fill="#121820"/>
 ${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${end - 5} 99 H${x + 5} Q${x} 99 ${x} 94Z" fill="#21536b" stroke="${WATER}" stroke-width=".9"/>` : ''}
 <rect x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
-${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', well && pumpOn === true)}${sleeve(well ? 102 : 118, y)}
-${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false }), 0, 0)}</g>` : ''}
+${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
+${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
 ${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
-<text x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${well ? 'Well' : 'Cistern'}</text>`);
+<text x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
     }
+    if (label === undefined) label = 'Mains';
     return svg('0 0 154 124', `
 <rect x="5" y="11" width="119" height="83" rx="10" fill="#262d37" stroke="#697787"/>
 <rect x="13" y="18" width="102" height="68" rx="6" fill="#161c24" stroke="#424d5b"/>
-<text x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">Netz</text>
-${waterStub('M22 61H154')}${sleeve(130, 61)}
+<text x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">${label}</text>
+${waterStub('M22 61H154', flowing)}${sleeve(130, 61)}
 <path d="M50 51V71L78 51V71Z M64 61V49M56 49H72" fill="#262d37" ${VSTROKE}/>
 ${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}`);
   }
 
-  function checkvalve({ dir, mirror } = {}) {
+  function checkvalve({ dir, mirror, active } = {}) {
     return svg('0 0 80 80', `<g transform="${inlineTransform(dir, mirror)}">
-${waterStub('M0 40H80')}
+${waterStub('M0 40H80', !!active)}
 <path d="M22 26V54L54 40Z" fill="#254658" ${VSTROKE}/><path d="M55 25V55" ${VSTROKE}/>
 <path d="M24 15H54M47 9L54 15L47 21" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </g>`);
@@ -862,9 +865,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
     } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
-      if (p.mirror != null && typeof p.mirror !== 'boolean') return null;
+      if (type === 'checkvalve' && p.mirror != null && typeof p.mirror !== 'boolean') return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
-      if (p.mirror && !meter) { px = 80 - px; dir = opposite(dir); }
+      if (type === 'checkvalve' && p.mirror) { px = 80 - px; dir = opposite(dir); }
       if (meter && meterVertical(p.dir)) {
         [px, py] = [66, px];
         if (turns === 3) py = 190 - py;
@@ -1262,6 +1265,10 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       case 'kPa': return n / 100;
       case 'Pa': return n / 100000;
       case 'psi': return n / 14.5038;
+      case 'mm': return n / 1000;
+      case 'cm': return n / 100;
+      case 'in': return n * 0.0254;
+      case 'ft': return n * 0.3048;
       default: return n;
     }
   }
@@ -1273,10 +1280,10 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     if (!unit) return n;
     if (typeof unit !== 'string') return null;
     const [volume, period, extra] = unit.trim().replace('³', '3').split('/');
-    const litres = { L: 1, l: 1, m3: 1000, gal: 3.785411784, 'US gal': 3.785411784, 'imp gal': 4.54609 };
+    const litres = { mL: .001, L: 1, l: 1, m3: 1000, ft3: 28.316846592, CCF: 2831.6846592, gal: 3.785411784, 'US gal': 3.785411784, 'imp gal': 4.54609 };
     if (!Object.hasOwn(litres, volume) || extra !== undefined) return null;
     if (kind === 'waterVolume') return period === undefined ? n * (litres[volume] / 1000) : null;
-    const minutes = { s: 1 / 60, min: 1, h: 60 };
+    const minutes = { s: 1 / 60, min: 1, h: 60, d: 1440 };
     const rate = Object.hasOwn(minutes, period) ? n * (litres[volume] / minutes[period]) : null;
     return isNum(rate) ? rate : null;
   }
@@ -1285,23 +1292,14 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const meterError = (v) => v === true || (typeof v === 'number' && v !== 0) ||
     (typeof v === 'string' && !/^(?:|0|false|ok|no error|none|idle|off|success)$/i.test(v.trim()));
 
-  function meterSample(props, prev, timestamp, now = Date.now()) {
-    const numeric = isNum(props.reading) && props.reading >= 0;
-    const reportedError = meterError(props.error);
-    // Clearing the status alone must not promote the same rejected register update.
-    const rejectedAt = timestamp != null && numeric && reportedError && props.reading !== prev?.sample?.reading
-      ? timestamp : prev?.rejectedAt;
-    const error = reportedError || (timestamp != null && timestamp === rejectedAt);
-    const good = numeric && !error;
-    const sample = good ? { reading: props.reading, timestamp, today: props.today, month: props.month } : prev?.sample;
-    const freshness = isNum(props.freshness) && props.freshness >= 0 ? props.freshness : 900;
-    const deadline = sample?.timestamp != null && freshness > 0 ? sample.timestamp + freshness * 1000 : null;
-    const quality = deadline != null && now >= deadline ? 'stale' : error ? 'error' : good ? 'ok' : 'unavailable';
-    return { sample, rejectedAt: good ? undefined : rejectedAt, deadline, props: { ...props, quality,
-      reading: quality === 'unavailable' ? null : sample?.reading,
-      timestamp: quality === 'unavailable' ? null : sample?.timestamp,
-      flow: quality === 'ok' ? props.flow : null,
-      today: error ? sample?.today : props.today, month: error ? sample?.month : props.month } };
+  function meterSample(props, timestamp, now = Date.now()) {
+    const reading = isNum(props.reading) && props.reading >= 0 ? props.reading : null;
+    const freshness = isNum(props.freshness) && props.freshness > 0 ? props.freshness : 0;
+    const deadline = reading !== null && timestamp != null && freshness ? timestamp + freshness * 1000 : null;
+    const quality = reading === null ? 'unavailable' : deadline != null && now >= deadline ? 'stale'
+      : meterError(props.error) ? 'error' : 'ok';
+    return { deadline, props: { ...props, quality, reading, timestamp: reading === null ? null : timestamp,
+      flow: quality === 'ok' ? props.flow : null } };
   }
 
   function meterDays(rows, now, timeZone) {
@@ -1349,7 +1347,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const TYPE_PROP_KIND = {
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
-    meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any' },
+    meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
   };
 
   function deriveSlots(L) {
@@ -1378,7 +1376,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     };
     for (const c of L.components || []) for (const [k, v] of Object.entries(c?.props || {})) {
       const special = (TYPE_PROP_KIND[c.type] || {})[k];
-      const optional = c.type === 'watersource' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+      const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
       walk(v, k, c.id, optional, special);
     }
     for (const c of L.components || []) if (c?.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
@@ -1467,7 +1465,7 @@ aside[hidden]{display:none}
       super();
       this.attachShadow({ mode: 'open' });
       this._setup = false; this._sel = null; this._pick = null; this._q = ''; this._all = false;
-      this._sig = {}; this._motion = new Map(); this._meterSamples = new Map();
+      this._sig = {}; this._motion = new Map();
       this.shadowRoot.innerHTML = `<style>${CSS}</style>
 <div class="toolbar" id="tb"></div>
 <div class="body"><div class="content" id="content"><div id="banner"></div><div class="card" id="card"></div>
@@ -1527,8 +1525,6 @@ aside[hidden]{display:none}
       if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
       const paths = HC.routeWithHops(v.pipes || [], { ...L?.pipeStyle });
       this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
-      const meters = new Set((this._layoutOk ? L.components : []).filter((c) => c?.type === 'meter').map((c) => c.id));
-      for (const id of this._meterSamples.keys()) if (!meters.has(id)) this._meterSamples.delete(id);
       this._sig = {};
       this._openMeter = null;
       const pop = this.$('pop'); if (pop) pop.hidden = true;
@@ -1562,7 +1558,7 @@ aside[hidden]{display:none}
     }
     _r(x) { return resolveBinding(x, (key) => this._val(key)); }
     _meter(c, now) {
-      const raw = c.props || {}, slot = bindingSlot(raw.reading);
+      const raw = c.props || {};
       const props = this._r(raw);
       for (const key of ['reading', 'flow', 'today', 'month']) {
         const kind = waterKind(key);
@@ -1572,13 +1568,13 @@ aside[hidden]{display:none}
         });
         props[key] = waterValue(value, null, kind);
       }
-      const time = Date.parse(this._state(slot)?.last_updated);
-      const key = JSON.stringify([raw.reading, raw.today, raw.month, raw.error,
-        ...['reading', 'today', 'month', 'error'].map((prop) => this._bindings[bindingSlot(raw[prop])])]);
-      const prev = this._meterSamples.get(c.id);
-      const result = meterSample(props, key === prev?.key ? prev : null, Number.isFinite(time) ? time : null, now);
-      this._meterSamples.set(c.id, { key, sample: result.sample, rejectedAt: result.rejectedAt });
-      return result;
+      const live = (prop) => {
+        const st = this._state(bindingSlot(raw[prop]));
+        return st && st.state !== 'unavailable' && st.state !== 'unknown' ? st : null;
+      };
+      const times = [Date.parse(live('scan')?.state), ...['scan', 'error', 'reading']
+        .flatMap((prop) => [live(prop)?.last_updated, live(prop)?.last_reported].map(Date.parse))].filter(Number.isFinite);
+      return meterSample(props, times.length ? Math.max(...times) : null, now);
     }
     _fmtState(st) {
       if (!st) return '–';
@@ -1638,7 +1634,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         if (c.type !== 'meter') return { c, p: this._r(c.props || {}) };
         const { props, deadline } = this._meter(c, now);
         if (deadline > now) next = Math.min(next, deadline);
-        const { timestamp, error, ...p } = props;
+        const { timestamp, error, scan, ...p } = props;
         return { c, p };
       });
       clearTimeout(this._meterTimer);
@@ -1798,7 +1794,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         timeZone: this._meterZone(), dateStyle: 'short', timeStyle: 'medium',
       }).format(p.timestamp);
       const volume = (v) => isNum(v) ? `${HC.meterTotal(v)} m³` : '–';
-      const rows = [['Total reading', volume(p.reading)], ['Last good sample', time],
+      const rows = [['Total reading', volume(p.reading)], ['Sample time', time],
         ['Current flow', isNum(p.flow) ? `${p.flow.toFixed(1)} L/min` : '–'],
         ['Today', volume(p.today)], ['Month', volume(p.month)]];
       if (p.quality !== 'ok') rows.push(['Status', { stale: 'Stale', error: 'Read error', unavailable: 'Unavailable' }[p.quality]]);
