@@ -516,7 +516,8 @@
       if (ghost && !overStage) return;
       setMode('edit');
       const at = ghost ? toLayout(e) : toLayout({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
-      ed.addComponent(type, at[0], at[1], { center: true });
+      // A click aims at the middle of the visible canvas, which can lie below a short drawing.
+      ed.addComponent(type, at[0], at[1], { center: true, keepInside: !ghost });
       schedule();
     };
     btn.addEventListener('pointermove', move);

@@ -177,6 +177,12 @@
   }
 
   const inside = (b, r) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+  /** Shift (in whole grid steps, never short) that moves the span lo..hi into 0..size; 0 if it fits. */
+  function fitShift(lo, hi, size, grid) {
+    let d = hi > size ? size - hi : 0;
+    if (lo + d < 0) d = -lo;
+    return (d < 0 ? Math.floor(d / grid) : Math.ceil(d / grid)) * grid;
+  }
   const pointIn = ([x, y], r, pad = 0) => x >= r.x - pad && y >= r.y - pad && x <= r.x + r.w + pad && y <= r.y + r.h + pad;
 
   /** Fixed and coil/heater ports of a component: [{ref, name, point, dir, optional, wire}]. */
@@ -899,7 +905,8 @@
     }
 
     // ---- components
-    addComponent(part, x, y, { center = false } = {}) {
+    /** Add a part. center: (x, y) is its centre; keepInside: move it onto the drawing area (it is not drawn outside). */
+    addComponent(part, x, y, { center = false, keepInside = false } = {}) {
       const [type, variant] = part.split(':');
       if (!Lib.TYPES.includes(type)) throw new Error(`unknown type "${type}"`);
       // The id names the default slots, so pick one whose slots no drawing uses yet:
@@ -920,6 +927,11 @@
         x -= w / 2; y -= h / 2;
       }
       c.x = this.snap(x); c.y = this.snap(y);
+      if (keepInside) {
+        const b = bbox(c), { width: W, height: H } = this.cur;
+        if (isNum(W)) c.x += fitShift(b.x, b.x + b.w, W, this.grid);
+        if (isNum(H)) c.y += fitShift(b.y, b.y + b.h, H, this.grid);
+      }
       this.edit((d) => { d.components.push(c); });
       this.sel = [`c:${id}`];
       return id;
@@ -1026,12 +1038,10 @@
       const boxes = comps.filter((c) => isNum(c.x) && isNum(c.y)).map((c) => (c.type === 'housing' ? housingFrame(c) : bbox(c)));
       let dx = 0, dy = 0;
       if (boxes.length) {
-        const fit = (lo, hi, size) => { const d = hi > size ? size - hi : 0; return lo + d < 0 ? -lo : d; };
         const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
         const y0 = Math.min(...boxes.map((b) => b.y)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
         const W = isNum(this.cur.width) ? this.cur.width : Infinity, H = isNum(this.cur.height) ? this.cur.height : Infinity;
-        const out = (d) => (d < 0 ? Math.floor(d / this.grid) : Math.ceil(d / this.grid)) * this.grid; // whole grid steps, never short
-        dx = out(fit(x0, x1, W)); dy = out(fit(y0, y1, H));
+        dx = fitShift(x0, x1, W, this.grid); dy = fitShift(y0, y1, H, this.grid);
       }
       return this._insert(comps, pipes, { offset: [dx, dy], fresh: false });
     }

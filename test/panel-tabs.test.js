@@ -104,8 +104,15 @@ test('a tile opens its tab with a history entry; the breadcrumb leads back', () 
   assert.deepEqual(panel._trail, ['home']);
   panel._onClick({ composedPath: () => [{ dataset: { back: '1' } }] });
   assert.deepEqual(pushed.at(-1), ['go', -1]);
+  assert.equal(panel._cur.id, 'home');
+  assert.deepEqual(panel._trail, []);
+  history.state = null;
+  panel.route = { prefix: '/heating', path: '' };
+  assert.deepEqual(panel._trail, []);
 
   // A tab click starts a new trail.
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
   panel._onClick({ composedPath: () => [{ dataset: { view: 'home' } }] });
   assert.deepEqual(pushed.at(-1), [{ heatingPanelTrail: [] }, '/heating/home']);
 });
@@ -125,6 +132,28 @@ test('the breadcrumb leads back through the history after a dialog replaced the 
   // Another tab without a trail in its history entry has none.
   panel.route = { prefix: '/heating', path: '' };
   assert.deepEqual(panel._trail, []);
+});
+
+test('a crumb back to the tab on screen clears the breadcrumb although HA keeps the route', () => {
+  pushed.length = 0;
+  const panel = open({}, { prefix: '/heating', path: '/central' });
+  panel._onClick({ composedPath: () => [comp('gate_home')] });
+  panel.route = { prefix: '/heating', path: '/home' };
+  panel._render();
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
+  panel._render();
+  assert.deepEqual(panel._trail, ['central', 'home']);
+  assert.match(panel.$('crumbs').innerHTML, /data-back="2">Central station<\/button>/);
+  // The first crumb goes two entries back to /heating/central: the same address, so HA
+  // does not set the route again.
+  panel._onClick({ composedPath: () => [{ dataset: { back: '2' } }] });
+  assert.deepEqual(pushed.at(-1), ['go', -2]);
+  history.state = { heatingPanelTrail: [] };
+  panel._render();
+  assert.equal(panel._cur.id, 'central');
+  assert.deepEqual(panel._trail, []);
+  assert.equal(panel.$('crumbs').hidden, true);
 });
 
 test('gates and tiles show the target tab and live values in display units', () => {

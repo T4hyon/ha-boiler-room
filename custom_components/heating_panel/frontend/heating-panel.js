@@ -1871,9 +1871,11 @@ aside[hidden]{display:none}
     _back(k = 1) {
       const target = this._trail[this._trail.length - k];
       if (target == null) return;
-      if (this._prefix != null && typeof history !== 'undefined') return history.go(-k);
+      // Update the trail here too in HA: its router does not set the route again when the
+      // address stays the same (a crumb back to the tab already on screen).
       this._req = target; this._trail = this._trail.slice(0, -k);
       this._viewChanged();
+      if (this._prefix != null && typeof history !== 'undefined') history.go(-k);
     }
     _viewChanged() {
       const cur = this._cur, id = cur ? cur.id : null;

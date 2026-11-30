@@ -38,6 +38,27 @@ test('palette sections list every part once, in flow order, with clear labels', 
   for (const type of D.PALETTE) assert.ok(ed.addComponent(type, 100, 100), `${type} can be added`);
 });
 
+test('a palette click lands inside a short drawing, on the grid', () => {
+  const ed = new Editor(clone(demo));
+  assert.deepEqual([ed.tabId, ed.cur.width, ed.cur.height], ['home', 1350, 362]);
+  const outside = () => ed.validate().filter((i) => /outside the drawing area/.test(i.text)).map((i) => i.text);
+  // The middle of a 1500 × 950 window's canvas lies below the 362 units high Home drawing.
+  for (const part of ['pump', 'gate', 'tank', 'housing', 'junction']) {
+    const id = ed.addComponent(part, 675, 530, { center: true, keepInside: true });
+    const c = ed.components.find((x) => x.id === id);
+    assert.ok(onGrid(c.x) && onGrid(c.y), `${part} stays on the grid`);
+  }
+  assert.deepEqual(outside(), []);
+  // A new tab's drawing has the size of the one on screen.
+  ed.addTab('Substation');
+  assert.deepEqual([ed.cur.width, ed.cur.height], [1350, 362]);
+  ed.addComponent('pump', 675, 530, { center: true, keepInside: true });
+  assert.deepEqual(outside(), []);
+  // A part dropped at a chosen point stays there.
+  const id = ed.addComponent('pump', 675, 530, { center: true });
+  assert.ok(outside().some((t) => t.includes(`"${id}"`)));
+});
+
 test('palette search filters across sections, ignoring case and word order', () => {
   const ids = (q) => filterPalette(q).map((g) => `${g.id}:${g.types.join(',')}`);
   assert.equal(filterPalette('').length, D.PALETTE_GROUPS.length);
