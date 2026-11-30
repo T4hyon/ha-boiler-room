@@ -207,14 +207,14 @@ when the drawing has changes that you have not downloaded or copied yet.
    - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
      rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
-     step by one grid unit, so the result lies on the grid: a coil or tank port moves to
-     the next grid line, even when the value is a fraction of the tank height. The note next to
-     the field shows the distance in drawing units. Switch *steps* to *1 px* for
-     pixel-precise steps (each visit starts with grid steps), or hold <kbd>Alt</kbd> for a
-     single 1 px step. You can still type any value; a decimal comma works too.
+     step by one grid unit (coil `turns` by 1), so the result lies on the grid: a coil or tank
+     port moves to the next grid line, even when the value is a fraction of the tank height.
+     The note next to a fraction field shows the distance in drawing units. Switch *steps*
+     to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold
+     <kbd>Alt</kbd> for a single 1 px step. You can still type any value; a decimal comma works too.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
-     1 = bottom). With the tank selected, you can also drag a sensor badge up or down on
-     the drawing; it snaps to the grid unless *Snap* is off.
+     1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
+     style) up or down on the drawing; it snaps to the grid unless *Snap* is off.
 4. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test
    value you can change. Test values are not exported.
