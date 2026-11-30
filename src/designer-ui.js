@@ -76,7 +76,7 @@
 <rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
     for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
     const pipes = v.pipes || [];
-    const paths = HC.routeWithHops(pipes);
+    const paths = HC.routeWithHops(pipes, { ...ed.doc.pipeStyle });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.t === undefined ? null : test.resolve(p.t);
@@ -667,21 +667,27 @@
     if (fn) { try { fn(b); } catch (e) { flash(e.message, true); } sideKey = ''; schedule(); }
   });
 
+  const pipeStyleFields = [['Corner radius', 'cornerRadius'], ['Hop radius', 'hopRadius'], ['Bridge merge distance', 'bridgeMerge']];
+
   function layoutPanel() {
     const L = ed.doc, hd = isObj(L.header) ? L.header : {};
-    const setHeader = (k) => (v) => {
-      const h = { ...hd };
-      if (v === undefined) delete h[k]; else h[k] = v;
-      ed.setLayout('header', Object.keys(h).length ? h : undefined);
+    const style = isObj(L.pipeStyle) ? L.pipeStyle : {};
+    const setNested = (section, values, k) => (v) => {
+      const next = { ...values };
+      if (v === undefined) delete next[k]; else next[k] = v;
+      ed.setLayout(section, Object.keys(next).length ? next : undefined);
     };
     return `<h3>Layout</h3>
 ${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
 ${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
 <div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
-${field('header clock', 'bind', hd.clock, setHeader('clock'))}
-${field('header auto', 'bind', hd.auto, setHeader('auto'))}
+${field('header clock', 'bind', hd.clock, setNested('header', hd, 'clock'))}
+${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips', v))}
 ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
+<h4>Pipe style</h4>
+${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNested('pipeStyle', style, key))).join('')}
+<p class="help">Drawing units. Blank defaults: sharp corners (0), hops of 9, and merging within twice the hop radius plus 1. Use 0 to turn a feature off.</p>
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
 <li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
@@ -785,6 +791,12 @@ ${jsonEditor('Slot labels', L.slots, (v) => ed.setLayout('slots', v))}
     h += field('active (flow)', 'bind', p.active, set('active'));
     h += field('speed', 'bind', p.speed, set('speed'));
     if (wire) h += field('pv share', 'bind', p.pv, set('pv'));
+    h += '<h4>Pipe style</h4>';
+    for (const [label, key] of pipeStyleFields) {
+      const prop = key === 'cornerRadius' ? 'radius' : key;
+      h += field(label, 'num', p[prop], set(prop));
+    }
+    h += '<p class="help">Blank inherits the layout setting; 0 turns a feature off.</p>';
     const via = Array.isArray(p.via) ? p.via : [];
     if (!p.pts) {
       h += `<h4>Bends (via)</h4>${via.length ? via.map((q, k) => `<div class="f"><label>${k + 1}</label><span>${esc(JSON.stringify(q))} ${action('Remove', () => ed.removeVia(i, k))}</span></div>`).join('') : '<p class="help">None. Drag a ◆ handle on the pipe to add one.</p>'}`;

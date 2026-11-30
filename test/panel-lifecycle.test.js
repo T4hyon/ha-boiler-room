@@ -30,6 +30,33 @@ const config = (components) => ({ layout: { version: 1, width: 400, height: 300,
 const pump = { id: 'pump', type: 'pump', x: 10, y: 10, props: { on: '$pump_on' } };
 const flush = () => new Promise(setImmediate);
 
+test('layout style and pipe overrides render on the same path as the flow dots', () => {
+  const panel = new HeatingPanel();
+  panel.hass = { states: {} };
+  const cfg = config([]);
+  cfg.layout.pipeStyle = { cornerRadius: 8, hopRadius: 5, bridgeMerge: 20 };
+  cfg.layout.pipes = [
+    { pts: [[30, 0], [30, 100]] },
+    { pts: [[45, 0], [45, 100]] },
+    { pts: [[0, 30], [100, 30], [100, 80]], radius: 4, active: true },
+  ];
+  panel._setCfg(cfg);
+  panel._render();
+  const path = 'M0 30 L25 30 A5 5 0 0 1 30 25 L45 25 A5 5 0 0 1 50 30 L96 30 A4 4 0 0 1 100 34 L100 80';
+  const card = panel.$('card').innerHTML;
+  assert.match(card, /data-cid="pipe2" class="pipe live"/);
+  assert.equal(card.split(`d="${path}"`).length - 1, 4);
+  assert.ok(card.match(/<path class="hc-flow"[^>]*>/)?.[0].includes(`d="${path}"`));
+
+  cfg.layout.pipes[2].radius = -1;
+  cfg.layout.pipeStyle.hopRadius = 'wide';
+  panel._setCfg(cfg);
+  panel._render();
+  assert.match(panel.$('banner').innerHTML, /pipeStyle:.*hopRadius.*non-negative/);
+  assert.match(panel.$('banner').innerHTML, /pipes\[2\]:.*radius.*non-negative/);
+  assert.ok(panel.$('card').innerHTML.includes('M0 30 L21 30 A9 9 0 0 1 30 21 L45 21 A9 9 0 0 1 54 30 L92 30 A8 8 0 0 1 100 38 L100 80'));
+});
+
 test('layout reload dismisses a picker for a removed slot and clears a removed selection', () => {
   const panel = new HeatingPanel();
   panel.hass = { states: {} };
