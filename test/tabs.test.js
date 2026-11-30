@@ -62,8 +62,19 @@ test('project validation: tab ids, missing drawings, home, and gate or tile targ
   assert.deepEqual(views.map((v) => [v.id, v.fatal]), [['home', false], ['central', false], ['lost', true], ['home', false]]);
 
   assert.deepEqual(Lib.prepareLayout({ version: 1, tabs: [] }).errors, ['"tabs" must be a non-empty list.']);
-  assert.ok(Lib.layoutProblems({ version: 1, tabs: [{ id: 'a', drawing: 'a' }], drawings: { a: drawing('a') }, components: [] }).errors
-    .includes('"components" belongs in a drawing, not in the project.'));
+  const top = Lib.layoutProblems({ version: 1, tabs: [{ id: 'a', drawing: 'a' }], drawings: { a: drawing('a') }, components: [], pipeStyle: {}, chips: [] }).errors;
+  for (const key of ['components', 'pipeStyle', 'chips']) assert.ok(top.includes(`"${key}" belongs in a drawing, not in the project.`), key);
+});
+
+test('chips and pipe style belong to each drawing', () => {
+  const P = project();
+  P.drawings.plant.chips = [['pump_1', 'Pump'], ['dhw', 'Hot water']];
+  const slots = Lib.deriveSlots(P);
+  assert.deepEqual([...slots.get('dhw').owners], ['chips']);
+  assert.ok(Lib.deriveSlots(drawing('x', [], { chips: [['solo', 'Solo']] })).has('solo'), 'a plain layout keeps its chips');
+  const bad = project();
+  bad.drawings.plant.pipeStyle = { cornerRadius: -1 };
+  assert.ok(Lib.prepareLayout(bad).errors.includes('drawing "plant": pipeStyle: "cornerRadius" must be a non-negative number.'));
 });
 
 test('slots are shared by all tabs; owners name the drawing; drafts count only when asked', () => {
@@ -259,8 +270,42 @@ test('export: a plain layout stays plain; a project carries every drawing, auto 
   assert.ok(ed.pipes.some((p) => Array.isArray(p.via) && p.via.some((q) => q[2] === 'auto')));
   const out = JSON.parse(ed.exportText());
   assert.ok(out.drawings.heating.pipes.every((p) => !Array.isArray(p.via) || p.via.every((q) => q.length === 2)));
-  assert.throws(() => new Editor({ version: 1, tabs: [{ id: 'a', drawing: 'a' }] }), /no drawings/);
+  assert.throws(() => new Editor({ version: 1, tabs: [{ id: 'a', drawing: 'a' }] }), /panel\.json has no drawings: each drawing is a file of its own in drawings\/\. Use Open folder…/);
   assert.throws(() => new Editor({ version: 1, tabs: [{ id: 'a', drawing: 'a' }], drawings: { a: {} } }), /drawing "a": "components"/);
+});
+
+test('files: layout.json for a plain layout; panel.json without drawings plus one file per drawing', () => {
+  const plain = new Editor(clone(demo.drawings.heating));
+  assert.deepEqual(plain.files().map((f) => [f.dir, f.name, JSON.parse(f.text)]), [['', 'layout.json', demo.drawings.heating]]);
+  const ed = new Editor(clone(demo));
+  ed.addDrawing('Water');
+  const files = ed.files();
+  assert.deepEqual(files.map((f) => [f.dir, f.name]), [['', 'panel.json'], ['drawings', 'home.json'], ['drawings', 'heating.json'], ['drawings', 'water.json']]);
+  const { drawings, ...panel } = demo;
+  assert.deepEqual(JSON.parse(files[0].text), panel);
+  assert.ok(!('drawings' in JSON.parse(files[0].text)));
+  assert.deepEqual(JSON.parse(files[1].text), drawings.home);
+  assert.deepEqual(files.slice(1).map((f) => f.id), ['home', 'heating', 'water']);
+  assert.ok(files.every((f) => f.text.endsWith('}\n')));
+});
+
+test('deleting the drawing on screen opens a tab with a drawing when the home tab has none', () => {
+  const P = project();
+  P.tabs[0].drawing = 'missing';
+  P.drawings.draft = drawing('Draft');
+  const ed = new Editor(P);
+  assert.equal(ed.currentTab, 'central', 'the home tab has no drawing');
+  ed.openDrawing('draft');
+  assert.equal(ed.removeDrawing('draft'), null);
+  assert.equal(ed.currentTab, 'central');
+  assert.equal(ed.cur, ed.drawingOf('plant'));
+
+  assert.equal(ed.removeTab('central'), null);
+  assert.equal(ed.currentTab, null, 'no tab shows a drawing any more');
+  assert.equal(ed.drawingId, 'overview');
+  assert.equal(ed.removeDrawing('plant'), null);
+  assert.equal(ed.removeDrawing('overview'), 'The only drawing cannot be deleted.');
+  assert.ok(ed.cur);
 });
 
 test('validation lists other drawings with their own target, so a click can open them', () => {

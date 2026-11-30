@@ -9,6 +9,7 @@
   const HC = root.HC, Lib = root.HeatingPanelLib;
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  const toJson = (v) => `${JSON.stringify(v, null, 2)}\n`;
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
   const HISTORY = 200;
@@ -383,9 +384,9 @@
   // ------------------------------------------------------------------ editor
   /**
    * Edits a plain layout (one drawing) or a project: tabs that each show a drawing from a
-   * library of drawings (drafts are drawings no tab shows). The document of a project is
-   * the bundle form: panel.json with every drawing inline under "drawings"; saving to a
-   * folder splits it into panel.json + drawings/<id>.json.
+   * library of drawings (drafts are drawings no tab shows). The editor keeps a project in
+   * one document, panel.json with every drawing under "drawings"; files() splits it into
+   * panel.json and drawings/<id>.json, the files the integration reads.
    *
    * The editor works on one drawing at a time (the current drawing, usually the one of the
    * current tab). Components, pipes and drawing edits refer to it; header and slot labels
@@ -407,7 +408,7 @@
       if (!isObj(L)) throw new Error('Layout must be a JSON object.');
       if (Lib.isProject(L)) {
         if (!Array.isArray(L.tabs) || !L.tabs.length) throw new Error('"tabs" must be a non-empty list.');
-        if (!isObj(L.drawings)) throw new Error('The project has no drawings. Open the folder with panel.json and drawings/, or a downloaded panel.json that contains them.');
+        if (!isObj(L.drawings)) throw new Error('This panel.json has no drawings: each drawing is a file of its own in drawings/. Use Open folder… and choose the heating_panel folder.');
         const ids = new Set();
         L.tabs.forEach((t, i) => {
           if (!isObj(t) || typeof t.id !== 'string' || !t.id || ids.has(t.id)) throw new Error(`tabs[${i}] needs a unique "id".`);
@@ -419,11 +420,7 @@
       this.doc = clone(L);
       this.docId = ++docCount;
       this.tabId = null; this.drawingId = null;
-      if (this.project) {
-        if (!(drawing && this.drawingOf(drawing)) || !this.openDrawing(drawing, true)) {
-          if (!this.openTab(this.tab(tab) ? tab : Lib.homeView(this.doc), true)) this.openTab(this.tabs().find((t) => this.drawingOf(t.drawing)).id, true);
-        }
-      }
+      if (this.project && !(drawing && this.openDrawing(drawing, true)) && !(tab && this.openTab(tab, true))) this._openHome();
       this.undoStack = []; this.redoStack = []; this.sel = []; this._gesture = null; this._depth = 0;
       this._kept = unsaved ? null : this.exportText();
       this._changed();
@@ -438,7 +435,19 @@
     }
     /** The current drawing as exported. */
     viewLayout() { return stripAuto(this.cur); }
-    exportText() { return `${JSON.stringify(this.layout(), null, 2)}\n`; }
+    exportText() { return toJson(this.layout()); }
+    /**
+     * The files to save, the way the integration reads them: [{dir, name, text}] with
+     * layout.json for a plain layout, else panel.json (without the drawings) and
+     * drawings/<id>.json for each drawing (id set).
+     */
+    files() {
+      const L = this.layout();
+      if (!this.project) return [{ dir: '', name: 'layout.json', text: toJson(L) }];
+      const { drawings, ...panel } = L;
+      return [{ dir: '', name: 'panel.json', text: toJson(panel) },
+        ...Object.entries(drawings).map(([id, d]) => ({ dir: 'drawings', id, name: `${id}.json`, text: toJson(d) }))];
+    }
     /** The current document was downloaded, copied or saved. */
     markExported() { this._kept = this.exportText(); }
     /** True when the document differs from what was last loaded or exported. */
@@ -495,6 +504,13 @@
       if (!force) this._changed();
       return true;
     }
+    /** Open the home tab, else the first tab with a drawing, else the first drawing (not an undo step). */
+    _openHome() {
+      const home = this.tab(Lib.homeView(this.doc));
+      const t = [home, ...this.doc.tabs].find((x) => isObj(x) && this.drawingOf(x.drawing));
+      if (t) return this.openTab(t.id, true);
+      return this.openDrawing(Object.keys(this.doc.drawings).find((id) => this.drawingOf(id)), true);
+    }
     /** Turn a plain layout into a project with one tab "main" showing it as drawing "main". */
     _toProject() {
       if (this.project) return;
@@ -542,7 +558,7 @@
         this.doc.tabs.splice(k, 1);
         if (this.doc.home === id) this.doc.home = this.doc.tabs[0].id;
       });
-      if (this.tabId === id) { this.tabId = null; this.openTab(Lib.homeView(this.doc), true); this._changed(); }
+      if (this.tabId === id) { this.tabId = null; this._openHome(); this._changed(); }
       return null;
     }
     /** Change a tab's id; the home setting and gates and tiles that open it follow. Returns an error text or null. */
@@ -636,8 +652,9 @@
       const d = this.drawings().find((x) => x.id === id);
       if (!d) return `No drawing "${id}".`;
       if (d.tabs.length) return `Tab${d.tabs.length > 1 ? 's' : ''} ${d.tabs.map((t) => `"${t}"`).join(', ')} show${d.tabs.length > 1 ? '' : 's'} this drawing; give ${d.tabs.length > 1 ? 'them' : 'it'} another drawing first.`;
+      if (this.drawings().length < 2) return 'The only drawing cannot be deleted.';
       this.edit(() => { delete this.doc.drawings[id]; });
-      if (this.drawingId === id) { this.openTab(Lib.homeView(this.doc), true); this._changed(); }
+      if (this.drawingId === id) { this._openHome(); this._changed(); }
       return null;
     }
 
@@ -649,7 +666,7 @@
       this.tabId = null; this.drawingId = null;
       if (!this.project) return;
       if (this.drawingOf(drawingId)) { this.drawingId = drawingId; this.tabId = this.tab(tabId) && this.tab(tabId).drawing === drawingId ? tabId : null; }
-      else this.openTab(Lib.homeView(doc), true);
+      else this._openHome();
     }
     _changed() { this.version++; this._prep = null; }
     _push(before) {

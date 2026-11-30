@@ -32,8 +32,7 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
   entity ids) and editing the drawing never loses entity assignments.
 - Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (initial snapshot and
   updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin),
-  `/set_settings` (admin), `/create_project` (admin). Services `heating_panel.reload`,
-  `heating_panel.create_project`.
+  `/set_settings` (admin; navigation settings in panel.json). Service `heating_panel.reload`.
 - Config entry + options flow (`config_flow.py`), `single_config_entry`. No YAML config.
 
 ### Frontend files (`src/`)

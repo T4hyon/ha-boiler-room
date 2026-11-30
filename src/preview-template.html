@@ -85,7 +85,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
 <dialog id="ed" class="ed">
  <div class="mi-head"><h3>config/heating_panel/panel.json</h3><button id="ed-close" aria-label="Close">×</button></div>
  <div class="mi-body"><textarea id="ed-text" spellcheck="false"></textarea>
- <div class="mi-note">The demo project: <code>panel.json</code> with its drawings inline (in Home Assistant each drawing is usually its own file, <code>drawings/&lt;id&gt;.json</code>). A plain <code>layout.json</code> (one drawing, no <code>tabs</code>) works too. In Home Assistant you edit these files with the File editor or the designer, then press "Reload layout file" in setup mode (or call <code>heating_panel.reload</code>). Try breaking it to see the error report.</div>
+ <div class="mi-note">The demo project in one piece: <code>panel.json</code> plus its drawings under <code>"drawings"</code>. In Home Assistant each drawing is a file of its own, <code>drawings/&lt;id&gt;.json</code>, and <code>panel.json</code> has no <code>"drawings"</code>. A plain <code>layout.json</code> (one drawing, no <code>tabs</code>) works too. In Home Assistant you edit these files with the File editor or the designer, then press "Reload layout file" in setup mode (or call <code>heating_panel.reload</code>). Try breaking it to see the error report.</div>
  <div style="display:flex;gap:8px;margin-top:12px"><button class="hbtn2" id="ed-save">Save &amp; reload</button><button class="hbtn2 sec" id="ed-demo">Restore demo project</button></div></div>
 </dialog>
 <dialog id="mi">
@@ -110,7 +110,6 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
     layoutText: LS.get('layout') || JSON.stringify(DEMO_LAYOUT, null, 1),
     bindings: LS.get('bindings') || { ...SIM_BINDINGS },
     readOnly: LS.get('ro') ?? false,
-    settings: { tabs: true, gates: true, tiles: true, ...(LS.get('settings') || {}) },
     units: LS.get('units') || { temp: 'C', pressure: 'bar' },
     layout: null, errors: [], subs: new Set(),
     load() {
@@ -118,11 +117,11 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
       catch (e) { this.layout = null; this.errors = [`heating_panel/layout.json is not valid JSON: ${e.message}`]; }
       this.notify();
     },
-    // Like the integration: a project (panel.json, here with its drawings inline) keeps its own
-    // navigation settings; a plain layout keeps them in HA's storage.
+    // Like the integration: a project (here panel.json and its drawings in one piece) keeps its
+    // navigation settings in panel.json; a plain layout has none.
     get isProject() { return !!this.layout && typeof this.layout === 'object' && 'tabs' in this.layout; },
     snapshot() {
-      const settings = this.isProject ? { tabs: true, gates: true, tiles: true, ...(this.layout.settings || {}) } : { ...this.settings };
+      const settings = { tabs: true, gates: true, tiles: true, ...(this.isProject && this.layout.settings || {}) };
       return { title: 'Heating', read_only: this.readOnly, units: { ...this.units }, project: this.isProject, layout_file: this.isProject ? 'heating_panel/panel.json' : 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, settings, errors: this.errors };
     },
     save(L) { this.layoutText = JSON.stringify(L, null, 1); LS.set('layout', this.layoutText); this.load(); },
@@ -135,16 +134,10 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
           if (msg.entity_id) this.bindings[msg.slot] = msg.entity_id; else delete this.bindings[msg.slot];
           LS.set('bindings', this.bindings); this.notify(); return null;
         case 'heating_panel/set_settings': {
-          const target = this.isProject ? (this.layout.settings = { ...(this.layout.settings || {}) }) : this.settings;
+          if (!this.isProject) throw { code: 'save_failed', message: 'heating_panel/layout.json is one drawing, shown as one tab. Tabs, gates and tiles need a project (heating_panel/panel.json); add tabs in the designer.' };
+          const target = this.layout.settings = { ...(this.layout.settings || {}) };
           for (const k of ['tabs', 'gates', 'tiles']) if (typeof msg[k] === 'boolean') target[k] = msg[k];
-          if (this.isProject) this.save(this.layout); else { LS.set('settings', this.settings); this.notify(); }
-          return null;
-        }
-        case 'heating_panel/create_project': {
-          if (this.isProject || !this.layout) throw { code: 'create_failed', message: 'heating_panel/panel.json already exists.' };
-          const { header, slots, ...drawing } = this.layout;
-          this.save({ version: 1, home: 'main', tabs: [{ id: 'main', title: 'Heating', drawing: 'main' }], settings: { ...this.settings },
-            ...(header ? { header } : {}), ...(slots ? { slots } : {}), drawings: { main: drawing } });
+          this.save(this.layout);
           return null;
         }
         default: throw { code: 'unknown_command', message: msg.type };
@@ -195,7 +188,6 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
   document.getElementById('ed-demo').onclick = () => { edText.value = JSON.stringify(DEMO_LAYOUT, null, 1); };
   document.getElementById('reset').onclick = () => {
     backend.layoutText = JSON.stringify(DEMO_LAYOUT, null, 1); backend.bindings = { ...SIM_BINDINGS }; backend.readOnly = false; ro.checked = false; backend.units = { temp: 'C', pressure: 'bar' }; ut.value = 'C'; up.value = 'bar'; LS.set('units', null);
-    backend.settings = { tabs: true, gates: true, tiles: true }; LS.set('settings', null);
     LS.set('layout', null); LS.set('bindings', null); LS.set('ro', false); backend.load();
   };
 

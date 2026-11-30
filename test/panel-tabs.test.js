@@ -108,6 +108,23 @@ test('a tile opens its tab with a history entry; the breadcrumb leads back', () 
   assert.deepEqual(pushed.at(-1), [{ heatingPanelTrail: [] }, '/heating/home']);
 });
 
+test('the breadcrumb leads back through the history after a dialog replaced the history entry', () => {
+  pushed.length = 0;
+  const panel = open();
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
+  // A more-info dialog replaces the entry's state; when it closes, HA sets the route again.
+  history.state = { dialog: 'ha-more-info-dialog', open: false };
+  panel.route = { prefix: '/heating', path: '/central' };
+  assert.deepEqual(panel._trail, ['home'], 'the same tab keeps its breadcrumb');
+  panel._onClick({ composedPath: () => [{ dataset: { back: '1' } }] });
+  assert.deepEqual(pushed.at(-1), ['go', -1], 'the address goes back with the tab');
+
+  // Another tab without a trail in its history entry has none.
+  panel.route = { prefix: '/heating', path: '' };
+  assert.deepEqual(panel._trail, []);
+});
+
 test('gates and tiles show the target tab and live values in display units', () => {
   const panel = open({ units: { temp: 'C', pressure: 'bar' } }, { prefix: '/heating', path: '/central' });
   const gate = panel._props(panel._drawing.components[1]);
@@ -136,20 +153,19 @@ test('the settings turn tabs, gates and tiles off; a click then shows values ins
   panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
   assert.equal(panel.$('dlg').hidden, false);
   assert.match(panel.$('dlg').innerHTML, /data-setting="tabs"/);
-  assert.doesNotMatch(panel.$('dlg').innerHTML, /create-project/, 'a project needs no conversion');
   panel._onClick({ composedPath: () => [{ dataset: { setting: 'tabs' } }] });
   await new Promise(setImmediate);
   assert.deepEqual(panel.ws, { type: 'heating_panel/set_settings', tabs: true });
   assert.equal(panel._settings.tabs, true, 'shown at once, before the integration answers');
 });
 
-test('a plain layout offers to become a project', async () => {
-  const panel = open({ layout: drawing('x', []) });
+test('for a plain layout the settings window explains that tabs need a project, without switches', () => {
+  const panel = open({ layout: drawing('x', []), layout_file: 'heating_panel/layout.json' });
   panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
-  assert.match(panel.$('dlg').innerHTML, /data-action="create-project"/);
-  panel._onClick({ composedPath: () => [{ dataset: { action: 'create-project' } }] });
-  await new Promise(setImmediate);
-  assert.deepEqual(panel.ws, { type: 'heating_panel/create_project' });
+  assert.equal(panel.$('dlg').hidden, false);
+  assert.doesNotMatch(panel.$('dlg').innerHTML, /data-setting=|data-action="create-project"/);
+  assert.match(panel.$('dlg').innerHTML, /<code>heating_panel\/layout\.json<\/code> is one drawing, shown as one tab\. Tabs, gates and tiles need a project/);
+  assert.match(panel.$('dlg').innerHTML, /<b>\+ Tab<\/b> turns the layout into a project/);
 });
 
 test('setup mode: one slot list for all tabs; a slot names the drawings that use it', () => {

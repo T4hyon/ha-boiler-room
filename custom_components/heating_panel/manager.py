@@ -1,11 +1,10 @@
-"""Holds layout (or project), bindings, panel settings and options; notifies open panels on changes.
+"""Holds layout (or project), bindings and options; notifies open panels on changes.
 
 Two ways to store what the panel shows, in the folder of the configured layout file
 (default /config/heating_panel/):
 
 - a project: panel.json (tabs, home tab, navigation settings, header, slot labels) plus
-  one file per drawing, drawings/<id>.json. panel.json may also carry drawings inline under
-  "drawings" (a designer download); those win over files of the same id.
+  one file per drawing, drawings/<id>.json.
 - a plain layout: the layout file alone, shown as one tab. Used while panel.json is absent.
 """
 from __future__ import annotations
@@ -74,8 +73,6 @@ class PanelManager:
         self.errors: list[str] = []
         self.bindings: dict[str, str] = {}
         self.is_project = False
-        # Navigation settings of a plain layout (a project keeps its own in panel.json).
-        self._stored_settings: dict[str, bool] = dict(DEFAULT_SETTINGS)
         self.sim: HeatingSim | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
@@ -98,15 +95,14 @@ class PanelManager:
 
     @property
     def settings(self) -> dict[str, bool]:
-        if self.is_project and isinstance(self.layout, dict):
-            return _valid_settings(self.layout.get("settings"))
-        return dict(self._stored_settings)
+        """Navigation settings from panel.json; a plain layout has only the defaults."""
+        project = self.layout if self.is_project and isinstance(self.layout, dict) else {}
+        return _valid_settings(project.get("settings"))
 
     # ---------------------------------------------------------------- loading
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         self.bindings = dict((stored or {}).get("bindings", {}))
-        self._stored_settings = _valid_settings((stored or {}).get("settings"))
         if self.sim is not None and not self.bindings:
             # first start with the simulator: pre-assign the simulated entities
             self.bindings = await self.hass.async_add_executor_job(
@@ -159,16 +155,11 @@ class PanelManager:
         if not isinstance(project, dict):
             return None, [f"{self.project_file} must be a JSON object."]
         errors: list[str] = []
-        inline = project.get("drawings")
-        inline = inline if isinstance(inline, dict) else {}
         drawings: dict[str, Any] = {}
         tabs = project.get("tabs")
         for tab in tabs if isinstance(tabs, list) else []:
             ref = tab.get("drawing") if isinstance(tab, dict) else None
             if not isinstance(ref, str) or not SAFE_ID.match(ref) or ref in drawings:
-                continue
-            if ref in inline:
-                drawings[ref] = inline[ref]
                 continue
             path = self.project_path.parent / DRAWINGS_DIR / f"{ref}.json"
             name = str(Path(self.project_file).parent / DRAWINGS_DIR / f"{ref}.json")
@@ -182,42 +173,6 @@ class PanelManager:
                 errors.append(f"Cannot read {name}: {err}")
         return {**project, "drawings": drawings}, errors
 
-    # ---------------------------------------------------------------- project
-    async def async_create_project(self) -> None:
-        """Turn the plain layout into a project: panel.json + drawings/main.json.
-
-        The layout file itself stays as it is; once panel.json exists it is not read.
-        """
-        title = self.options.get(CONF_TITLE) or DEFAULT_TITLE
-        settings = dict(self._stored_settings)
-
-        def _create() -> None:
-            if self.project_path.exists():
-                raise ProjectError(f"{self.project_file} already exists.")
-            try:
-                layout = json.loads(self.layout_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as err:
-                raise ProjectError(f"Cannot read {self.layout_file}: {err}") from err
-            if not isinstance(layout, dict) or "tabs" in layout:
-                raise ProjectError(f"{self.layout_file} is not a plain layout.")
-            drawing_path = self.project_path.parent / DRAWINGS_DIR / "main.json"
-            if drawing_path.exists():
-                raise ProjectError(f"{DRAWINGS_DIR}/main.json already exists; move it away first.")
-            project: dict[str, Any] = {
-                "version": 1,
-                "home": "main",
-                "tabs": [{"id": "main", "title": str(layout.get("title") or title), "drawing": "main"}],
-                "settings": settings,
-            }
-            for key in ("header", "slots"):
-                if key in layout:
-                    project[key] = layout[key]
-            _write_json(drawing_path, {k: v for k, v in layout.items() if k not in ("header", "slots")})
-            _write_json(self.project_path, project)
-
-        await self.hass.async_add_executor_job(_create)
-        await self.async_load_layout()
-
     # ---------------------------------------------------------------- bindings
     async def async_set_binding(self, slot: str, entity_id: str | None) -> None:
         if entity_id:
@@ -229,17 +184,13 @@ class PanelManager:
 
     # ---------------------------------------------------------------- panel settings
     async def async_set_settings(self, changes: dict[str, bool]) -> None:
-        """Change navigation settings (known keys only) and notify open panels.
-
-        A project keeps them in panel.json (rewritten with the change); a plain layout in
-        Home Assistant's storage, next to the entity assignments.
-        """
+        """Change navigation settings (known keys only) in panel.json and notify open panels."""
         changes = {k: bool(v) for k, v in changes.items() if k in DEFAULT_SETTINGS}
         if not self.is_project:
-            self._stored_settings.update(changes)
-            await self._save()
-            self.notify()
-            return
+            raise ProjectError(
+                f"{self.layout_file} is one drawing, shown as one tab. Tabs, gates and tiles "
+                f"need a project ({self.project_file}); add tabs in the designer."
+            )
 
         def _write() -> None:
             try:
@@ -255,7 +206,7 @@ class PanelManager:
         await self.async_load_layout()
 
     async def _save(self) -> None:
-        await self._store.async_save({"bindings": self.bindings, "settings": self._stored_settings})
+        await self._store.async_save({"bindings": self.bindings})
 
     # ---------------------------------------------------------------- state for the panel
     def units(self) -> dict[str, str]:

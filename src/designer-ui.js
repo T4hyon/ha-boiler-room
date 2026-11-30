@@ -88,7 +88,7 @@
 <rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
     for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
     const pipes = v.pipes || [];
-    const paths = HC.routeWithHops(pipes, Lib.viewPipeStyle(ed.doc, { drawing: ed.cur }));
+    const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.t === undefined ? null : test.resolve(p.t);
@@ -1102,7 +1102,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 
   // ---- the heating_panel folder (Chrome/Edge: File System Access API)
   // A project is saved as panel.json plus drawings/<id>.json, the way the integration reads
-  // it; a plain layout as layout.json. Other browsers download one file instead.
+  // it; a plain layout as layout.json. Other browsers download the same files instead.
   let folder = null, folderDrawings = new Set();
   const canFolder = typeof window.showDirectoryPicker === 'function';
   $('b-folder').hidden = !canFolder;
@@ -1112,9 +1112,12 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     $('b-save').title = folder ? `Save into the folder "${folder.name}"` : '';
     viewsKey = '';
   }
+  async function fileIn(dir, name) {
+    try { return await dir.getFileHandle(name); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return undefined; throw e; }
+  }
   async function readJson(dir, name) {
-    let fh;
-    try { fh = await dir.getFileHandle(name); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return undefined; throw e; }
+    const fh = await fileIn(dir, name);
+    if (!fh) return undefined;
     const text = await (await fh.getFile()).text();
     try { return JSON.parse(text); } catch (e) { throw new Error(`${name} is not valid JSON: ${e.message}`); }
   }
@@ -1123,8 +1126,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     await w.write(text);
     await w.close();
   }
-  const pretty = (v) => `${JSON.stringify(v, null, 2)}\n`;
-  /** Read a folder: panel.json with drawings/*.json (inline drawings win, like the integration), else layout.json. */
+  /** Read a folder: panel.json with drawings/*.json, else layout.json. */
   async function readFolder(dir) {
     const panel = await readJson(dir, 'panel.json');
     if (panel !== undefined) {
@@ -1139,7 +1141,6 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
           files.push(m[1]);
         }
       }
-      if (isObj(panel) && isObj(panel.drawings)) Object.assign(drawings, panel.drawings);
       return { L: isObj(panel) ? { ...panel, drawings } : panel, files, name: 'panel.json' };
     }
     const layout = await readJson(dir, 'layout.json');
@@ -1161,17 +1162,18 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     }
     try {
       if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write to the folder.');
-      const L = ed.layout();
-      if (!ed.project) {
-        await writeText(folder, 'layout.json', pretty(L));
-      } else {
-        const { drawings, ...panel } = L;
-        const sub = await folder.getDirectoryHandle('drawings', { create: true });
-        for (const [id, d] of Object.entries(drawings)) await writeText(sub, `${id}.json`, pretty(d));
-        for (const id of folderDrawings) if (!Object.hasOwn(drawings, id)) { try { await sub.removeEntry(`${id}.json`); } catch (e) { /* already gone */ } }
-        await writeText(folder, 'panel.json', pretty(panel));
-        folderDrawings = new Set(Object.keys(drawings));
+      if (!ed.project && await fileIn(folder, 'panel.json')) {
+        throw new Error(`"${folder.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
       }
+      const files = ed.files(), drawings = files.filter((f) => f.dir === 'drawings');
+      if (ed.project) {
+        const sub = await folder.getDirectoryHandle('drawings', { create: true });
+        for (const f of drawings) await writeText(sub, f.name, f.text);
+        const ids = new Set(drawings.map((f) => f.id));
+        for (const id of folderDrawings) if (!ids.has(id)) { try { await sub.removeEntry(`${id}.json`); } catch (e) { /* already gone */ } }
+        folderDrawings = ids;
+      }
+      for (const f of files) if (!f.dir) await writeText(folder, f.name, f.text);
       exported();
       flash(ed.project ? `Saved panel.json and ${folderDrawings.size} drawing${folderDrawings.size === 1 ? '' : 's'} to "${folder.name}"${exportNote()}. Reload the layout in the panel.`
         : `Saved layout.json to "${folder.name}"${exportNote()}. Reload the layout in the panel.`);
@@ -1194,29 +1196,54 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const n = ed.validate().filter((m) => m.level === 'error').length;
     return n ? ` (${n} validation error${n > 1 ? 's' : ''} remain)` : '';
   }
-  const exportName = () => (ed.project ? 'panel.json' : 'layout.json');
-  $('b-download').onclick = () => {
-    const url = URL.createObjectURL(new Blob([ed.exportText()], { type: 'application/json' }));
+  const filePath = (f) => (f.dir ? `${f.dir}/${f.name}` : f.name);
+  function download(f) {
+    const url = URL.createObjectURL(new Blob([f.text], { type: 'application/json' }));
     const a = document.createElement('a');
-    a.href = url; a.download = exportName();
+    a.href = url; a.download = f.name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  $('b-download').onclick = () => {
+    const files = ed.files(), drawings = files.filter((f) => f.dir);
+    files.forEach((f, k) => setTimeout(() => download(f), k * 250));
     exported();
-    flash(ed.project ? `Downloaded panel.json with ${ed.drawings().length} drawings inside${exportNote()}. Put it into /config/heating_panel/ and reload the layout.` : `Downloaded layout.json${exportNote()}.`);
+    flash(ed.project ? `Downloading panel.json and ${drawings.length} drawing${drawings.length === 1 ? '' : 's'} (${drawings.map((f) => f.name).join(', ')})${exportNote()}. Put panel.json into /config/heating_panel/ and the drawings into /config/heating_panel/drawings/, then reload the layout.`
+      : `Downloaded layout.json${exportNote()}.`);
+  };
+  // The export window shows one file at a time; a project lists all of its files.
+  const exporting = { files: [], copied: new Set(), text: '' };
+  function showExportFile() {
+    const k = +$('export-file').value || 0, f = exporting.files[k];
+    $('export-title').textContent = filePath(f);
+    $('export-help').innerHTML = `Copy this text into <code>/config/heating_panel/${esc(filePath(f))}</code>${exporting.files.length > 1 ? `, and each of the other ${exporting.files.length - 1} files into its own file` : ''}, then press <i>Reload layout file</i> in the panel's setup mode.`;
+    $('export-text').value = f.text;
+    $('export-text').select();
+  }
+  function openExport(files) {
+    Object.assign(exporting, { files, copied: new Set(), text: ed.exportText() });
+    $('export-file').innerHTML = files.map((f, k) => `<option value="${k}">${esc(filePath(f))}</option>`).join('');
+    $('export-file').hidden = files.length < 2;
+    $('dlg-export').showModal();
+    showExportFile();
+  }
+  $('export-file').onchange = showExportFile;
+  $('export-copy').onclick = async () => {
+    const k = +$('export-file').value || 0, f = exporting.files[k];
+    try { await navigator.clipboard.writeText(f.text); } catch (e) { $('export-text').select(); flash('Could not copy: select the text and copy it with Ctrl+C.', true); return; }
+    exporting.copied.add(k);
+    if (exporting.copied.size === exporting.files.length && ed.exportText() === exporting.text) exported();
+    flash(`Copied ${filePath(f)} to the clipboard${exportNote()}.`);
   };
   $('b-copy').onclick = async () => {
+    const files = ed.files();
+    if (files.length > 1) { openExport(files); return; }
     const text = ed.exportText();
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(files[0].text);
       if (ed.exportText() === text) exported();
-      flash(`Copied ${exportName()} to the clipboard${exportNote()}.`);
-    } catch (e) {
-      $('export-text').value = text;
-      $('export-help').innerHTML = ed.project ? 'Copy this text into <code>/config/heating_panel/panel.json</code> (it contains every drawing), then press <i>Reload layout file</i> in the panel\'s setup mode.'
-        : 'Copy this text into <code>/config/heating_panel/layout.json</code>, then press <i>Reload layout file</i> in the panel\'s setup mode.';
-      $('dlg-export').showModal();
-      $('export-text').select();
-    }
+      flash(`Copied ${files[0].name} to the clipboard${exportNote()}.`);
+    } catch (e) { openExport(files); }
   };
   $('b-undo').onclick = () => { ed.undo(); schedule(); };
   $('b-redo').onclick = () => { ed.redo(); schedule(); };

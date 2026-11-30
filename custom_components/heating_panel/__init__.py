@@ -16,7 +16,6 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
@@ -33,7 +32,7 @@ from .const import (
     URL_BASE,
     VERSION,
 )
-from .manager import PanelManager, ProjectError
+from .manager import PanelManager
 from .sim import HeatingSim
 
 _LOGGER = logging.getLogger(__name__)
@@ -92,17 +91,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await mgr.async_load_layout()
 
     hass.services.async_register(DOMAIN, "reload", _reload)
-
-    async def _create_project(call: ServiceCall) -> None:
-        mgr: PanelManager | None = hass.data.get(DOMAIN)
-        if mgr is None:
-            raise HomeAssistantError("Heating panel is not set up")
-        try:
-            await mgr.async_create_project()
-        except (ProjectError, OSError) as err:
-            raise HomeAssistantError(str(err)) from err
-
-    hass.services.async_register(DOMAIN, "create_project", _create_project)
     return True
 
 

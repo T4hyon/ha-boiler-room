@@ -43,10 +43,6 @@
     "reload": {
       "name": "Reload layout",
       "description": "Re-read panel.json and its drawings (or the layout file) and update all open heating panels."
-    },
-    "create_project": {
-      "name": "Create project from layout",
-      "description": "Turn the plain layout file into a project with tabs: writes panel.json and drawings/main.json next to it. The layout file stays unchanged but is no longer read."
     }
   }
 }

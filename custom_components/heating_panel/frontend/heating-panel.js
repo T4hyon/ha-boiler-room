@@ -1143,12 +1143,6 @@ ${rowSvg}`);
     const home = views.find((v) => v.id === L.home) || views[0];
     return home ? home.id : null;
   }
-  /** Pipe style of a tab's drawing: the project's pipeStyle, overridden by the drawing's own. */
-  function viewPipeStyle(L, view) {
-    const top = isProject(L) && isObj(L.pipeStyle) ? L.pipeStyle : {};
-    const own = view && isObj(view.drawing) && isObj(view.drawing.pipeStyle) ? view.drawing.pipeStyle : {};
-    return { ...top, ...own };
-  }
   /** Owner key of a component in slot owner sets: "<drawing id>.<id>" in a project, else the id. */
   const ownerKey = (L, drawingId, id) => (isProject(L) ? `${drawingId}.${id}` : id);
 
@@ -1175,8 +1169,7 @@ ${rowSvg}`);
     if (!isProject(L)) return { fatal: false, errors, warnings };
     if (!Array.isArray(L.tabs) || !L.tabs.length) return { fatal: true, errors: errors.concat('"tabs" must be a non-empty list.'), warnings };
     if ('drawings' in L && !isObj(L.drawings)) errors.push('"drawings" must be an object of drawings by id.');
-    for (const key of ['components', 'pipes']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
-    checkPipeStyle(L, errors);
+    for (const key of ['components', 'pipes', 'pipeStyle', 'chips']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
     const ids = new Set(), drawings = drawingsOf(L);
     L.tabs.forEach((t, i) => {
       if (!isObj(t)) return errors.push(`tabs[${i}]: not an object.`);
@@ -1462,14 +1455,11 @@ ${rowSvg}`);
         walk(p.t, 't', own(`pipe ${i}`), false); walk(p.active, 'active', own(`pipe ${i}`), false);
         walk(p.speed, 'speed', own(`pipe ${i}`), true); walk(p.pv, 'pv', own(`pipe ${i}`), true);
       });
-      if (project) {
-        for (const [k] of Array.isArray(D.chips) ? D.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
-      }
+      for (const [k] of Array.isArray(D.chips) ? D.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
     }
     // A drawing's own slot labels apply too; the project's win.
     const labels = project ? Object.assign({}, ...[...drawings.values()].map((D) => (isObj(D.slots) ? D.slots : {})), isObj(L.slots) ? L.slots : {}) : L.slots;
     for (const [k, v] of Object.entries(isObj(L.header) ? L.header : {})) walk(v, k, 'header', true);
-    for (const [k] of Array.isArray(L.chips) ? L.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
     for (const [k, o] of Object.entries(isObj(labels) ? labels : {})) { const s = slots.get(k); if (s && isObj(o)) Object.assign(s, o); }
     return slots;
   }
@@ -1482,7 +1472,7 @@ ${rowSvg}`);
     settings: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
     back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   };
-  /** Navigation settings and their defaults (stored by the integration, changed in the settings window). */
+  /** Navigation settings of a project and their defaults (panel.json "settings", changed in the settings window). */
   const NAV_SETTINGS = [
     ['tabs', 'Tabs', 'A tab bar at the top of the panel (with two or more tabs).'],
     ['gates', 'Gates', 'Clicking a gate at a pipe end opens the tab it names.'],
@@ -1611,9 +1601,10 @@ aside[hidden]{display:none}
       const seg = String((r && r.path) || '').split('/').filter(Boolean)[0];
       let id = null;
       try { id = seg ? decodeURIComponent(seg) : null; } catch (e) { id = seg; }
-      this._req = id;
       const st = typeof history !== 'undefined' ? history.state : null;
-      this._trail = st && Array.isArray(st.heatingPanelTrail) ? st.heatingPanelTrail.filter((v) => typeof v === 'string') : [];
+      if (st && Array.isArray(st.heatingPanelTrail)) this._trail = st.heatingPanelTrail.filter((v) => typeof v === 'string');
+      else if (id !== this._req) this._trail = [];
+      this._req = id;
       this._viewChanged();
     }
     get route() { return this._route; }
@@ -1657,7 +1648,7 @@ aside[hidden]{display:none}
       this._home = this._layoutOk ? homeView(L) : null;
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
-        const paths = HC.routeWithHops(pipes, viewPipeStyle(L, view));
+        const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
         return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
@@ -1682,6 +1673,8 @@ aside[hidden]{display:none}
     _view(id) { return this._views.find((v) => v.id === id) || null; }
     _viewTitle(id) { const v = this._view(id); return v ? v.title || v.id : id; }
     _own(id) { return this._multi && this._cur ? `${this._cur.drawingId}.${id}` : id; }
+    /** The panel's address prefix from HA's route ("/heating"), or null outside HA's router. */
+    get _prefix() { return this._route && typeof this._route.prefix === 'string' ? this._route.prefix : null; }
     get _settings() { return { tabs: true, gates: true, tiles: true, ...((this._cfg && this._cfg.settings) || {}) }; }
     /** The tab a click on this gate or tile opens, or null. */
     _linkOf(c) {
@@ -1697,7 +1690,7 @@ aside[hidden]{display:none}
       if (!this._view(id) || (cur && cur.id === id && !via)) return;
       // Each step is one history entry, so crumb k from the end is history.go(-k).
       const trail = via && cur ? [...this._trail, cur.id].slice(-8) : [];
-      const prefix = this._route && typeof this._route.prefix === 'string' ? this._route.prefix : null;
+      const prefix = this._prefix;
       if (prefix != null && typeof history !== 'undefined') {
         history.pushState({ heatingPanelTrail: trail }, '', `${prefix}/${encodeURIComponent(id)}`);
         window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
@@ -1705,11 +1698,11 @@ aside[hidden]{display:none}
       this._req = id; this._trail = trail;
       this._viewChanged();
     }
-    /** Back k steps along the breadcrumb (browser history when it has the entries). */
+    /** Back k steps along the breadcrumb (in HA: k entries back in the browser history). */
     _back(k = 1) {
       const target = this._trail[this._trail.length - k];
       if (target == null) return;
-      if (this._route && typeof history !== 'undefined' && history.state && Array.isArray(history.state.heatingPanelTrail)) return history.go(-k);
+      if (this._prefix != null && typeof history !== 'undefined') return history.go(-k);
       this._req = target; this._trail = this._trail.slice(0, -k);
       this._viewChanged();
     }
@@ -1824,10 +1817,10 @@ aside[hidden]{display:none}
       const allOff = NAV_SETTINGS.every(([k]) => !s[k]);
       el.hidden = false;
       el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Panel settings</h2>
-<div class="sub">Navigation between tabs. ${this._multi ? `The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.` : `The layout is one drawing, shown as one tab. Saved in Home Assistant for all users.`}</div>
+${this._multi ? `<div class="sub">Navigation between tabs. The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.</div>
 ${NAV_SETTINGS.map(([k, label, help]) => `<div class="row"><span class="txt"><b>${esc(label)}</b><small>${esc(help)}</small></span><button class="switch ${s[k] ? 'on' : ''}" role="switch" aria-checked="${!!s[k]}" aria-label="${esc(label)}" data-setting="${k}"></button></div>`).join('')}
-${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}
-${this._multi ? '' : `<div class="row"><span class="txt"><b>Tabs need a project</b><small>Turns <code>${esc(this._cfg.layout_file || 'layout.json')}</code> into <code>panel.json</code> + <code>drawings/main.json</code> next to it. The layout file stays as it is but is no longer read. Then add tabs and drawings in the designer.</small></span><button class="pill" data-action="create-project">Create project</button></div>`}
+${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}`
+    : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. Once <code>panel.json</code> exists, the panel reads it instead of the layout file.</div>`}
 <div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
 <div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
     }
@@ -1941,9 +1934,8 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     }
 
     _renderChips() {
-      const L = this._cfg.layout, D = this._drawing;
-      const list = [...(this._multi && Array.isArray(L.chips) ? L.chips : []), ...(Array.isArray(D.chips) ? D.chips : [])].filter(Array.isArray);
-      const chips = list.map(([k, label]) => [k, label, this._val(k), this._state(k)]);
+      const D = this._drawing;
+      const chips = (Array.isArray(D.chips) ? D.chips : []).filter(Array.isArray).map(([k, label]) => [k, label, this._val(k), this._state(k)]);
       const sig = JSON.stringify(chips.map((c) => [c[0], c[1], c[2]]));
       this._once('chips', sig, () => {
         this.$('chips').innerHTML = chips.map(([k, label, v, st]) => {
@@ -2070,10 +2062,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         if (act === 'all') { this._sel = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
         if (act === 'settings') { this._settingsOpen = true; return this._renderDialog(); }
         if (act === 'settings-close') { this._settingsOpen = false; return this._renderDialog(); }
-        if (act === 'create-project') {
-          return this._hass.callWS({ type: 'heating_panel/create_project' }).then(() => { this._settingsOpen = false; this._renderDialog(); })
-            .catch((err) => { this._settingsOpen = false; this._renderDialog(); alertInPanel(this, `Could not create the project: ${err.message || err.code || err}`); });
-        }
       }
       const dlg = this.$('dlg');
       if (this._settingsOpen && path[0] === dlg) { this._settingsOpen = false; return this._renderDialog(); }
@@ -2174,7 +2162,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
-    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, viewPipeStyle, ownerKey, deriveSlots, resolveBinding,
+    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding,
     isProject, drawingsOf, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

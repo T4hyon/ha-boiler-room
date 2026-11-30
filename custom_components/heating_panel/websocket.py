@@ -22,7 +22,6 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_binding)
     websocket_api.async_register_command(hass, ws_reload)
     websocket_api.async_register_command(hass, ws_set_settings)
-    websocket_api.async_register_command(hass, ws_create_project)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "heating_panel/get"})
@@ -88,7 +87,7 @@ async def ws_reload(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_set_settings(hass, connection, msg):
-    """Panel settings (navigation: tabs, gates, tiles); shared by all users."""
+    """Navigation settings of the project (tabs, gates, tiles) in panel.json; shared by all users."""
     mgr = _mgr(hass)
     if mgr is None:
         connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
@@ -97,22 +96,5 @@ async def ws_set_settings(hass, connection, msg):
         await mgr.async_set_settings({key: msg[key] for key in DEFAULT_SETTINGS if key in msg})
     except (ProjectError, OSError) as err:
         connection.send_error(msg["id"], "save_failed", str(err))
-        return
-    connection.send_result(msg["id"])
-
-
-@websocket_api.websocket_command({vol.Required("type"): "heating_panel/create_project"})
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_create_project(hass, connection, msg):
-    """Turn the plain layout file into a project (panel.json + drawings/main.json)."""
-    mgr = _mgr(hass)
-    if mgr is None:
-        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
-        return
-    try:
-        await mgr.async_create_project()
-    except (ProjectError, OSError) as err:
-        connection.send_error(msg["id"], "create_failed", str(err))
         return
     connection.send_result(msg["id"])

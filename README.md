@@ -107,21 +107,21 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
   leads back the same way.
 - **Panel settings** (cog icon, admins): switch the tab bar, gate links and tile links on
   or off. With the tab bar off, other tabs show a *Home › tab* breadcrumb. The settings are
-  saved in `panel.json` and apply to all users.
+  saved in `panel.json` and apply to all users. A plain layout has a single tab, so there
+  the window only explains how to make it a project.
 
 `unit` of a gate or tile value: `°C`, `bar` and `W` follow the panel's display units (and
 `W` becomes `kW` from 1000 W); any other text is shown as is. Left out, the unit of the
 assigned entity is used.
 
-**From a plain layout to a project:** in the panel's settings window press *Create project*
-(or call the `heating_panel.create_project` action). It writes `panel.json` and
-`drawings/main.json` next to `layout.json`, moves `header` and `slots` into `panel.json`
-and keeps the navigation settings. `layout.json` stays unchanged but is no longer read; to
-go back, delete `panel.json`. Adding a tab in the designer and saving does the same.
+**From a plain layout to a project:** open the layout in the [designer](#layout-designer),
+add a tab (*+ Tab*) and save into the same folder (*Save*, or *Download* and copy the files
+there). The layout becomes drawing `main` (`drawings/main.json`) shown by tab `main`, and
+its `header` and `slots` move into `panel.json`. `layout.json` stays as it is: once
+`panel.json` exists, the panel reads that instead. To go back, delete `panel.json`.
 
-`panel.json` may also contain the drawings themselves, as `"drawings": { "<id>": { … } }`
-(the designer's *Download* for browsers without folder access). Drawings found there win
-over files of the same id.
+Each drawing is a file of its own: `panel.json` has no `"drawings"`, and drawings are read
+only from `drawings/<id>.json`.
 
 ## Layout format
 
@@ -222,7 +222,7 @@ cross without meeting normally get a hop on the later pipe; shared endpoints do 
 
 #### Corner and bridge style
 
-Set `pipeStyle` at the top level to style all pipes and wires. Settings are non-negative
+Set `pipeStyle` at the top level of a layout or drawing to style all of its pipes and wires. Settings are non-negative
 numbers in drawing units, not entity bindings. A pipe or wire can override each setting:
 
 | Layout (`pipeStyle`) | Per pipe | Default and effect |
@@ -270,8 +270,8 @@ when the drawing has changes that you have not downloaded or copied yet.
 1. **Import**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder of your
    Home Assistant config, for example through the Samba share add-on: it reads `panel.json`
    and `drawings/*.json`, or `layout.json` when there is no project yet. *Open…* reads one
-   file, a `layout.json` or a downloaded `panel.json` with its drawings inside (you can also
-   drop the file onto the page). *Paste…* takes the JSON text, *Demo* loads the demo
+   `layout.json` (you can also drop the file onto the page); a project needs
+   *Open folder…*, because its drawings are separate files. *Paste…* takes the JSON text, *Demo* loads the demo
    project, *New* starts an empty plain layout.
 2. **Tabs and drawings**: the bar above the drawing lists the tabs (⌂ = home tab). Click a
    tab to edit its drawing. *+ Tab* adds a tab with a new drawing of its own (a plain
@@ -337,9 +337,11 @@ when the drawing has changes that you have not downloaded or copied yet.
    other drawings. Click a message to select the part or open the drawing.
 7. **Export**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
    `panel.json` and one file per drawing back into the folder and removes the files of
-   drawings you deleted; a plain layout is saved as `layout.json`. *Download* saves
-   `layout.json`, or for a project `panel.json` with every drawing inside; *Copy* puts the
-   same JSON on the clipboard.
+   drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not
+   saved into a folder that has a `panel.json`, because the panel would not read it.
+   *Download* saves the same files: `layout.json`, or for a project `panel.json` and one
+   `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
+   opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate a pump, <kbd>M</kbd> mirror
 (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
@@ -348,9 +350,9 @@ redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Sh
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
 
 **Load it into Home Assistant:** with *Open folder…* / *Save* the files are already in
-place. Otherwise save the download as `/config/heating_panel/panel.json` (a project) or
-`/config/heating_panel/layout.json` (a plain layout), for example with the File editor
-add-on. Then press *Reload layout file* in the panel's setup mode or call
+place. Otherwise put the downloaded files there, for example with the File editor add-on:
+`/config/heating_panel/layout.json` (a plain layout), or `/config/heating_panel/panel.json`
+and each drawing as `/config/heating_panel/drawings/<id>.json` (a project). Then press *Reload layout file* in the panel's setup mode or call
 `heating_panel.reload`. Entities are not assigned in the designer: new parts
 get slot names such as `$pump_1`, and you assign entities to them in the panel's setup
 mode. Duplicated parts get fresh slot names (`$pump_2`, `$burner_2`), so each copy is
