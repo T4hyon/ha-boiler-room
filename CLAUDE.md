@@ -16,7 +16,9 @@ visible steps, then verify with screenshots before moving on.
 ## Architecture
 
 ```
-/config/heating_panel/layout.json   the drawing (components, pipes, slots). NO entity ids.
+/config/heating_panel/panel.json    project: tabs -> drawing ids, home, nav settings, header
+/config/heating_panel/drawings/*.json  one drawing per file (components, pipes, slots). NO entity ids.
+  (or a plain layout.json = one drawing, used while panel.json is absent)
             +
 bindings (slot -> entity_id)        assigned in the panel's setup mode, stored via HA Store
             +
@@ -29,8 +31,9 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 - **Layout and bindings are separate on purpose**, so layouts are shareable (no personal
   entity ids) and editing the drawing never loses entity assignments.
 - Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (initial snapshot and
-  updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin).
-  Service `heating_panel.reload`.
+  updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin),
+  `/set_settings` (admin), `/create_project` (admin). Services `heating_panel.reload`,
+  `heating_panel.create_project`.
 - Config entry + options flow (`config_flow.py`), `single_config_entry`. No YAML config.
 
 ### Frontend files (`src/`)
@@ -41,10 +44,10 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 | `panel-core.js` | `<heating-panel>`: binding resolver, slot derivation, setup mode, validation, motion engine. |
 | `sim.js` | Toy simulator for the preview. **Must mirror `custom_components/heating_panel/sim.py`.** |
 | `states.js` | Gallery catalogue (component × state). |
-| `demo-layout.json`, `sim-bindings.json` | Demo system; copied into the integration by the build. |
+| `demo-project.json`, `sim-bindings.json` | Demo project (one bundle) and simulator bindings; the build ships them as `default_project/` and `sim_bindings.json`. |
 | `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js`, `dist/preview.html`, `dist/gallery.html`, `dist/designer.html`, `dist/svg/*`. |
 
-`frontend/heating-panel.js`, `default_layout.json` and `sim_bindings.json` in the integration
+`frontend/heating-panel.js`, `default_project/` and `sim_bindings.json` in the integration
 are **generated**. Edit `src/`, then rebuild.
 
 ## Design decisions (and why)

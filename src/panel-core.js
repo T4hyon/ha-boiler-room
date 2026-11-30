@@ -16,42 +16,58 @@
 
   // ---------------------------------------------------------------- layout schema
   const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'gate', 'tile'];
-  /** Component types that open another view (their props.view). */
+  /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-  // ---------------------------------------------------------------- views
-  // A layout is either one drawing (width, height, components, pipes, ...) or a list of
-  // views, each its own drawing, sharing slots, header and entity assignments.
-  const VIEW_ID = /^[A-Za-z0-9_-]+$/;
-  /** Keys that belong to one drawing; in a layout with views they live in each view. */
-  const DRAWING_KEYS = ['width', 'height', 'components', 'pipes', 'chips', 'pipeStyle'];
-  /** Id of the single view of a layout without "views". */
-  const MAIN_VIEW = 'main';
+  // ---------------------------------------------------------------- projects, tabs, drawings
+  // A layout is either
+  //  - one drawing (a plain layout.json: width, height, components, pipes, ...), shown as one
+  //    tab, or
+  //  - a project (panel.json): tabs [{id, title, icon, drawing}], the home tab, navigation
+  //    settings, header and slot labels, plus a library of drawings {id: drawing}. The
+  //    integration reads each drawing from drawings/<id>.json and hands the panel the
+  //    project with "drawings" filled in. Several tabs may show the same drawing; drawings
+  //    no tab shows are drafts. Slots and their entity assignments are shared by all tabs.
+  const TAB_ID = /^[A-Za-z0-9_-]+$/;
+  /** Id of the single tab of a plain layout. */
+  const MAIN_TAB = 'main';
+  /** Keys of a drawing that a project keeps once for all tabs instead. */
+  const PROJECT_KEYS = ['header', 'slots'];
+
+  const isProject = (L) => isObj(L) && 'tabs' in L;
+  /** The drawings of a project ({} if none); a plain layout has none. */
+  const drawingsOf = (L) => (isProject(L) && isObj(L.drawings) ? L.drawings : {});
 
   /**
-   * The views of a layout: [{id, title, icon, drawing}]. A layout without "views" is one
-   * view ("main") whose drawing is the layout itself. Entries that are not objects are skipped.
+   * The tabs of a layout: [{id, title, icon, drawingId, drawing}]. A plain layout is one tab
+   * ("main", drawingId null) showing the layout itself. drawing is null when the tab names
+   * a drawing that does not exist. Entries that are not objects are skipped.
    */
   function layoutViews(L) {
     if (!isObj(L)) return [];
-    if (!Array.isArray(L.views)) return [{ id: MAIN_VIEW, title: '', icon: undefined, drawing: L, single: true }];
-    return L.views.filter(isObj).map((v) => ({ id: v.id, title: String(v.title || v.id || ''), icon: v.icon, drawing: v }));
+    if (!isProject(L)) return [{ id: MAIN_TAB, title: '', icon: undefined, drawingId: null, drawing: L, single: true }];
+    const drawings = drawingsOf(L);
+    return (Array.isArray(L.tabs) ? L.tabs : []).filter(isObj).map((t) => {
+      const d = typeof t.drawing === 'string' && Object.hasOwn(drawings, t.drawing) && isObj(drawings[t.drawing]) ? drawings[t.drawing] : null;
+      return { id: t.id, title: String(t.title || (d && d.title) || t.id || ''), icon: t.icon, drawingId: t.drawing, drawing: d };
+    });
   }
-  /** Id of the view shown first: "home" if it names a view, else the first view. */
+  /** Id of the tab shown first: "home" if it names a tab, else the first tab. */
   function homeView(L) {
     const views = layoutViews(L);
     const home = views.find((v) => v.id === L.home) || views[0];
     return home ? home.id : null;
   }
-  /** Pipe style of a view: the layout's pipeStyle, overridden by the view's own. */
+  /** Pipe style of a tab's drawing: the project's pipeStyle, overridden by the drawing's own. */
   function viewPipeStyle(L, view) {
-    const top = isObj(L) && isObj(L.pipeStyle) ? L.pipeStyle : {};
-    return view && !view.single && isObj(view.drawing.pipeStyle) ? { ...top, ...view.drawing.pipeStyle } : { ...top };
+    const top = isProject(L) && isObj(L.pipeStyle) ? L.pipeStyle : {};
+    const own = view && isObj(view.drawing) && isObj(view.drawing.pipeStyle) ? view.drawing.pipeStyle : {};
+    return { ...top, ...own };
   }
-  /** Owner key of a component in slot owner sets: "view.id" with views, else the id. */
-  const ownerKey = (L, viewId, id) => (isObj(L) && Array.isArray(L.views) ? `${viewId}.${id}` : id);
+  /** Owner key of a component in slot owner sets: "<drawing id>.<id>" in a project, else the id. */
+  const ownerKey = (L, drawingId, id) => (isProject(L) ? `${drawingId}.${id}` : id);
 
   function validateLayout(L) {
     const { fatal, errors, warnings } = prepareLayout(L);
@@ -68,53 +84,65 @@
     else checkPipeSizes(style, ['cornerRadius', 'hopRadius', 'bridgeMerge'], (message) => errors.push(`pipeStyle: ${message}`));
   }
 
-  /** Problems of the layout itself (version, the view list, home), not of its drawings. */
+  /** Problems of the layout or project itself (version, tabs, home), not of its drawings. */
   function layoutProblems(L) {
     const errors = [], warnings = [];
     if (!isObj(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
-    if (!('views' in L)) return { fatal: false, errors, warnings };
-    if (!Array.isArray(L.views) || !L.views.length) return { fatal: true, errors: errors.concat('"views" must be a non-empty list.'), warnings };
-    for (const key of ['components', 'pipes', 'width', 'height']) if (key in L) errors.push(`"${key}" belongs in a view when the layout has "views".`);
+    if (!isProject(L)) return { fatal: false, errors, warnings };
+    if (!Array.isArray(L.tabs) || !L.tabs.length) return { fatal: true, errors: errors.concat('"tabs" must be a non-empty list.'), warnings };
+    if ('drawings' in L && !isObj(L.drawings)) errors.push('"drawings" must be an object of drawings by id.');
+    for (const key of ['components', 'pipes']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
     checkPipeStyle(L, errors);
-    const ids = new Set();
-    L.views.forEach((v, i) => {
-      if (!isObj(v)) return errors.push(`views[${i}]: not an object.`);
-      if (typeof v.id !== 'string' || !VIEW_ID.test(v.id)) errors.push(`views[${i}]: "id" must be letters, digits, "_" or "-" (it is part of the address).`);
-      else if (ids.has(v.id)) errors.push(`views[${i}]: duplicate view id "${v.id}".`);
-      else ids.add(v.id);
+    const ids = new Set(), drawings = drawingsOf(L);
+    L.tabs.forEach((t, i) => {
+      if (!isObj(t)) return errors.push(`tabs[${i}]: not an object.`);
+      if (typeof t.id !== 'string' || !TAB_ID.test(t.id)) errors.push(`tabs[${i}]: "id" must be letters, digits, "_" or "-" (it is part of the address).`);
+      else if (ids.has(t.id)) errors.push(`tabs[${i}]: duplicate tab id "${t.id}".`);
+      else ids.add(t.id);
+      if (typeof t.drawing !== 'string' || !t.drawing) errors.push(`tabs[${i}]${t.id ? ` "${t.id}"` : ''}: "drawing" must name a drawing.`);
+      else if (!Object.hasOwn(drawings, t.drawing) || !isObj(drawings[t.drawing])) errors.push(`tab "${t.id}": no drawing "${t.drawing}" (drawings/${t.drawing}.json).`);
     });
-    if (L.home != null && !ids.has(L.home)) errors.push(`"home": no view "${L.home}".`);
+    if (L.home != null && !ids.has(L.home)) errors.push(`"home": no tab "${L.home}".`);
     return { fatal: !ids.size, errors, warnings };
   }
 
   /**
-   * Validate and route a whole layout. Returns {fatal, errors, warnings, views}; each view
-   * has {id, title, icon, drawing, fatal, errors, warnings, pipes}. Messages of a layout
-   * with views name the view. A layout without views also returns its pipes at the top.
+   * Validate and route a whole layout or project. Returns {fatal, errors, warnings, views};
+   * each view (tab) has {id, title, icon, drawingId, drawing, fatal, errors, warnings, pipes}.
+   * Each drawing is checked once, however many tabs show it, and its messages name it.
+   * A plain layout also returns its pipes at the top.
    */
   function prepareLayout(L) {
     const top = layoutProblems(L);
     if (top.fatal) return { ...top, views: [] };
-    const views = layoutViews(L);
+    const views = layoutViews(L).filter((v) => !isProject(L) || TAB_ID.test(v.id));
     const ids = views.map((v) => v.id);
     const errors = [...top.errors], warnings = [...top.warnings];
-    const out = views.filter((v) => !Array.isArray(L.views) || VIEW_ID.test(v.id)).map((v) => {
-      const r = prepareDrawing(v.drawing, { viewIds: ids, self: v.id });
-      const at = v.single ? '' : `view "${v.id}": `;
-      errors.push(...r.errors.map((e) => at + e));
-      warnings.push(...r.warnings.map((w) => at + w));
-      return { ...v, ...r };
+    const done = new Map();
+    const out = views.map((v) => {
+      if (!v.drawing) return { ...v, fatal: true, errors: [], warnings: [], pipes: [] };
+      if (!done.has(v.drawing)) {
+        const self = views.filter((w) => w.drawing === v.drawing).map((w) => w.id);
+        const r = prepareDrawing(v.drawing, { viewIds: ids, self });
+        const at = v.single ? '' : `drawing "${v.drawingId}": `;
+        errors.push(...r.errors.map((e) => at + e));
+        warnings.push(...r.warnings.map((w) => at + w));
+        done.set(v.drawing, r);
+      }
+      return { ...v, ...done.get(v.drawing) };
     });
     const single = out.length === 1 && out[0].single ? out[0] : null;
     return { fatal: single ? single.fatal : !out.some((v) => !v.fatal), errors, warnings, views: out, ...(single ? { pipes: single.pipes } : {}) };
   }
 
   /**
-   * Validate and route one drawing (a layout without views, or one view).
-   * ctx.viewIds: the layout's view ids, for gate and tile targets; ctx.self: this view's id.
+   * Validate and route one drawing.
+   * ctx.viewIds: the ids of the tabs that gates and tiles may open; ctx.self: the tab id(s)
+   * showing this drawing (a link to one of them goes nowhere).
    */
-  function prepareDrawing(L, { viewIds = [MAIN_VIEW], self = MAIN_VIEW } = {}) {
+  function prepareDrawing(L, { viewIds = [MAIN_TAB], self = MAIN_TAB } = {}) {
+    const selves = Array.isArray(self) ? self : self == null ? [] : [self];
     const errors = [], warnings = [];
     if (!isObj(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
@@ -131,10 +159,10 @@
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
       if (LINK_TYPES.includes(c.type) && c.id) {
-        const target = isObj(c.props) ? c.props.view : undefined;
-        if (target == null || target === '') warnings.push(`component "${c.id}": no target view; set props.view.`);
-        else if (!viewIds.includes(target)) errors.push(`component "${c.id}": unknown target view ${JSON.stringify(target)}.`);
-        else if (target === self) warnings.push(`component "${c.id}": links to its own view.`);
+        const target = isObj(c.props) ? c.props.tab : undefined;
+        if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
+        else if (!viewIds.includes(target)) errors.push(`component "${c.id}": unknown target tab ${JSON.stringify(target)}.`);
+        else if (selves.includes(target)) warnings.push(`component "${c.id}": links to the tab it is shown in.`);
       }
     });
     if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
@@ -302,7 +330,12 @@
 
   const TYPE_PROP_KIND = { tap: { flow: 'number', t: 'temperature' } };
 
-  function deriveSlots(L) {
+  /**
+   * Slots (inputs) of a layout or project: Map key -> {key, kind, owners, optional, label}.
+   * In a project, the drawings shown in tabs count (all drawings with drafts: true), each
+   * once; owners are "<drawing id>.<component id>" (or ".pipe <i>"), "chips" or "header".
+   */
+  function deriveSlots(L, { drafts = false } = {}) {
     const slots = new Map();
     const add = (key, kind, owner, optional) => {
       let s = slots.get(key);
@@ -327,9 +360,13 @@
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
     if (!isObj(L)) return slots;
-    const multi = Array.isArray(L.views);
-    for (const view of layoutViews(L)) {
-      const D = view.drawing, own = (id) => (multi ? `${view.id}.${id}` : id);
+    const project = isProject(L);
+    const drawings = new Map();
+    if (!project) drawings.set(null, L);
+    else if (drafts) for (const [id, d] of Object.entries(drawingsOf(L))) { if (isObj(d)) drawings.set(id, d); }
+    else for (const v of layoutViews(L)) if (v.drawing) drawings.set(v.drawingId, v.drawing);
+    for (const [drawingId, D] of drawings) {
+      const own = (id) => (project ? `${drawingId}.${id}` : id);
       const comps = Array.isArray(D.components) ? D.components.filter(isObj) : [];
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
@@ -342,11 +379,15 @@
         walk(p.t, 't', own(`pipe ${i}`), false); walk(p.active, 'active', own(`pipe ${i}`), false);
         walk(p.speed, 'speed', own(`pipe ${i}`), true); walk(p.pv, 'pv', own(`pipe ${i}`), true);
       });
-      if (multi) for (const [k] of Array.isArray(D.chips) ? D.chips : []) add(k, 'any', 'chips', true);
+      if (project) {
+        for (const [k] of Array.isArray(D.chips) ? D.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
+      }
     }
+    // A drawing's own slot labels apply too; the project's win.
+    const labels = project ? Object.assign({}, ...[...drawings.values()].map((D) => (isObj(D.slots) ? D.slots : {})), isObj(L.slots) ? L.slots : {}) : L.slots;
     for (const [k, v] of Object.entries(isObj(L.header) ? L.header : {})) walk(v, k, 'header', true);
-    for (const [k] of Array.isArray(L.chips) ? L.chips : []) add(k, 'any', 'chips', true);
-    for (const [k, o] of Object.entries(isObj(L.slots) ? L.slots : {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
+    for (const [k] of Array.isArray(L.chips) ? L.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
+    for (const [k, o] of Object.entries(isObj(labels) ? labels : {})) { const s = slots.get(k); if (s && isObj(o)) Object.assign(s, o); }
     return slots;
   }
 
@@ -360,9 +401,9 @@
   };
   /** Navigation settings and their defaults (stored by the integration, changed in the settings window). */
   const NAV_SETTINGS = [
-    ['tabs', 'Tabs', 'A tab per view at the top of the panel.'],
-    ['gates', 'Gates', 'Clicking a gate at a pipe end opens the view it names.'],
-    ['tiles', 'Tiles', 'Clicking a summary tile opens its view.'],
+    ['tabs', 'Tabs', 'A tab bar at the top of the panel (with two or more tabs).'],
+    ['gates', 'Gates', 'Clicking a gate at a pipe end opens the tab it names.'],
+    ['tiles', 'Tiles', 'Clicking a summary tile opens its tab.'],
   ];
   const CSS = `
 :host{display:flex;flex-direction:column;height:100%;background:var(--primary-background-color,#111418);color:var(--primary-text-color,#e6ebf1);
@@ -481,7 +522,7 @@ aside[hidden]{display:none}
     get hass() { return this._hass; }
     set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
     set panel(p) { this._panel = p; }
-    /** HA passes the panel route: prefix "/heating", path "/<view id>" (empty for the home view). */
+    /** HA passes the panel route: prefix "/heating", path "/<tab id>" (empty for the home tab). */
     set route(r) {
       this._route = r;
       const seg = String((r && r.path) || '').split('/').filter(Boolean)[0];
@@ -529,12 +570,12 @@ aside[hidden]{display:none}
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._warnings = v.warnings;
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
-      this._multi = !!L && Array.isArray(L.views);
+      this._multi = isProject(L);
       this._home = this._layoutOk ? homeView(L) : null;
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
         const paths = HC.routeWithHops(pipes, viewPipeStyle(L, view));
-        return { id: view.id, title: view.title, icon: view.icon, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;
@@ -544,11 +585,12 @@ aside[hidden]{display:none}
       const pop = this.$('pop'); if (pop) pop.hidden = true;
       this.$('card').hidden = !(cur && cur.ok);
       this._renderSide();
+      if (this._settingsOpen) this._renderDialog();
       this._schedule();
     }
 
-    // ---- views and navigation ----
-    /** The view on screen: the one the address names, else the home view. */
+    // ---- tabs and navigation ----
+    /** The tab on screen: the one the address names, else the home tab. */
     get _cur() {
       return this._views.find((v) => v.id === this._req) || this._views.find((v) => v.id === this._home) || this._views[0] || null;
     }
@@ -556,17 +598,17 @@ aside[hidden]{display:none}
     get _drawing() { const cur = this._cur; return cur && cur.ok ? cur.drawing : null; }
     _view(id) { return this._views.find((v) => v.id === id) || null; }
     _viewTitle(id) { const v = this._view(id); return v ? v.title || v.id : id; }
-    _own(id) { return this._multi && this._cur ? `${this._cur.id}.${id}` : id; }
+    _own(id) { return this._multi && this._cur ? `${this._cur.drawingId}.${id}` : id; }
     get _settings() { return { tabs: true, gates: true, tiles: true, ...((this._cfg && this._cfg.settings) || {}) }; }
-    /** Whether a click on this gate or tile opens its target view. */
+    /** The tab a click on this gate or tile opens, or null. */
     _linkOf(c) {
       if (!c || !LINK_TYPES.includes(c.type) || this._setup) return null;
-      const target = isObj(c.props) ? c.props.view : null;
+      const target = isObj(c.props) ? c.props.tab : null;
       const cur = this._cur;
       if (!this._settings[c.type === 'gate' ? 'gates' : 'tiles'] || !this._view(target) || (cur && target === cur.id)) return null;
       return target;
     }
-    /** Open a view. via: arrived through a gate or tile (adds the current view to the breadcrumb). */
+    /** Open a tab. via: arrived through a gate or tile (adds the current tab to the breadcrumb). */
     _go(id, { via = false } = {}) {
       const cur = this._cur;
       if (!this._view(id) || (cur && cur.id === id && !via)) return;
@@ -672,7 +714,7 @@ aside[hidden]{display:none}
       });
     }
 
-    /** Breadcrumb: the views passed through gates and tiles, or Home › view when there are no tabs. */
+    /** Breadcrumb: the tabs passed through gates and tiles, or Home › tab when the tab bar is off. */
     _renderCrumbs() {
       const cur = this._cur;
       const trail = this._trail.filter((id) => this._view(id));
@@ -691,7 +733,7 @@ aside[hidden]{display:none}
       });
     }
 
-    /** Settings window (admin): which ways of navigating between views are on. */
+    /** Settings window (admin): which ways of navigating between tabs are on. */
     _renderDialog() {
       const el = this.$('dlg');
       if (!this._settingsOpen) { el.hidden = true; el.innerHTML = ''; return; }
@@ -699,9 +741,10 @@ aside[hidden]{display:none}
       const allOff = NAV_SETTINGS.every(([k]) => !s[k]);
       el.hidden = false;
       el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Panel settings</h2>
-<div class="sub">Navigation between views. The layout has ${n} view${n === 1 ? '' : 's'}${this._multi ? '' : '; add views in the layout file or the designer'}. Stored in Home Assistant for all users.</div>
+<div class="sub">Navigation between tabs. ${this._multi ? `The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.` : `The layout is one drawing, shown as one tab. Saved in Home Assistant for all users.`}</div>
 ${NAV_SETTINGS.map(([k, label, help]) => `<div class="row"><span class="txt"><b>${esc(label)}</b><small>${esc(help)}</small></span><button class="switch ${s[k] ? 'on' : ''}" role="switch" aria-checked="${!!s[k]}" aria-label="${esc(label)}" data-setting="${k}"></button></div>`).join('')}
 ${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}
+${this._multi ? '' : `<div class="row"><span class="txt"><b>Tabs need a project</b><small>Turns <code>${esc(this._cfg.layout_file || 'layout.json')}</code> into <code>panel.json</code> + <code>drawings/main.json</code> next to it. The layout file stays as it is but is no longer read. Then add tabs and drawings in the designer.</small></span><button class="pill" data-action="create-project">Create project</button></div>`}
 <div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
 <div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
     }
@@ -735,7 +778,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup, lost, cur && cur.id]);
       this._once('banner', sig, () => {
         let h = '';
-        if (lost) h += `<div class="banner warn">There is no view "${esc(lost)}" in the layout; showing ${esc(cur ? cur.title || cur.id : 'the home view')}.</div>`;
+        if (lost) h += `<div class="banner warn">There is no tab "${esc(lost)}"; showing ${esc(cur ? cur.title || cur.id : 'the home tab')}.</div>`;
         if (this._errors.length) h += `<div class="banner err"><b>Layout problems</b> (fix <code>${esc(this._cfg.layout_file || 'layout.json')}</code>, then reload):<ul>${this._errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${this._isAdmin ? '<button class="pill" data-action="reload">Reload layout</button>' : ''}</div>`;
         if (this._warnings.length) h += `<div class="banner warn"><b>Layout warnings</b> in <code>${esc(this._cfg.layout_file || 'layout.json')}</code>:<ul>${this._warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
         if (missing.length && !this._setup) h += `<div class="banner warn">${missing.length} required input${missing.length > 1 ? 's are' : ' is'} not assigned yet. The affected parts are shown without values.${this._isAdmin ? ' <button class="pill" data-action="setup">Open setup</button>' : ''}</div>`;
@@ -759,7 +802,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const p = this._r(c.props || {});
       if (!LINK_TYPES.includes(c.type) || !isObj(p)) return p;
       const raw = isObj(c.props) ? c.props : {};
-      p.target = this._view(raw.view) ? this._viewTitle(raw.view) : '';
+      p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
       p.link = !!this._linkOf(c);
       if (c.type === 'gate' && p.unit == null) p.unit = this._unitOf(raw.value);
       if (c.type === 'tile' && Array.isArray(p.rows)) {
@@ -892,7 +935,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
     }
 
     _usedBy(s) {
-      // Owners are component ids, "pipe <i>", "chips" or "header"; with views prefixed "<view>.".
+      // Owners are component ids, "pipe <i>", "chips" or "header"; in a project prefixed "<drawing id>.".
       const groups = new Map();
       for (const o of s.owners) {
         if (o === 'chips' || o === 'header') continue;
@@ -905,7 +948,8 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       const part = ({ comps, pipes }) => `${comps.join(', ') || 'no component'}${pipes ? ` and ${pipes} pipe${pipes > 1 ? 's' : ''}` : ''}`;
       if (!groups.size) return 'Used by no component';
       if (!this._multi) return `Used by ${part(groups.get(''))}`;
-      return `Used by ${[...groups].map(([view, g]) => `${this._viewTitle(view)}: ${part(g)}`).join('; ')}`;
+      const title = (id) => { const d = drawingsOf(this._cfg.layout)[id]; return (isObj(d) && d.title) || id; };
+      return `Used by ${[...groups].map(([id, g]) => `${title(id)}: ${part(g)}`).join('; ')}`;
     }
 
     async _setBinding(slot, entityId) {
@@ -943,6 +987,10 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         if (act === 'all') { this._sel = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
         if (act === 'settings') { this._settingsOpen = true; return this._renderDialog(); }
         if (act === 'settings-close') { this._settingsOpen = false; return this._renderDialog(); }
+        if (act === 'create-project') {
+          return this._hass.callWS({ type: 'heating_panel/create_project' }).then(() => { this._settingsOpen = false; this._renderDialog(); })
+            .catch((err) => { this._settingsOpen = false; this._renderDialog(); alertInPanel(this, `Could not create the project: ${err.message || err.code || err}`); });
+        }
       }
       const dlg = this.$('dlg');
       if (this._settingsOpen && path[0] === dlg) { this._settingsOpen = false; return this._renderDialog(); }
@@ -1044,6 +1092,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, viewPipeStyle, ownerKey, deriveSlots, resolveBinding,
-    KINDS, TYPES, LINK_TYPES, VIEW_ID, DRAWING_KEYS, MAIN_VIEW,
+    isProject, drawingsOf, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

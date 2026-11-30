@@ -240,14 +240,14 @@ test('absolute points retain their exact route and bindings, while malformed pip
 });
 
 test('demo has no layout errors and preserves the twelve pipe hops', () => {
-  const demo = require('../src/demo-layout.json');
+  const demo = require('../src/demo-project.json');
   const { errors, warnings, views } = prepareLayout(demo);
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings, []);
-  assert.deepEqual(views.map((v) => v.id), ['home', 'heating']);
-  const heating = demo.views[1], { pipes } = views[1];
+  assert.deepEqual(views.map((v) => [v.id, v.drawingId]), [['home', 'home'], ['heating', 'heating']]);
+  const heating = demo.drawings.heating, { pipes } = views[1];
   assert.equal(pipes.length, heating.pipes.length);
-  // The cold-water inlet ends at a gate to the home view, on the line it always took.
+  // The cold-water inlet ends at a gate to the home tab, on the line it always took.
   const inlet = pipes.find(({ p }) => p.from === 'gate_mains.port');
   assert.deepEqual(inlet.pts, [[250, 672], [236, 672], [236, 585]]);
   assert.equal(routeWithHops(pipes).flatMap((d) => d.match(/ A/g) || []).length, 12);

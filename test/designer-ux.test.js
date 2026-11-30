@@ -10,9 +10,9 @@ require('../src/designer-model.js');
 const D = globalThis.HPDesigner;
 const { Editor, blankLayout, stepValue, gridStep, positionSpec, sensorHandles, filterPalette } = D;
 const HC = globalThis.HC, Lib = globalThis.HeatingPanelLib;
-const demo = require('../src/demo-layout.json');
-// The demo's schematic is its "heating" view; the editor opens the home view unless told otherwise.
-const heating = demo.views.find((v) => v.id === 'heating');
+const demo = require('../src/demo-project.json');
+// The demo's schematic is its "heating" tab; the editor opens the home tab unless told otherwise.
+const heating = demo.drawings.heating;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const onGrid = (v, g = 10) => Math.abs(v / g - Math.round(v / g)) < 1e-6;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -26,7 +26,7 @@ test('palette sections list every part once, in flow order, with clear labels', 
     ['Heat transfer & consumers', ['hx', 'radiator', 'tap']],
     ['Sensors & displays', ['badge', 'gauge']],
     ['Piping & layout', ['junction', 'housing']],
-    ['Views & navigation', ['gate', 'tile']],
+    ['Tabs & navigation', ['gate', 'tile']],
   ]);
   assert.equal(new Set(D.PALETTE).size, D.PALETTE.length);
   assert.deepEqual([...D.PALETTE].sort(), [...Lib.TYPES].sort(), 'every component type is in the palette');
@@ -109,7 +109,7 @@ test('fraction steps keep the absolute position on the grid and inside the span'
 });
 
 test('position specs cover tank coils, heater, sensors and sizes, not other props', () => {
-  const ed = new Editor(clone(demo), { view: 'heating' });
+  const ed = new Editor(clone(demo), { tab: 'heating' });
   const buffer = ed.component('buffer');
   assert.deepEqual(positionSpec(buffer, 'coils.0.y'), { kind: 'frac', def: 0.6, origin: 190, span: 300 });
   assert.deepEqual(positionSpec(buffer, ['coils', 0, 'turns']), { kind: 'count', def: 3, min: 1 });
@@ -126,7 +126,7 @@ test('position specs cover tank coils, heater, sensors and sizes, not other prop
 });
 
 test('stepping coil fields moves the coil ports along grid lines; Alt/pixel moves 1 unit', () => {
-  const ed = new Editor(clone(demo), { view: 'heating' });
+  const ed = new Editor(clone(demo), { tab: 'heating' });
   const port = (name) => ed.resolveRef(`dhw.${name}`).point[1];
   // dhw: body from y 480, height 240, coil y 0.55 (612), pitch 15, 3 turns
   assert.ok(!onGrid(port('coil1.in')));
@@ -189,7 +189,7 @@ test('tank heater height and pipe ends on tank sides step on the grid', () => {
 });
 
 test('sensor handles follow sensorStyle and sensorPos', () => {
-  const ed = new Editor(clone(demo), { view: 'heating' });
+  const ed = new Editor(clone(demo), { tab: 'heating' });
   const buffer = ed.component('buffer');
   assert.deepEqual(sensorHandles(buffer).map((s) => [s.key, s.f]), [['top', 0.2], ['mid', 0.5], ['bottom', 0.82]]);
   const top = sensorHandles(buffer)[0];
@@ -204,7 +204,7 @@ test('sensor handles follow sensorStyle and sensorPos', () => {
 });
 
 test('dragging a sensor stores sensorPos on the grid and survives export and import', () => {
-  const ed = new Editor(clone(demo), { view: 'heating' });
+  const ed = new Editor(clone(demo), { tab: 'heating' });
   ed.sel = ['c:buffer'];
   ed.beginGesture();
   ed.dragSensor('buffer', 'top', 251);
@@ -214,7 +214,7 @@ test('dragging a sensor stores sensorPos on the grid and survives export and imp
   assert.equal(ed.undoStack.length, 1, 'one drag is one undo step');
   assert.deepEqual(Object.keys(ed.getProp('buffer', 'sensorPos')), ['top']);
 
-  const back = new Editor(JSON.parse(ed.exportText()), { view: 'heating' });
+  const back = new Editor(JSON.parse(ed.exportText()), { tab: 'heating' });
   assert.deepEqual(back.getProp('buffer', 'sensorPos'), { top: f });
   const h = sensorHandles(back.component('buffer'))[0];
   assert.ok(near(h.y + h.h / 2, 260));

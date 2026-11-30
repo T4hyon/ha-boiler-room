@@ -1,8 +1,9 @@
 """Heating panel: animated heating schematic as a Home Assistant sidebar panel.
 
 Set up under Settings → Devices & services → Add integration → "Heating Panel".
-The drawing lives in a JSON file in /config (default heating_panel/layout.json);
-entities are assigned to the layout's inputs in the panel's setup mode.
+The drawings live in JSON files in /config/heating_panel/: a project (panel.json with
+tabs, plus drawings/<id>.json) or a plain layout.json shown as one tab. Entities are
+assigned to the inputs in the panel's setup mode, once for all tabs.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
@@ -31,7 +33,7 @@ from .const import (
     URL_BASE,
     VERSION,
 )
-from .manager import PanelManager
+from .manager import PanelManager, ProjectError
 from .sim import HeatingSim
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,6 +92,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await mgr.async_load_layout()
 
     hass.services.async_register(DOMAIN, "reload", _reload)
+
+    async def _create_project(call: ServiceCall) -> None:
+        mgr: PanelManager | None = hass.data.get(DOMAIN)
+        if mgr is None:
+            raise HomeAssistantError("Heating panel is not set up")
+        try:
+            await mgr.async_create_project()
+        except (ProjectError, OSError) as err:
+            raise HomeAssistantError(str(err)) from err
+
+    hass.services.async_register(DOMAIN, "create_project", _create_project)
     return True
 
 

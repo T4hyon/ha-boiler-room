@@ -8,6 +8,7 @@ update listeners as tasks.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import tempfile
 import types
@@ -177,6 +178,7 @@ _module(
     event_message=lambda msg_id, event: {"id": msg_id, "type": "event", "event": event},
 )
 _module("homeassistant.config_entries", ConfigEntry=ConfigEntry)
+_module("homeassistant.exceptions", HomeAssistantError=type("HomeAssistantError", (Exception,), {}))
 _module("homeassistant.core", HomeAssistant=HomeAssistant, ServiceCall=ServiceCall, callback=_identity)
 _module("homeassistant.helpers")
 _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda domain: None)
@@ -404,28 +406,103 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.panel())
         self.assertNotIn(DOMAIN, self.hass.data)
 
-    async def test_panel_settings_reach_open_panels_and_survive_a_reload(self):
-        conn = FakeConnection()
-        self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": 3})
-        self.assertEqual(conn.events[-1]["settings"], {"tabs": True, "gates": True, "tiles": True})
+    def folder(self) -> Path:
+        return Path(self._tmp.name, "heating_panel")
 
+    def subscribe(self, msg_id=3) -> FakeConnection:
+        conn = FakeConnection()
+        self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": msg_id})
+        return conn
+
+    async def use_plain_layout(self, layout: dict) -> None:
+        """Replace the demo project with a plain layout.json and reload."""
+        for path in sorted(self.folder().rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        (self.folder() / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+        self.assertTrue(await self.hass.config_entries.async_reload(self.entry.entry_id))
+
+    async def test_first_start_installs_the_demo_project_as_one_file_per_drawing(self):
+        self.assertTrue((self.folder() / "panel.json").exists())
+        self.assertEqual(sorted(p.name for p in (self.folder() / "drawings").iterdir()), ["heating.json", "home.json"])
+        self.assertFalse((self.folder() / "layout.json").exists())
+        event = self.subscribe().events[-1]
+        self.assertTrue(event["project"])
+        self.assertEqual(event["layout_file"], "heating_panel/panel.json")
+        self.assertEqual([t["id"] for t in event["layout"]["tabs"]], ["home", "heating"])
+        self.assertEqual(sorted(event["layout"]["drawings"]), ["heating", "home"])
+        self.assertEqual(event["errors"], [])
+
+    async def test_project_settings_are_written_to_panel_json_and_reach_open_panels(self):
+        conn = self.subscribe()
+        self.assertEqual(conn.events[-1]["settings"], {"tabs": True, "gates": True, "tiles": True})
         await self.hass.ws_commands["heating_panel/set_settings"](self.hass, conn, {"id": 4, "tabs": False, "tiles": False})
         self.assertIn(4, conn.results)
         self.assertEqual(conn.events[-1]["settings"], {"tabs": False, "gates": True, "tiles": False})
-        stored = self.hass.storage["heating_panel.bindings"]
-        self.assertEqual(stored["settings"], {"tabs": False, "gates": True, "tiles": False})
-        self.assertIn("bindings", stored)
+        saved = json.loads((self.folder() / "panel.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["settings"], {"tabs": False, "gates": True, "tiles": False})
+        self.assertEqual([t["id"] for t in saved["tabs"]], ["home", "heating"], "the rest of panel.json is kept")
+        self.assertNotIn("drawings", saved)
 
         await self.update_options({"title": "Boiler room"})
         self.assertEqual(conn.events[-1]["settings"], {"tabs": False, "gates": True, "tiles": False})
 
+    async def test_drawings_come_from_their_files_or_inline_and_ids_stay_inside_the_folder(self):
+        project = {
+            "version": 1,
+            "tabs": [
+                {"id": "a", "drawing": "inline"}, {"id": "b", "drawing": "file"}, {"id": "c", "drawing": "missing"},
+                {"id": "d", "drawing": "../secret"}, {"id": "e", "drawing": "broken"},
+            ],
+            "drawings": {"inline": {"title": "from panel.json"}, "file": {"title": "inline wins"}},
+        }
+        (self.folder() / "panel.json").write_text(json.dumps(project), encoding="utf-8")
+        (self.folder() / "drawings" / "file.json").write_text('{"title": "from the file"}', encoding="utf-8")
+        (self.folder() / "drawings" / "broken.json").write_text("{", encoding="utf-8")
+        (self.folder() / "secret.json").write_text('{"title": "outside"}', encoding="utf-8")
+        await self.hass.data[DOMAIN].async_load_layout()
+        snapshot = self.hass.data[DOMAIN].snapshot()
+        self.assertEqual(snapshot["layout"]["drawings"], {"inline": {"title": "from panel.json"}, "file": {"title": "inline wins"}})
+        self.assertEqual(len(snapshot["errors"]), 1)
+        self.assertIn("drawings/broken.json is not valid JSON", snapshot["errors"][0])
+
+    async def test_a_plain_layout_is_used_until_it_is_turned_into_a_project(self):
+        layout = {"version": 1, "width": 100, "height": 80, "header": {"clock": "$t"}, "slots": {"t": {"label": "Time"}},
+                  "components": [], "pipes": []}
+        await self.use_plain_layout(layout)
+        conn = self.subscribe()
+        self.assertFalse(conn.events[-1]["project"])
+        self.assertEqual(conn.events[-1]["layout"], layout)
+        self.assertFalse((self.folder() / "panel.json").exists(), "no forced migration")
+
+        # A plain layout keeps its navigation settings in HA's storage.
+        await self.hass.ws_commands["heating_panel/set_settings"](self.hass, conn, {"id": 5, "gates": False})
+        self.assertEqual(self.hass.storage["heating_panel.bindings"]["settings"], {"tabs": True, "gates": False, "tiles": True})
+
+        await self.hass.ws_commands["heating_panel/create_project"](self.hass, conn, {"id": 6})
+        self.assertIn(6, conn.results)
+        project = json.loads((self.folder() / "panel.json").read_text(encoding="utf-8"))
+        self.assertEqual(project, {
+            "version": 1, "home": "main", "tabs": [{"id": "main", "title": "Heating", "drawing": "main"}],
+            "settings": {"tabs": True, "gates": False, "tiles": True}, "header": {"clock": "$t"}, "slots": {"t": {"label": "Time"}},
+        })
+        drawing = json.loads((self.folder() / "drawings" / "main.json").read_text(encoding="utf-8"))
+        self.assertEqual(drawing, {"version": 1, "width": 100, "height": 80, "components": [], "pipes": []})
+        self.assertEqual(json.loads((self.folder() / "layout.json").read_text(encoding="utf-8")), layout, "layout.json is left alone")
+        event = conn.events[-1]
+        self.assertTrue(event["project"])
+        self.assertEqual(event["layout"]["drawings"], {"main": drawing})
+        self.assertEqual(event["settings"], {"tabs": True, "gates": False, "tiles": True})
+
+        with self.assertRaises(AssertionError):  # FakeConnection raises on send_error
+            await self.hass.ws_commands["heating_panel/create_project"](self.hass, conn, {"id": 7})
+
     async def test_unknown_or_malformed_stored_settings_fall_back_to_the_defaults(self):
+        await self.use_plain_layout({"version": 1, "width": 10, "height": 10, "components": []})
         self.hass.storage["heating_panel.bindings"] = {"bindings": {"a": "sensor.a"}, "settings": {"tabs": "no", "gates": False, "x": True}}
         self.assertTrue(await self.hass.config_entries.async_reload(self.entry.entry_id))
         snapshot = self.hass.data[DOMAIN].snapshot()
         self.assertEqual(snapshot["settings"], {"tabs": True, "gates": False, "tiles": True})
         self.assertEqual(snapshot["bindings"], {"a": "sensor.a"})
-
 
 if __name__ == "__main__":
     unittest.main()

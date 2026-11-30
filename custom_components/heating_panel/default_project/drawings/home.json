@@ -1,0 +1,166 @@
+{
+ "version": 1,
+ "title": "Home",
+ "width": 1020,
+ "height": 362,
+ "components": [
+  {
+   "id": "tile_heating",
+   "type": "tile",
+   "x": 30,
+   "y": 30,
+   "props": {
+    "tab": "heating",
+    "rows": [
+     {
+      "label": "Flow",
+      "value": "$flow"
+     },
+     {
+      "label": "Return",
+      "value": "$return"
+     },
+     {
+      "label": "Outdoor",
+      "value": "$outdoor"
+     }
+    ],
+    "status": "$pump_heating",
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_buffer",
+   "type": "tile",
+   "x": 360,
+   "y": 30,
+   "props": {
+    "tab": "heating",
+    "title": "Buffer tank",
+    "rows": [
+     {
+      "label": "Top",
+      "value": "$buffer_top"
+     },
+     {
+      "label": "Middle",
+      "value": "$buffer_mid"
+     },
+     {
+      "label": "Bottom",
+      "value": "$buffer_bottom"
+     }
+    ],
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_dhw",
+   "type": "tile",
+   "x": 690,
+   "y": 30,
+   "props": {
+    "tab": "heating",
+    "title": "Hot water",
+    "rows": [
+     {
+      "label": "DHW tank top",
+      "value": "$dhw_top"
+     },
+     {
+      "label": "Fresh water",
+      "value": "$fw_hot"
+     },
+     {
+      "label": "Tap flow",
+      "value": "$fw_flow"
+     }
+    ],
+    "status": {
+     "$": "fw_flow",
+     "gt": 0
+    },
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_sources",
+   "type": "tile",
+   "x": 30,
+   "y": 196,
+   "props": {
+    "tab": "heating",
+    "title": "Heat sources",
+    "rows": [
+     {
+      "label": "Oil boiler",
+      "value": "$boiler"
+     },
+     {
+      "label": "Heat pump flow",
+      "value": "$hp_flow"
+     },
+     {
+      "label": "Heat pump COP",
+      "value": "$hp_cop"
+     }
+    ],
+    "status": {
+     "any": [
+      "$burner",
+      "$heat_pump"
+     ]
+    },
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_solar",
+   "type": "tile",
+   "x": 360,
+   "y": 196,
+   "props": {
+    "tab": "heating",
+    "title": "Solar & PV",
+    "rows": [
+     {
+      "label": "Collector",
+      "value": "$collector"
+     },
+     {
+      "label": "PV power",
+      "value": "$pv_power"
+     },
+     {
+      "label": "Heating rod",
+      "value": "$rod_power"
+     }
+    ],
+    "status": "$pump_solar",
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_pressure",
+   "type": "tile",
+   "x": 690,
+   "y": 196,
+   "props": {
+    "tab": "heating",
+    "title": "Pressure",
+    "rows": [
+     {
+      "label": "Heating circuit",
+      "value": "$pressure_heating"
+     },
+     {
+      "label": "Solar circuit",
+      "value": "$pressure_solar"
+     }
+    ],
+    "w": 300
+   }
+  }
+ ],
+ "pipes": []
+}

@@ -1,0 +1,30 @@
+{
+ "version": 1,
+ "home": "home",
+ "tabs": [
+  {
+   "id": "home",
+   "title": "Home",
+   "icon": "mdi:home-thermometer",
+   "drawing": "home"
+  },
+  {
+   "id": "heating",
+   "title": "Heating",
+   "icon": "mdi:radiator",
+   "drawing": "heating"
+  }
+ ],
+ "header": {
+  "clock": "$sim_time",
+  "auto": "$auto"
+ },
+ "slots": {
+  "sim_time": {
+   "label": "Clock (simulator)"
+  },
+  "auto": {
+   "label": "Auto mode switch"
+  }
+ }
+}

@@ -9,7 +9,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view', LS_CURRENT = 'hp-designer-current-view';
+  const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view', LS_CURRENT = 'hp-designer-current';
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -19,9 +19,10 @@
   let ed;
   try {
     const saved = store.get(LS_KEY);
-    ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1', view: store.get(LS_CURRENT) }) : new D.Editor(DEMO);
+    const at = safeParse(store.get(LS_CURRENT)) || {};
+    ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1', tab: at.tab, drawing: at.drawing }) : new D.Editor(DEMO);
   } catch (e) { ed = new D.Editor(DEMO); }
-  let clipboard = null; // components copied with Ctrl+C, for pasting into this or another view
+  let clipboard = null; // components copied with Ctrl+C, for pasting into this or another drawing
   const test = new D.TestValues();
   // pxSteps: position steppers move by 1 px instead of one grid unit
   const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit', pxSteps: false });
@@ -41,16 +42,16 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
 
   const artCache = new Map();
-  /** Title of a gate's or tile's target view, or '' when it names no view. */
+  /** Title of a gate's or tile's target tab, or '' when it names no tab. */
   function targetTitle(c) {
-    const v = isObj(c.props) && ed.views().find((x) => x.id === c.props.view);
-    return v ? v.title : '';
+    const t = isObj(c.props) && ed.tabs().find((x) => x.id === c.props.tab);
+    return t ? t.title : '';
   }
   function art(c) {
     const props = test.resolve(isObj(c.props) ? c.props : {});
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);
-      props.link = !!props.target && c.props.view !== ed.currentView;
+      props.link = !!linkTarget(c);
     }
     const key = c.type + JSON.stringify(props);
     let m = artCache.get(key);
@@ -87,7 +88,7 @@
 <rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
     for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
     const pipes = v.pipes || [];
-    const paths = HC.routeWithHops(pipes, Lib.viewPipeStyle(ed.doc, { single: !ed.multi, drawing: ed.cur }));
+    const paths = HC.routeWithHops(pipes, Lib.viewPipeStyle(ed.doc, { drawing: ed.cur }));
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.t === undefined ? null : test.resolve(p.t);
@@ -191,11 +192,11 @@
   }
 
   const rectOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
-  /** The view a gate or tile opens (in test mode), or null. */
+  /** The tab a gate or tile opens (in test mode), or null. */
   function linkTarget(c) {
     if (!isObj(c) || !Lib.LINK_TYPES.includes(c.type) || !isObj(c.props)) return null;
-    const id = c.props.view;
-    return id !== ed.currentView && ed.view(id) ? id : null;
+    const t = ed.tab(c.props.tab);
+    return t && t.drawing !== ed.drawingId && ed.drawingOf(t.drawing) ? t.id : null;
   }
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
 
@@ -266,7 +267,7 @@
     if (view.mode === 'test') {
       const c = ed.componentAt(p);
       const target = linkTarget(c);
-      if (target) { goView(target); flash(`Opened view "${targetTitle(c)}"`); return; }
+      if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
       if (slot) {
         const value = test.cycle(slot);
@@ -420,7 +421,7 @@
     if (view.mode === 'test') {
       const c = ed.componentAt(p), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
       svg.style.cursor = slot || target ? 'pointer' : 'grab';
-      hint(target ? `Click to open the view "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their view.');
+      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover && hover.kind === 'port' ? hover.ref : null;
@@ -553,10 +554,11 @@
     } else if (kind === 'text') {
       input = `<input type="text" id="${id}" data-k="${k}" value="${esc(value == null ? '' : value)}">`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
-    } else if (kind === 'view') {
-      const list = ed.views().filter((v) => !v.implicit);
-      const missing = value !== undefined && value !== '' && !list.some((v) => v.id === value);
-      input = `<select id="${id}" data-k="${k}"><option value="">(none)</option>${list.map((v) => `<option value="${esc(v.id)}" ${v.id === value ? 'selected' : ''}>${esc(v.title)}${v.id === ed.currentView ? ' (this view)' : ''}</option>`).join('')}${missing ? `<option value="${esc(value)}" selected>${esc(value)} (missing)</option>` : ''}</select>`;
+    } else if (kind === 'tab' || kind === 'drawing') {
+      const list = kind === 'tab' ? ed.tabs().filter((t) => !t.implicit).map((t) => [t.id, `${t.title}${t.drawing === ed.drawingId ? ' (shows this drawing)' : ''}`])
+        : ed.drawings().map((d) => [d.id, `${d.title}${d.tabs.length ? '' : ' (draft)'}`]);
+      const missing = value !== undefined && value !== '' && !list.some(([v]) => v === value);
+      input = `<select id="${id}" data-k="${k}">${kind === 'tab' ? '<option value="">(none)</option>' : ''}${list.map(([v, label]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}${missing ? `<option value="${esc(value)}" selected>${esc(value)} (missing)</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'ports') {
       input = `<input type="text" id="${id}" data-k="${k}" list="dl-ports" value="${esc(value == null ? '' : value)}" autocomplete="off">`;
@@ -693,17 +695,35 @@
 
   const pipeStyleFields = [['Corner radius', 'cornerRadius'], ['Hop radius', 'hopRadius'], ['Bridge merge distance', 'bridgeMerge']];
 
-  function viewSection() {
-    if (!ed.multi) {
-      return `<h3>Views</h3><p class="help">This layout is one drawing. <b>+ View</b> above the drawing adds another view, for example an overview with tiles or the substation of a district heating system. Every view has its own size, parts and pipes; inputs (<code>$slots</code>) and their entity assignments are shared. Link views with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>Views &amp; navigation</i>).</p>`;
+  function tabSection() {
+    if (!ed.project) {
+      return `<h3>Tabs</h3><p class="help">This layout is one drawing, shown as one tab. <b>+ Tab</b> above the drawing adds another tab with a drawing of its own, for example an overview with tiles or the substation of a district heating system. That turns the layout into a project: <code>panel.json</code> plus one file per drawing. Inputs (<code>$slots</code>) and their entity assignments are shared by all tabs. Link tabs with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>Tabs &amp; navigation</i>).</p>`;
     }
-    const vid = ed.currentView, me = ed.views().find((v) => v.id === vid), V = ed.cur;
-    return `<h3>View<small>${esc(vid)}</small></h3>
-${field('title', 'text', V.title, (v) => ed.setView(vid, 'title', v))}
-${field('id', 'text', vid, (v) => { const err = ed.setViewId(vid, v); if (err) throw new Error(err); })}
-${field('icon', 'text', V.icon, (v) => ed.setView(vid, 'icon', v))}
-<div class="acts">${me && me.home ? '' : action('Set as home', () => ed.setHome(vid))}${action('← Move', () => ed.moveView(vid, -1))}${action('Move →', () => ed.moveView(vid, 1))}${action('Delete view…', () => askDeleteView(vid), 'danger')}</div>
-<p class="help">${me && me.home ? '⌂ Home view: the panel opens it first. ' : ''}The id is part of the panel address (<code>/heating/${esc(vid)}</code>); gates and tiles name it. Icon: an <code>mdi:</code> name for the tab, e.g. <code>mdi:radiator</code>.</p>`;
+    const tid = ed.currentTab;
+    if (tid == null) {
+      const d = ed.drawings().find((x) => x.id === ed.drawingId);
+      return `<h3>Draft<small>no tab shows it</small></h3><p class="help">Drafts stay in the drawing library until a tab shows them. Pick it in a tab's <i>drawing</i> list, or:</p>
+<div class="acts">${action('Add a tab for this drawing', () => ed.addTab(d ? d.title : 'New tab', { drawing: ed.drawingId }))}</div>`;
+    }
+    const me = ed.tabs().find((t) => t.id === tid), T = ed.tab(tid);
+    return `<h3>Tab<small>${esc(tid)}</small></h3>
+${field('title', 'text', T.title, (v) => ed.setTab(tid, 'title', v))}
+${field('id', 'text', tid, (v) => { const err = ed.setTabId(tid, v); if (err) throw new Error(err); })}
+${field('icon', 'text', T.icon, (v) => ed.setTab(tid, 'icon', v))}
+${field('drawing', 'drawing', T.drawing, (v) => { if (v !== undefined) ed.setTab(tid, 'drawing', v); })}
+<div class="acts">${me && me.home ? '' : action('Set as home', () => ed.setHome(tid))}${action('\u2190 Move', () => ed.moveTab(tid, -1))}${action('Move \u2192', () => ed.moveTab(tid, 1))}${action('Delete tab\u2026', () => askDeleteTab(tid), 'danger')}</div>
+<p class="help">${me && me.home ? '\u2302 Home tab: the panel opens it first. ' : ''}The id is part of the panel address (<code>/heating/${esc(tid)}</code>); gates and tiles name it. Icon: an <code>mdi:</code> name, e.g. <code>mdi:radiator</code>. Several tabs may show the same drawing.</p>`;
+  }
+
+  function librarySection() {
+    if (!ed.project) return '';
+    const rows = ed.drawings().map((d) => {
+      const here = d.id === ed.drawingId;
+      return `<div class="lib${here ? ' on' : ''}"><span class="lt" title="drawings/${esc(d.id)}.json">${esc(d.title)}<small>${d.tabs.length ? `tab${d.tabs.length > 1 ? 's' : ''} ${esc(d.tabs.join(', '))}` : 'draft'}</small></span>`
+        + `${here ? '<span class="lhere">editing</span>' : action('Open', () => goDrawing(d.id))}${action('Duplicate', () => { ed.duplicateDrawing(d.id); afterViewChange(); })}${d.tabs.length ? '' : action('Delete\u2026', () => askDeleteDrawing(d.id), 'danger')}</div>`;
+    }).join('');
+    return `<h4>Drawing library</h4>${rows}<div class="acts">${action('New drawing (draft)', () => { ed.addDrawing('New drawing'); afterViewChange(); })}</div>
+<p class="help">Each drawing is one file, <code>drawings/&lt;id&gt;.json</code>. Drafts are drawings no tab shows; only drafts can be deleted.</p>`;
   }
 
   function layoutPanel() {
@@ -714,8 +734,10 @@ ${field('icon', 'text', V.icon, (v) => ed.setView(vid, 'icon', v))}
       if (v === undefined) delete next[k]; else next[k] = v;
       ed.setLayout(section, Object.keys(next).length ? next : undefined);
     };
-    return `${viewSection()}
-<h4>${ed.multi ? 'Drawing of this view' : 'Layout'}</h4>
+    const did = ed.drawingId;
+    return `${tabSection()}
+<h4>${ed.project ? 'Drawing' : 'Layout'}</h4>
+${ed.project ? field('title', 'text', L.title, (v) => ed.setDrawingTitle(did, v)) + field('id (file)', 'text', did, (v) => { const err = ed.setDrawingId(did, v); if (err) throw new Error(err); }) : ''}
 ${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
 ${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
 <div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
@@ -724,7 +746,8 @@ ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips
 <h4>Pipe style</h4>
 ${pipeStyleFields.map(([label, key]) => field(label, 'num', style[key], setNested('pipeStyle', style, key))).join('')}
 <p class="help">Drawing units. Blank defaults: sharp corners (0), hops of 9, and merging within twice the hop radius plus 1. Use 0 to turn a feature off.</p>
-<h4>${ed.multi ? 'All views' : 'Header and inputs'}</h4>
+${librarySection()}
+<h4>${ed.project ? 'All tabs' : 'Header and inputs'}</h4>
 ${field('header clock', 'bind', hd.clock, setNested('header', hd, 'clock'))}
 ${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
@@ -733,8 +756,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
-<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another view) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
-<li>Test mode: click pumps and valves to switch them and check the flow; click a gate or tile to open its view.</li>
+<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
+<li>Test mode: click pumps and valves to switch them and check the flow; click a gate or tile to open its tab.</li>
 <li>Bindings: <code>$slot</code> names an input; entities are assigned later in the panel's setup mode.</li>
 </ul></div>`;
   }
@@ -762,6 +785,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
       h += kind === 'num' ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
     }
+    h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
     if (c.type === 'tank') h += tankExtras(c, props);
@@ -774,11 +798,25 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     return h;
   }
 
+  /** Slot names in binding values ("$slot", { "$": "slot", ... }, nested). */
+  function slotsIn(v, out = new Set()) {
+    if (typeof v === 'string') { if (v[0] === '$' && v.length > 1) out.add(v.slice(1)); } else if (Array.isArray(v)) v.forEach((x) => slotsIn(x, out));
+    else if (isObj(v)) { if (typeof v.$ === 'string') out.add(v.$); Object.entries(v).forEach(([k, x]) => { if (k !== '$') slotsIn(x, out); }); }
+    return out;
+  }
+  /** A note listing the inputs of these values that other drawings use too (they share one entity). */
+  function sharedNote(values) {
+    if (!ed.project) return '';
+    const rows = [...slotsIn(values)].sort().map((k) => [k, ed.slotUsedElsewhere(k)]).filter(([, ds]) => ds.length);
+    if (!rows.length) return '';
+    return `<p class="help shared" title="Inputs are shared: one entity assignment shows in every drawing that names the input.">${rows.map(([k, ds]) => `<code>$${esc(k)}</code> also used in: ${ds.map((d) => esc(d.title)).join(', ')}`).join('<br>')}</p>`;
+  }
+
   function linkHelp(c) {
     const target = linkTarget(c);
-    const what = c.type === 'gate' ? 'A gate marks where a pipe continues in another view. Connect a pipe to its port; the label defaults to the target view\'s title, value (or t) shows a live reading under it.'
-      : 'A tile summarises another view: title (defaults to the target view\'s title), a few readings and an optional status dot (true/false, "ok"/"warn"/"alarm", or a colour such as <code>{ "tc": "$slot" }</code>).';
-    return `<p class="help">${what} In the panel a click opens the view (if enabled in the panel settings).${!ed.multi ? ' Add a view first (<b>+ View</b> above the drawing).' : ''}</p>${target ? `<div class="acts">${action(`Open "${targetTitle(c)}"`, () => goView(target))}</div>` : ''}`;
+    const what = c.type === 'gate' ? 'A gate marks where a pipe continues in another tab. Connect a pipe to its port; the label defaults to the target tab\'s title, value (or t) shows a live reading under it.'
+      : 'A tile summarises another tab: title (defaults to the target tab\'s title), a few readings and an optional status dot (true/false, "ok"/"warn"/"alarm", or a colour such as <code>{ "tc": "$slot" }</code>).';
+    return `<p class="help">${what} In the panel a click opens the tab (if enabled in the panel settings).${!ed.project ? ' Add a tab first (<b>+ Tab</b> above the drawing).' : ''}</p>${target ? `<div class="acts">${action(`Open "${targetTitle(c)}"`, () => goTab(target))}</div>` : ''}`;
   }
 
   function tileRows(c, props) {
@@ -853,6 +891,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'wire']);
     if (!wire) h += field('t (temperature)', 'bind', p.t, set('t'));
     h += field('active (flow)', 'bind', p.active, set('active'));
+    h += sharedNote([p.t, p.active, p.speed, p.pv]);
     h += field('speed', 'bind', p.speed, set('speed'));
     if (wire) h += field('pv share', 'bind', p.pv, set('pv'));
     h += '<h4>Pipe style</h4>';
@@ -922,7 +961,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('issues').addEventListener('click', (ev) => {
     const li = ev.target.closest('li[data-target]');
     if (!li || !li.dataset.target || !ed.exists(li.dataset.target)) return;
-    if (li.dataset.target.startsWith('v:')) { goView(li.dataset.target.slice(2)); return; }
+    if (li.dataset.target.startsWith('d:')) { goDrawing(li.dataset.target.slice(2)); return; }
     setMode('edit');
     ed.sel = [li.dataset.target];
     reveal(li.dataset.target);
@@ -940,48 +979,63 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     stage.scrollTop = (pt[1] + MARGIN) * view.zoom - r.height / 2;
   }
 
-  // ------------------------------------------------------------------ views
+  // ------------------------------------------------------------------ tabs and drawings
   let viewsKey = '';
   function renderViews() {
-    const list = ed.views(), n = clipboard ? clipboard.components.length : 0;
-    const key = JSON.stringify([list, ed.currentView, n]);
+    const list = ed.tabs(), n = clipboard ? clipboard.components.length : 0;
+    const draft = ed.project && ed.currentTab == null ? ed.drawings().find((d) => d.id === ed.drawingId) : null;
+    const key = JSON.stringify([list, ed.currentTab, ed.drawingId, draft && draft.title, n, folder && folder.name]);
     if (key === viewsKey) return;
     viewsKey = key;
-    $('vbar').innerHTML = list.map((v) => `<button class="vt ${v.id === ed.currentView ? 'on' : ''}" data-view="${esc(v.id)}" title="${esc(v.implicit ? 'The layout is one drawing. + View adds another.' : `View "${v.id}"${v.home ? ' · home view' : ''}`)}">${v.home && ed.multi ? '<span class="home" title="Home view">⌂</span>' : ''}${esc(v.title)}</button>`).join('')
-      + '<button class="vadd" id="b-addview" title="Add a view: a separate drawing with its own size. Inputs and entity assignments are shared.">+ View</button><span class="vsp"></span>'
-      + (n ? `<span class="vclip">${n} part${n > 1 ? 's' : ''} copied · Ctrl+V pastes</span>` : '');
+    $('vbar').innerHTML = list.map((t) => `<button class="vt ${t.id === ed.currentTab ? 'on' : ''}" data-tab="${esc(t.id)}" title="${esc(t.implicit ? 'The layout is one drawing. + Tab adds another tab.' : `Tab "${t.id}" shows drawing "${t.drawing}"${t.home ? ' · home tab' : ''}`)}">${t.home && ed.project ? '<span class="home" title="Home tab">⌂</span>' : ''}${esc(t.title)}</button>`).join('')
+      + (draft ? `<button class="vt on draft" title="A draft: no tab shows this drawing">Draft: ${esc(draft.title)}</button>` : '')
+      + '<button class="vadd" id="b-addtab" title="Add a tab with a drawing of its own. Inputs and entity assignments are shared by all tabs.">+ Tab</button><span class="vsp"></span>'
+      + (n ? `<span class="vclip">${n} part${n > 1 ? 's' : ''} copied · Ctrl+V pastes</span>` : '')
+      + (folder ? `<span class="vclip" title="Save writes here">Folder: ${esc(folder.name)}</span>` : '');
   }
   $('vbar').addEventListener('click', (ev) => {
-    const t = ev.target.closest('[data-view]');
-    if (t) { goView(t.dataset.view); return; }
-    if (ev.target.closest('#b-addview')) {
+    const t = ev.target.closest('[data-tab]');
+    if (t) { goTab(t.dataset.tab); return; }
+    if (ev.target.closest('#b-addtab')) {
       setMode('edit');
-      ed.addView(`View ${ed.multi ? ed.views().length + 1 : 2}`);
+      ed.addTab(`Tab ${ed.project ? ed.tabs().length + 1 : 2}`);
       afterViewChange();
       const title = $('props').querySelector('input[type=text]');
       if (title) { title.focus(); title.select(); }
-      flash('Added a view. Give it a title; add gates or tiles in other views to link to it.');
+      flash('Added a tab with its own drawing. Give it a title; gates and tiles in other tabs can link to it.');
     }
   });
-  function goView(id) { if (!gesture && ed.switchView(id)) afterViewChange(); }
+  function goTab(id) { if (!gesture && ed.openTab(id)) afterViewChange(); }
+  function goDrawing(id) { if (!gesture && ed.openDrawing(id)) afterViewChange(); }
   function afterViewChange() { hover = null; zoomFit(); }
-  let deleting = null;
-  function askDeleteView(id) {
-    const v = ed.views().find((x) => x.id === id);
-    if (!v) return;
-    if (ed.views().length < 2) { flash('The only view cannot be deleted.', true); return; }
-    const links = ed.multi ? ed.doc.views.flatMap((w) => (Array.isArray(w.components) ? w.components : []).filter((c) => isObj(c) && Lib.LINK_TYPES.includes(c.type) && isObj(c.props) && c.props.view === id)).length : 0;
-    const n = (ed.view(id) || ed.cur).components.length;
-    deleting = id;
-    $('delview-text').textContent = `"${v.title}" and its ${n} part${n === 1 ? '' : 's'} will be removed.${links ? ` ${links} gate${links > 1 ? 's' : ''} or tile${links > 1 ? 's' : ''} link to it.` : ''} Undo brings it back.`;
-    $('dlg-delview').showModal();
+  let confirmed = null;
+  function ask(text, ok, fn) {
+    confirmed = fn;
+    $('confirm-text').textContent = text;
+    $('confirm-ok').textContent = ok;
+    $('dlg-confirm').showModal();
   }
-  $('delview-cancel').onclick = () => { deleting = null; $('dlg-delview').close(); };
-  $('delview-ok').onclick = () => {
-    $('dlg-delview').close();
-    if (deleting == null) return;
-    const err = ed.removeView(deleting);
-    deleting = null;
+  function askDeleteTab(id) {
+    const t = ed.tabs().find((x) => x.id === id);
+    if (!t) return;
+    if (ed.tabs().length < 2) { flash('The only tab cannot be deleted.', true); return; }
+    const links = Object.values(ed.doc.drawings).flatMap((d) => (isObj(d) && Array.isArray(d.components) ? d.components : []).filter((c) => isObj(c) && Lib.LINK_TYPES.includes(c.type) && isObj(c.props) && c.props.tab === id)).length;
+    const others = ed.tabs().filter((x) => x.id !== id && x.drawing === t.drawing).length;
+    ask(`The tab "${t.title}" will be removed. Its drawing "${t.drawing}" stays in the library${others ? '' : ' as a draft'}.${links ? ` ${links} gate${links > 1 ? 's' : ''} or tile${links > 1 ? 's' : ''} link${links > 1 ? '' : 's'} to this tab.` : ''} Undo brings it back.`, 'Delete tab', () => ed.removeTab(id));
+  }
+  function askDeleteDrawing(id) {
+    const d = ed.drawings().find((x) => x.id === id);
+    if (!d) return;
+    const n = ed.drawingOf(id).components.length;
+    ask(`The draft "${d.title}" (drawings/${id}.json) and its ${n} part${n === 1 ? '' : 's'} will be removed${folder ? '; Save deletes the file' : ''}. Undo brings it back.`, 'Delete drawing', () => ed.removeDrawing(id));
+  }
+  $('confirm-cancel').onclick = () => { confirmed = null; $('dlg-confirm').close(); };
+  $('confirm-ok').onclick = () => {
+    $('dlg-confirm').close();
+    const fn = confirmed;
+    confirmed = null;
+    if (!fn) return;
+    const err = fn();
     if (err) flash(err, true); else afterViewChange();
   };
   function copySel(ids) {
@@ -989,15 +1043,15 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     if (!clip) return;
     clipboard = clip;
     const n = clip.components.length;
-    flash(`Copied ${n} part${n > 1 ? 's' : ''}. In another view, Ctrl+V shows ${n > 1 ? 'them' : 'it'} there with the same inputs.`);
+    flash(`Copied ${n} part${n > 1 ? 's' : ''}. In another drawing, Ctrl+V shows ${n > 1 ? 'them' : 'it'} there with the same inputs.`);
     viewsKey = ''; sideKey = '';
     schedule();
   }
   function pasteClip() {
     if (!clipboard) { flash('Nothing copied yet: select parts and press Ctrl+C.'); return; }
-    const same = clipboard.source === `${ed.docId}:${ed.currentView}`;
+    const same = clipboard.source === `${ed.docId}:${ed.drawingId}`;
     const ids = ed.paste(clipboard);
-    if (ids.length) flash(same ? `Pasted ${ids.length} cop${ids.length > 1 ? 'ies' : 'y'} with new input names.` : `Pasted ${ids.length} part${ids.length > 1 ? 's' : ''} with the same inputs (same entities as in "${(ed.views().find((v) => v.id === clipboard.view) || { title: clipboard.view }).title}").`);
+    if (ids.length) flash(same ? `Pasted ${ids.length} cop${ids.length > 1 ? 'ies' : 'y'} with new input names.` : `Pasted ${ids.length} part${ids.length > 1 ? 's' : ''} with the same inputs (same entities as in "${clipboard.title}").`);
     schedule();
   }
 
@@ -1030,7 +1084,12 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   function importText(text, source) {
     let L;
     try { L = JSON.parse(text); } catch (e) { flash(`${source} is not valid JSON: ${e.message}`, true); return false; }
+    return importDoc(L, source);
+  }
+  /** Load a layout or project; keeps the opened folder only when it came from there. */
+  function importDoc(L, source, fromFolder = null) {
     try { ed.load(L); } catch (e) { flash(`${source}: ${e.message}`, true); return false; }
+    setFolder(fromFolder);
     view.mode = 'edit'; test.values.clear(); syncedAt = -1; hint('');
     zoomFit();
     const n = ed.validate().length;
@@ -1038,9 +1097,88 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     return true;
   }
 
-  const confirmReplace = () => !ed.unsaved || confirm('Replace the current drawing? It has changes that were not downloaded or copied.');
-  $('b-new').onclick = () => { if (confirmReplace()) { ed.load(D.blankLayout()); test.values.clear(); zoomFit(); } };
-  $('b-demo').onclick = () => { if (confirmReplace()) importText(JSON.stringify(DEMO), 'the demo layout'); };
+  const confirmReplace = () => !ed.unsaved || confirm('Replace the current drawing? It has changes that were not saved, downloaded or copied.');
+  $('b-new').onclick = () => { if (confirmReplace()) { ed.load(D.blankLayout()); setFolder(null); test.values.clear(); zoomFit(); } };
+
+  // ---- the heating_panel folder (Chrome/Edge: File System Access API)
+  // A project is saved as panel.json plus drawings/<id>.json, the way the integration reads
+  // it; a plain layout as layout.json. Other browsers download one file instead.
+  let folder = null, folderDrawings = new Set();
+  const canFolder = typeof window.showDirectoryPicker === 'function';
+  $('b-folder').hidden = !canFolder;
+  function setFolder(dir, drawings = []) {
+    folder = dir; folderDrawings = new Set(drawings);
+    $('b-save').hidden = !canFolder || !folder;
+    $('b-save').title = folder ? `Save into the folder "${folder.name}"` : '';
+    viewsKey = '';
+  }
+  async function readJson(dir, name) {
+    let fh;
+    try { fh = await dir.getFileHandle(name); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return undefined; throw e; }
+    const text = await (await fh.getFile()).text();
+    try { return JSON.parse(text); } catch (e) { throw new Error(`${name} is not valid JSON: ${e.message}`); }
+  }
+  async function writeText(dir, name, text) {
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(text);
+    await w.close();
+  }
+  const pretty = (v) => `${JSON.stringify(v, null, 2)}\n`;
+  /** Read a folder: panel.json with drawings/*.json (inline drawings win, like the integration), else layout.json. */
+  async function readFolder(dir) {
+    const panel = await readJson(dir, 'panel.json');
+    if (panel !== undefined) {
+      const drawings = {}, files = [];
+      let sub = null;
+      try { sub = await dir.getDirectoryHandle('drawings'); } catch (e) { sub = null; }
+      if (sub) {
+        for await (const [name, h] of sub.entries()) {
+          const m = /^([A-Za-z0-9_-]+)\.json$/.exec(name);
+          if (!m || h.kind !== 'file') continue;
+          try { drawings[m[1]] = JSON.parse(await (await h.getFile()).text()); } catch (e) { throw new Error(`drawings/${name} is not valid JSON: ${e.message}`); }
+          files.push(m[1]);
+        }
+      }
+      if (isObj(panel) && isObj(panel.drawings)) Object.assign(drawings, panel.drawings);
+      return { L: isObj(panel) ? { ...panel, drawings } : panel, files, name: 'panel.json' };
+    }
+    const layout = await readJson(dir, 'layout.json');
+    if (layout === undefined) throw new Error(`No panel.json or layout.json in "${dir.name}". Choose the heating_panel folder in your Home Assistant config.`);
+    return { L: layout, files: [], name: 'layout.json' };
+  }
+  $('b-folder').onclick = async () => {
+    if (!confirmReplace()) return;
+    let dir;
+    try { dir = await window.showDirectoryPicker({ id: 'heating-panel', mode: 'readwrite' }); } catch (e) { return; }
+    try {
+      const { L, files, name } = await readFolder(dir);
+      if (importDoc(L, `${dir.name}/${name}`, dir)) setFolder(dir, files);
+    } catch (e) { flash(e.message || String(e), true); }
+  };
+  async function saveFolder() {
+    if (!folder) {
+      try { setFolder(await window.showDirectoryPicker({ id: 'heating-panel', mode: 'readwrite' })); } catch (e) { return; }
+    }
+    try {
+      if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write to the folder.');
+      const L = ed.layout();
+      if (!ed.project) {
+        await writeText(folder, 'layout.json', pretty(L));
+      } else {
+        const { drawings, ...panel } = L;
+        const sub = await folder.getDirectoryHandle('drawings', { create: true });
+        for (const [id, d] of Object.entries(drawings)) await writeText(sub, `${id}.json`, pretty(d));
+        for (const id of folderDrawings) if (!Object.hasOwn(drawings, id)) { try { await sub.removeEntry(`${id}.json`); } catch (e) { /* already gone */ } }
+        await writeText(folder, 'panel.json', pretty(panel));
+        folderDrawings = new Set(Object.keys(drawings));
+      }
+      exported();
+      flash(ed.project ? `Saved panel.json and ${folderDrawings.size} drawing${folderDrawings.size === 1 ? '' : 's'} to "${folder.name}"${exportNote()}. Reload the layout in the panel.`
+        : `Saved layout.json to "${folder.name}"${exportNote()}. Reload the layout in the panel.`);
+    } catch (e) { flash(`Could not save: ${e.message || e}`, true); }
+  }
+  $('b-save').onclick = saveFolder;
+  $('b-demo').onclick = () => { if (confirmReplace()) importText(JSON.stringify(DEMO), 'the demo project'); };
   $('b-open').onclick = () => $('file').click();
   $('file').onchange = async (ev) => {
     const f = ev.target.files[0];
@@ -1056,23 +1194,26 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const n = ed.validate().filter((m) => m.level === 'error').length;
     return n ? ` (${n} validation error${n > 1 ? 's' : ''} remain)` : '';
   }
+  const exportName = () => (ed.project ? 'panel.json' : 'layout.json');
   $('b-download').onclick = () => {
     const url = URL.createObjectURL(new Blob([ed.exportText()], { type: 'application/json' }));
     const a = document.createElement('a');
-    a.href = url; a.download = 'layout.json';
+    a.href = url; a.download = exportName();
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     exported();
-    flash(`Downloaded layout.json${exportNote()}.`);
+    flash(ed.project ? `Downloaded panel.json with ${ed.drawings().length} drawings inside${exportNote()}. Put it into /config/heating_panel/ and reload the layout.` : `Downloaded layout.json${exportNote()}.`);
   };
   $('b-copy').onclick = async () => {
     const text = ed.exportText();
     try {
       await navigator.clipboard.writeText(text);
       if (ed.exportText() === text) exported();
-      flash(`Copied layout JSON to the clipboard${exportNote()}.`);
+      flash(`Copied ${exportName()} to the clipboard${exportNote()}.`);
     } catch (e) {
       $('export-text').value = text;
+      $('export-help').innerHTML = ed.project ? 'Copy this text into <code>/config/heating_panel/panel.json</code> (it contains every drawing), then press <i>Reload layout file</i> in the panel\'s setup mode.'
+        : 'Copy this text into <code>/config/heating_panel/layout.json</code>, then press <i>Reload layout file</i> in the panel\'s setup mode.';
       $('dlg-export').showModal();
       $('export-text').select();
     }
@@ -1104,6 +1245,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     let handled = true;
     if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
+    else if (mod && key === 's') { if (canFolder) saveFolder(); else $('b-download').click(); }
     else if (mod && key === 'd') ed.duplicate(comps);
     else if (mod && key === 'c' && comps.length) copySel(comps);
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
@@ -1125,7 +1267,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   let savedAt = -1;
   function autosave() {
     savedAt = ed.version;
-    const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1') && store.set(LS_CURRENT, ed.currentView);
+    const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1') && store.set(LS_CURRENT, JSON.stringify({ tab: ed.tabId, drawing: ed.drawingId }));
     $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
   }
   function exported() { ed.markExported(); autosave(); }

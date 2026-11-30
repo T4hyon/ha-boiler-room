@@ -73,7 +73,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
    <label class="hc"><input type="checkbox" id="ro"> Read-only option</label>
    <label class="hc">Temperature <select id="ut" class="hsel"><option value="C">°C</option><option value="F">°F</option><option value="K">K</option></select></label>
    <label class="hc">Pressure <select id="up" class="hsel"><option value="bar">bar</option><option value="psi">psi</option></select></label>
-   <button class="hbtn" id="edit">Edit layout.json…</button>
+   <button class="hbtn" id="edit">Edit project JSON…</button>
    <button class="hbtn" id="reset">Reset preview</button>
   </div>
   <a><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1a7 7 0 0 0-1-2.4l1.5-1.5-1.4-1.4-1.5 1.5a7 7 0 0 0-2.5-1V3h-2v2.1a7 7 0 0 0-2.4 1L6 4.7 4.6 6.1l1.5 1.5a7 7 0 0 0-1 2.4H3v2h2.1a7 7 0 0 0 1 2.4l-1.5 1.5L6 17.3l1.5-1.5a7 7 0 0 0 2.5 1V19h2v-2.1a7 7 0 0 0 2.4-1l1.5 1.5 1.4-1.4-1.5-1.5a7 7 0 0 0 1-2.5H21z"/></svg>Settings</a>
@@ -83,10 +83,10 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
 </div>
 
 <dialog id="ed" class="ed">
- <div class="mi-head"><h3>config/heating_panel/layout.json</h3><button id="ed-close" aria-label="Close">×</button></div>
+ <div class="mi-head"><h3>config/heating_panel/panel.json</h3><button id="ed-close" aria-label="Close">×</button></div>
  <div class="mi-body"><textarea id="ed-text" spellcheck="false"></textarea>
- <div class="mi-note">In Home Assistant you edit this file with the File editor or VS Code add-on, then press "Reload layout file" in setup mode (or call <code>heating_panel.reload</code>). Try breaking it to see the error report.</div>
- <div style="display:flex;gap:8px;margin-top:12px"><button class="hbtn2" id="ed-save">Save &amp; reload</button><button class="hbtn2 sec" id="ed-demo">Restore demo layout</button></div></div>
+ <div class="mi-note">The demo project: <code>panel.json</code> with its drawings inline (in Home Assistant each drawing is usually its own file, <code>drawings/&lt;id&gt;.json</code>). A plain <code>layout.json</code> (one drawing, no <code>tabs</code>) works too. In Home Assistant you edit these files with the File editor or the designer, then press "Reload layout file" in setup mode (or call <code>heating_panel.reload</code>). Try breaking it to see the error report.</div>
+ <div style="display:flex;gap:8px;margin-top:12px"><button class="hbtn2" id="ed-save">Save &amp; reload</button><button class="hbtn2 sec" id="ed-demo">Restore demo project</button></div></div>
 </dialog>
 <dialog id="mi">
  <div class="mi-head"><h3 id="mi-title"></h3><button id="mi-close" aria-label="Close">×</button></div>
@@ -118,7 +118,14 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
       catch (e) { this.layout = null; this.errors = [`heating_panel/layout.json is not valid JSON: ${e.message}`]; }
       this.notify();
     },
-    snapshot() { return { title: 'Heating', read_only: this.readOnly, units: { ...this.units }, layout_file: 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, settings: { ...this.settings }, errors: this.errors }; },
+    // Like the integration: a project (panel.json, here with its drawings inline) keeps its own
+    // navigation settings; a plain layout keeps them in HA's storage.
+    get isProject() { return !!this.layout && typeof this.layout === 'object' && 'tabs' in this.layout; },
+    snapshot() {
+      const settings = this.isProject ? { tabs: true, gates: true, tiles: true, ...(this.layout.settings || {}) } : { ...this.settings };
+      return { title: 'Heating', read_only: this.readOnly, units: { ...this.units }, project: this.isProject, layout_file: this.isProject ? 'heating_panel/panel.json' : 'heating_panel/layout.json', layout: this.layout, bindings: { ...this.bindings }, settings, errors: this.errors };
+    },
+    save(L) { this.layoutText = JSON.stringify(L, null, 1); LS.set('layout', this.layoutText); this.load(); },
     notify() { for (const cb of this.subs) cb(this.snapshot()); },
     async ws(msg) {
       switch (msg.type) {
@@ -127,9 +134,19 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
         case 'heating_panel/set_binding':
           if (msg.entity_id) this.bindings[msg.slot] = msg.entity_id; else delete this.bindings[msg.slot];
           LS.set('bindings', this.bindings); this.notify(); return null;
-        case 'heating_panel/set_settings':
-          for (const k of ['tabs', 'gates', 'tiles']) if (typeof msg[k] === 'boolean') this.settings[k] = msg[k];
-          LS.set('settings', this.settings); this.notify(); return null;
+        case 'heating_panel/set_settings': {
+          const target = this.isProject ? (this.layout.settings = { ...(this.layout.settings || {}) }) : this.settings;
+          for (const k of ['tabs', 'gates', 'tiles']) if (typeof msg[k] === 'boolean') target[k] = msg[k];
+          if (this.isProject) this.save(this.layout); else { LS.set('settings', this.settings); this.notify(); }
+          return null;
+        }
+        case 'heating_panel/create_project': {
+          if (this.isProject || !this.layout) throw { code: 'create_failed', message: 'heating_panel/panel.json already exists.' };
+          const { header, slots, ...drawing } = this.layout;
+          this.save({ version: 1, home: 'main', tabs: [{ id: 'main', title: 'Heating', drawing: 'main' }], settings: { ...this.settings },
+            ...(header ? { header } : {}), ...(slots ? { slots } : {}), drawings: { main: drawing } });
+          return null;
+        }
         default: throw { code: 'unknown_command', message: msg.type };
       }
     },

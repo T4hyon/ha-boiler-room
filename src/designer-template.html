@@ -44,6 +44,7 @@ header .brand{font-size:16px;font-weight:600;margin-right:6px}
 .vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}
 .vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}
 .vbar .vt .home{margin-right:4px;font-size:11px}
+.vbar .vt.draft{font-style:italic}
 .vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}
 .stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}
 #canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -77,6 +78,10 @@ header .brand{font-size:16px;font-weight:600;margin-right:6px}
 .stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}
 .seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}
+.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}
+.help.shared{color:#ffd27a}
 .sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}
 .sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}
 .help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}
@@ -127,13 +132,15 @@ dialog .acts{justify-content:flex-end}
   <span class="brand">Heating panel designer</span>
   <div class="grp">
    <button id="b-new" title="Start an empty layout">New</button>
-   <button id="b-open" title="Open a layout.json file">Open…</button>
+   <button id="b-open" title="Open a layout.json, or a downloaded panel.json that contains its drawings">Open…</button>
+   <button id="b-folder" title="Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it" hidden>Open folder…</button>
    <button id="b-paste" title="Paste layout JSON">Paste…</button>
    <button id="b-demo" title="Load the demo system">Demo</button>
    <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
   <div class="grp">
-   <button id="b-download" class="primary" title="Download layout.json">Download</button>
+   <button id="b-save" class="primary" title="Save panel.json and drawings/*.json (or layout.json) into the opened folder" hidden>Save</button>
+   <button id="b-download" class="primary" title="Download layout.json, or for a project panel.json with all drawings inside">Download</button>
    <button id="b-copy" title="Copy layout JSON to the clipboard">Copy</button>
   </div>
   <div class="grp">
@@ -153,7 +160,7 @@ dialog .acts{justify-content:flex-end}
  </header>
  <div class="main">
   <aside class="palette" id="palette"></aside>
-  <div class="mid"><nav class="vbar" id="vbar" aria-label="Views"></nav>
+  <div class="mid"><nav class="vbar" id="vbar" aria-label="Tabs"></nav>
   <div class="stage" id="stage"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
   <aside class="side"><div id="props"></div><div id="issues"></div></aside>
  </div>
@@ -169,14 +176,14 @@ dialog .acts{justify-content:flex-end}
  <textarea id="paste-text" spellcheck="false"></textarea>
  <div class="acts"><button id="paste-cancel">Cancel</button><button id="paste-ok" class="primary">Load</button></div>
 </dialog>
-<dialog id="dlg-delview">
- <h3>Delete view?</h3>
- <p id="delview-text"></p>
- <div class="acts"><button id="delview-cancel">Cancel</button><button id="delview-ok" class="primary">Delete view</button></div>
+<dialog id="dlg-confirm">
+ <h3>Delete?</h3>
+ <p id="confirm-text"></p>
+ <div class="acts"><button id="confirm-cancel">Cancel</button><button id="confirm-ok" class="primary">Delete</button></div>
 </dialog>
 <dialog id="dlg-export">
  <h3>layout.json</h3>
- <p>Copy this text into <code>/config/heating_panel/layout.json</code>, then press <i>Reload layout file</i> in the panel's setup mode.</p>
+ <p id="export-help">Copy this text into <code>/config/heating_panel/layout.json</code>, then press <i>Reload layout file</i> in the panel's setup mode.</p>
  <textarea id="export-text" spellcheck="false" readonly></textarea>
  <div class="acts"><button id="export-close" class="primary">Close</button></div>
 </dialog>

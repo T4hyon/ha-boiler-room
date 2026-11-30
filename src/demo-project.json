@@ -1,7 +1,20 @@
 {
  "version": 1,
- "title_hint": "Demo system",
  "home": "home",
+ "tabs": [
+  {
+   "id": "home",
+   "title": "Home",
+   "icon": "mdi:home-thermometer",
+   "drawing": "home"
+  },
+  {
+   "id": "heating",
+   "title": "Heating",
+   "icon": "mdi:radiator",
+   "drawing": "heating"
+  }
+ ],
  "header": {
   "clock": "$sim_time",
   "auto": "$auto"
@@ -14,11 +27,10 @@
    "label": "Auto mode switch"
   }
  },
- "views": [
-  {
-   "id": "home",
+ "drawings": {
+  "home": {
+   "version": 1,
    "title": "Home",
-   "icon": "mdi:home-thermometer",
    "width": 1020,
    "height": 362,
    "components": [
@@ -28,7 +40,7 @@
      "x": 30,
      "y": 30,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "rows": [
        {
         "label": "Flow",
@@ -53,7 +65,7 @@
      "x": 360,
      "y": 30,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "title": "Buffer tank",
       "rows": [
        {
@@ -78,7 +90,7 @@
      "x": 690,
      "y": 30,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "title": "Hot water",
       "rows": [
        {
@@ -107,7 +119,7 @@
      "x": 30,
      "y": 196,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "title": "Heat sources",
       "rows": [
        {
@@ -138,7 +150,7 @@
      "x": 360,
      "y": 196,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "title": "Solar & PV",
       "rows": [
        {
@@ -164,7 +176,7 @@
      "x": 690,
      "y": 196,
      "props": {
-      "view": "heating",
+      "tab": "heating",
       "title": "Pressure",
       "rows": [
        {
@@ -182,10 +194,9 @@
    ],
    "pipes": []
   },
-  {
-   "id": "heating",
+  "heating": {
+   "version": 1,
    "title": "Heating",
-   "icon": "mdi:radiator",
    "width": 1310,
    "height": 850,
    "components": [
@@ -604,7 +615,7 @@
      "y": 650,
      "more": "fw_cold",
      "props": {
-      "view": "home",
+      "tab": "home",
       "label": "Mains water",
       "t": "$fw_cold",
       "dir": "right"
@@ -1043,5 +1054,5 @@
     ]
    ]
   }
- ]
+ }
 }
