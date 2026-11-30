@@ -24,7 +24,8 @@ heating_panel integration ──websocket──▶ panel in the browser ──�
   [designer](#layout-designer) or by hand, then press *Reload layout file* (or call
   `heating_panel.reload`). Every open panel updates immediately, with no restart.
 - **Plain layout**: a single `layout.json` (one drawing) still works as before and is shown
-  as one tab, as long as there is no `panel.json` next to it. See
+  as one tab, as long as there is no `panel.json` of your own next to it (the demo
+  `panel.json` gives way to it). See
   [Tabs, drawings and navigation](#tabs-drawings-and-navigation) for turning it into a project.
 - **Slots**: every `"$name"` in the layout is an input. The panel works out what kind of
   entity each slot needs (temperature, on/off, %, power…) and offers a filtered picker.
@@ -40,7 +41,9 @@ heating_panel integration ──websocket──▶ panel in the browser ──�
 3. *Settings → Devices & services → Add integration → Heating Panel.*
    On first start (no `panel.json` and no `layout.json` yet), the demo project is created in
    `/config/heating_panel/`: `panel.json` with a *Home* tab of tiles and a *Heating* tab
-   with the schematic, and their drawings in `drawings/`.
+   with the schematic, and their drawings in `drawings/`. Its `panel.json` is marked
+   `"demo": true`: once you put a `layout.json` (or the configured layout file) there, the
+   panel shows that instead. A project you save in the designer has no demo mark.
 4. Open **Heating** in the sidebar, click the wrench (admin only) and assign your entities.
 
 Marketplace (HACS) installation will follow once the project is published.
@@ -50,7 +53,7 @@ Marketplace (HACS) installation will follow once the project is published.
 | Option | Default | Meaning |
 |---|---|---|
 | Sidebar title | `Heating` | Name in the sidebar and panel header |
-| Layout file | `heating_panel/layout.json` | Path relative to `/config`. Its folder also holds `panel.json` and `drawings/`; while `panel.json` exists, the layout file is not read |
+| Layout file | `heating_panel/layout.json` | Path relative to `/config`. Its folder also holds `panel.json` and `drawings/`; while a `panel.json` without the demo mark exists, the layout file is not read |
 | Read-only | on | Clicking a component shows its values instead of opening controls |
 | Temperature unit | auto | `°C`, `°F` or `K` for all labels; auto = Home Assistant unit system |
 | Pressure unit | auto | `bar` or `psi`; auto = Home Assistant unit system |
@@ -117,8 +120,9 @@ assigned entity is used.
 **From a plain layout to a project:** open the layout in the [designer](#layout-designer),
 add a tab (*+ Tab*) and save into the same folder (*Save*, or *Download* and copy the files
 there). The layout becomes drawing `main` (`drawings/main.json`) shown by tab `main`, and
-its `header` and `slots` move into `panel.json`. `layout.json` stays as it is: once
-`panel.json` exists, the panel reads that instead. To go back, delete `panel.json`.
+its `header` and `slots` move into `panel.json`. `layout.json` stays as it is: once your
+`panel.json` exists, the panel reads that instead, and setup mode and the settings window
+show a notice that the layout file is not shown. To go back, delete `panel.json`.
 
 Each drawing is a file of its own: `panel.json` has no `"drawings"`, and drawings are read
 only from `drawings/<id>.json`.
@@ -338,7 +342,8 @@ when the drawing has changes that you have not downloaded or copied yet.
 7. **Export**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
    `panel.json` and one file per drawing back into the folder and removes the files of
    drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not
-   saved into a folder that has a `panel.json`, because the panel would not read it.
+   saved into a folder that has a `panel.json` of your own, because the panel would not
+   read it (the demo `panel.json` does not count). Saving a project drops the demo mark.
    *Download* saves the same files: `layout.json`, or for a project `panel.json` and one
    `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
    opens a window with each file to copy.
@@ -352,7 +357,9 @@ an empty area selects a group. On a touch screen, drag on an empty area to pan.
 **Load it into Home Assistant:** with *Open folder…* / *Save* the files are already in
 place. Otherwise put the downloaded files there, for example with the File editor add-on:
 `/config/heating_panel/layout.json` (a plain layout), or `/config/heating_panel/panel.json`
-and each drawing as `/config/heating_panel/drawings/<id>.json` (a project). Then press *Reload layout file* in the panel's setup mode or call
+and each drawing as `/config/heating_panel/drawings/<id>.json` (a project). A plain layout
+replaces the demo project; next to a `panel.json` of your own it is not shown (delete that
+`panel.json` to show it). Then press *Reload layout file* in the panel's setup mode or call
 `heating_panel.reload`. Entities are not assigned in the designer: new parts
 get slot names such as `$pump_1`, and you assign entities to them in the panel's setup
 mode. Duplicated parts get fresh slot names (`$pump_2`, `$burner_2`), so each copy is

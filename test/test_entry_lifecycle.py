@@ -429,8 +429,10 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.folder() / "panel.json").exists())
         self.assertEqual(sorted(p.name for p in (self.folder() / "drawings").iterdir()), ["heating.json", "home.json"])
         self.assertFalse((self.folder() / "layout.json").exists())
+        self.assertIs(json.loads((self.folder() / "panel.json").read_text(encoding="utf-8"))["demo"], True)
         event = self.subscribe().events[-1]
         self.assertTrue(event["project"])
+        self.assertIsNone(event["ignored_layout_file"])
         self.assertEqual(event["layout_file"], "heating_panel/panel.json")
         self.assertEqual([t["id"] for t in event["layout"]["tabs"]], ["home", "heating"])
         self.assertEqual(sorted(event["layout"]["drawings"]), ["heating", "home"])
@@ -500,6 +502,26 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(event["project"])
         self.assertEqual(event["layout_file"], "heating_panel/panel.json")
         self.assertEqual(event["layout"]["drawings"], {"main": drawing})
+        self.assertEqual(event["ignored_layout_file"], "heating_panel/layout.json", "the panel says why layout.json is not shown")
+
+    async def test_a_layout_file_next_to_the_demo_project_is_shown_instead(self):
+        layout = {"version": 1, "width": 10, "height": 10, "components": []}
+        (self.folder() / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+        conn = self.subscribe()
+        await self.hass.ws_commands["heating_panel/reload"](self.hass, conn, {"id": 4})
+        event = conn.events[-1]
+        self.assertFalse(event["project"])
+        self.assertEqual(event["layout"], layout)
+        self.assertEqual(event["layout_file"], "heating_panel/layout.json")
+        self.assertIsNone(event["ignored_layout_file"])
+        self.assertTrue((self.folder() / "panel.json").exists(), "the demo stays where it is")
+
+        # The same for a custom layout file named in the options.
+        (self.folder() / "boiler.json").write_text(json.dumps({**layout, "width": 20}), encoding="utf-8")
+        await self.update_options({"title": "Heating", "layout_file": "heating_panel/boiler.json"})
+        event = conn.events[-1]
+        self.assertFalse(event["project"])
+        self.assertEqual((event["layout_file"], event["layout"]["width"]), ("heating_panel/boiler.json", 20))
 
     async def test_stored_settings_from_before_are_ignored_and_only_bindings_are_saved(self):
         self.hass.storage["heating_panel.bindings"] = {"bindings": {"a": "sensor.a"}, "settings": {"tabs": False}}

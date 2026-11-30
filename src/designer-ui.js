@@ -1126,10 +1126,16 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     await w.write(text);
     await w.close();
   }
-  /** Read a folder: panel.json with drawings/*.json, else layout.json. */
+  /** True when the folder has a panel.json other than the demo, which the panel reads instead of layout.json. */
+  async function hasOwnProject(dir) {
+    const fh = await fileIn(dir, 'panel.json');
+    if (!fh) return false;
+    try { const p = JSON.parse(await (await fh.getFile()).text()); return !(isObj(p) && p.demo === true); } catch (e) { return true; }
+  }
+  /** Read a folder like the integration: panel.json with drawings/*.json, else (or instead of the demo) layout.json. */
   async function readFolder(dir) {
     const panel = await readJson(dir, 'panel.json');
-    if (panel !== undefined) {
+    if (panel !== undefined && !(isObj(panel) && panel.demo === true && await fileIn(dir, 'layout.json'))) {
       const drawings = {}, files = [];
       let sub = null;
       try { sub = await dir.getDirectoryHandle('drawings'); } catch (e) { sub = null; }
@@ -1162,7 +1168,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     }
     try {
       if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write to the folder.');
-      if (!ed.project && await fileIn(folder, 'panel.json')) {
+      if (!ed.project && await hasOwnProject(folder)) {
         throw new Error(`"${folder.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
       }
       const files = ed.files(), drawings = files.filter((f) => f.dir === 'drawings');

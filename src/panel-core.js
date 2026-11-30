@@ -736,10 +736,17 @@ aside[hidden]{display:none}
       el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Panel settings</h2>
 ${this._multi ? `<div class="sub">Navigation between tabs. The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.</div>
 ${NAV_SETTINGS.map(([k, label, help]) => `<div class="row"><span class="txt"><b>${esc(label)}</b><small>${esc(help)}</small></span><button class="switch ${s[k] ? 'on' : ''}" role="switch" aria-checked="${!!s[k]}" aria-label="${esc(label)}" data-setting="${k}"></button></div>`).join('')}
-${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}`
-    : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. Once <code>panel.json</code> exists, the panel reads it instead of the layout file.</div>`}
+${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}
+${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : ''}`
+    : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. The panel then reads <code>panel.json</code> instead of the layout file.</div>`}
 <div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
 <div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
+    }
+    /** Notice (HTML) when panel.json hides the layout file next to it, else ''. */
+    _ignoredNotice() {
+      const f = this._cfg && this._cfg.ignored_layout_file;
+      if (!f) return '';
+      return `<code>${esc(f)}</code> is not shown: <code>${esc(this._cfg.layout_file || 'panel.json')}</code> exists, and the panel reads that instead. To show the layout file, remove <code>panel.json</code> and reload the layout; to keep the project, go on editing it in the designer (<i>Open folder…</i>).`;
     }
     _once(part, sig, fn) { if (this._sig[part] === sig) return; this._sig[part] = sig; fn(); }
 
@@ -768,9 +775,11 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const missing = this._layoutOk ? this._missingRequired() : [];
       const cur = this._cur;
       const lost = this._req != null && this._layoutOk && !this._view(this._req) ? this._req : null;
-      const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup, lost, cur && cur.id]);
+      const ignored = this._setup ? this._ignoredNotice() : '';
+      const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup, lost, cur && cur.id, ignored]);
       this._once('banner', sig, () => {
         let h = '';
+        if (ignored) h += `<div class="banner warn">${ignored}</div>`;
         if (lost) h += `<div class="banner warn">There is no tab "${esc(lost)}"; showing ${esc(cur ? cur.title || cur.id : 'the home tab')}.</div>`;
         if (this._errors.length) h += `<div class="banner err"><b>Layout problems</b> (fix <code>${esc(this._cfg.layout_file || 'layout.json')}</code>, then reload):<ul>${this._errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${this._isAdmin ? '<button class="pill" data-action="reload">Reload layout</button>' : ''}</div>`;
         if (this._warnings.length) h += `<div class="banner warn"><b>Layout warnings</b> in <code>${esc(this._cfg.layout_file || 'layout.json')}</code>:<ul>${this._warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`;

@@ -168,6 +168,22 @@ test('for a plain layout the settings window explains that tabs need a project, 
   assert.match(panel.$('dlg').innerHTML, /<b>\+ Tab<\/b> turns the layout into a project/);
 });
 
+test('setup mode and the settings window say when panel.json hides the layout file', () => {
+  const panel = open({ layout_file: 'heating_panel/panel.json', ignored_layout_file: 'heating_panel/layout.json' });
+  const notice = /<code>heating_panel\/layout\.json<\/code> is not shown: <code>heating_panel\/panel\.json<\/code> exists, and the panel reads that instead\. To show the layout file, remove <code>panel\.json<\/code>/;
+  assert.doesNotMatch(panel.$('banner').innerHTML, notice, 'not on the everyday view');
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.match(panel.$('banner').innerHTML, notice);
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'done' } }] });
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.match(panel.$('dlg').innerHTML, notice);
+
+  const plain = open();
+  plain._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.doesNotMatch(plain.$('dlg').innerHTML, /is not shown/);
+});
+
 test('setup mode: one slot list for all tabs; a slot names the drawings that use it', () => {
   const panel = open();
   panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });

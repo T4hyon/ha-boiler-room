@@ -114,6 +114,19 @@ test('gate ports follow dir and width; tiles grow with their rows', () => {
   assert.match(HC.gate({ label: 'Mains', target: 'Home', t: 12 }), />12\.0°C · Home</);
 });
 
+test('a status or temperature from an entity cannot leave its attribute', () => {
+  const evil = 'rgb("/><img src=x onerror="alert&#40;document.domain&#41;" x=")';
+  const grey = HC.statusColor(false);
+  assert.equal(HC.statusColor(evil), grey);
+  assert.equal(HC.statusColor('rgb(1,2,3" onload="x)'), grey);
+  for (const ok of ['#0a0', '#1a2b3c80', 'rgb(1, 2, 3)', 'rgba(10,20,30,.5)', 'rgb(10%, 20%, 30%)']) assert.equal(HC.statusColor(ok), ok);
+  const tile = HC.tile({ status: evil, rows: [{ label: evil, value: evil }] });
+  assert.doesNotMatch(tile, /<img/);
+  assert.match(tile, new RegExp(`<circle cx="20" cy="25" r="6" fill="${grey}"/>`));
+  const gate = HC.gate({ t: '"><img src=x>', value: evil, label: evil });
+  assert.doesNotMatch(gate, /<img/);
+});
+
 test('values with units follow the display units', () => {
   const f = HC.fmtValue;
   assert.deepEqual([f(1.234, 'bar'), f(950, 'W'), f(2500, 'W'), f(7.9, 'L/min'), f(42, '%'), f(3.75), f(null, 'kWh'), f(true), f('dhw')],
@@ -281,8 +294,9 @@ test('files: layout.json for a plain layout; panel.json without drawings plus on
   ed.addDrawing('Water');
   const files = ed.files();
   assert.deepEqual(files.map((f) => [f.dir, f.name]), [['', 'panel.json'], ['drawings', 'home.json'], ['drawings', 'heating.json'], ['drawings', 'water.json']]);
-  const { drawings, ...panel } = demo;
-  assert.deepEqual(JSON.parse(files[0].text), panel);
+  const { drawings, demo: mark, ...panel } = demo;
+  assert.equal(mark, true);
+  assert.deepEqual(JSON.parse(files[0].text), panel, 'a saved project is not the demo any more');
   assert.ok(!('drawings' in JSON.parse(files[0].text)));
   assert.deepEqual(JSON.parse(files[1].text), drawings.home);
   assert.deepEqual(files.slice(1).map((f) => f.id), ['home', 'heating', 'water']);

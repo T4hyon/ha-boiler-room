@@ -5,7 +5,8 @@ Two ways to store what the panel shows, in the folder of the configured layout f
 
 - a project: panel.json (tabs, home tab, navigation settings, header, slot labels) plus
   one file per drawing, drawings/<id>.json.
-- a plain layout: the layout file alone, shown as one tab. Used while panel.json is absent.
+- a plain layout: the layout file alone, shown as one tab. Used while panel.json is absent,
+  or when panel.json is the demo project ("demo": true) installed on first start.
 """
 from __future__ import annotations
 
@@ -73,6 +74,8 @@ class PanelManager:
         self.errors: list[str] = []
         self.bindings: dict[str, str] = {}
         self.is_project = False
+        # A project hides the layout file that exists next to it (shown as a notice).
+        self.layout_ignored = False
         self.sim: HeatingSim | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
@@ -117,25 +120,32 @@ class PanelManager:
         self.notify()
 
     async def _async_read_layout(self) -> None:
-        def _read() -> tuple[dict | None, list[str], bool]:
+        """Read panel.json, or the layout file when there is no project or only the demo."""
+
+        def _read() -> tuple[dict | None, list[str], bool, bool]:
             try:
                 if not self.project_path.exists() and not self.layout_path.exists():
                     self._install_demo()
+                has_layout = self.layout_path != self.project_path and self.layout_path.exists()
                 if self.project_path.exists():
                     layout, errors = self._read_project()
-                    return layout, errors, True
+                    if not (has_layout and isinstance(layout, dict) and layout.get("demo") is True):
+                        return layout, errors, True, has_layout
                 text = self.layout_path.read_text(encoding="utf-8")
             except OSError as err:
-                return None, [f"Cannot read {self.layout_file}: {err}"], False
+                return None, [f"Cannot read {self.layout_file}: {err}"], False, False
             try:
-                return json.loads(text), [], False
+                return json.loads(text), [], False, False
             except json.JSONDecodeError as err:
-                return None, [_json_error(self.layout_file, err)], False
+                return None, [_json_error(self.layout_file, err)], False, False
 
-        self.layout, self.errors, self.is_project = await self.hass.async_add_executor_job(_read)
+        self.layout, self.errors, self.is_project, self.layout_ignored = await self.hass.async_add_executor_job(_read)
 
     def _install_demo(self) -> None:
-        """First start: copy the demo project (panel.json + drawings) into the folder."""
+        """First start: copy the demo project (panel.json + drawings) into the folder.
+
+        Its panel.json is marked "demo": true, so a layout file deployed later is shown instead.
+        """
         folder = self.layout_path.parent
         src = HERE / "default_project"
         (folder / DRAWINGS_DIR).mkdir(parents=True, exist_ok=True)
@@ -226,6 +236,7 @@ class PanelManager:
             "read_only": bool(self.options.get(CONF_READ_ONLY, True)),
             "layout_file": self.project_file if self.is_project else self.layout_file,
             "project": self.is_project,
+            "ignored_layout_file": self.layout_file if self.layout_ignored else None,
             "layout": self.layout,
             "bindings": self.bindings,
             "settings": dict(self.settings),

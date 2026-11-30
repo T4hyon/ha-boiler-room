@@ -439,12 +439,13 @@
     /**
      * The files to save, the way the integration reads them: [{dir, name, text}] with
      * layout.json for a plain layout, else panel.json (without the drawings) and
-     * drawings/<id>.json for each drawing (id set).
+     * drawings/<id>.json for each drawing (id set). A saved project is the user's own, so
+     * panel.json loses the demo mark (a demo panel.json gives way to a layout file).
      */
     files() {
       const L = this.layout();
       if (!this.project) return [{ dir: '', name: 'layout.json', text: toJson(L) }];
-      const { drawings, ...panel } = L;
+      const { drawings, demo, ...panel } = L;
       return [{ dir: '', name: 'panel.json', text: toJson(panel) },
         ...Object.entries(drawings).map(([id, d]) => ({ dir: 'drawings', id, name: `${id}.json`, text: toJson(d) }))];
     }
