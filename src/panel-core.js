@@ -175,7 +175,7 @@
   }
 
   // ---------------------------------------------------------------- units
-  // Internally everything is °C, bar and W; HC.setUnits() decides what is displayed.
+  // Internally everything is °C, bar, W and metres; HC.setUnits() decides what is displayed.
   function toInternal(n, unit) {
     switch (unit) {
       case '°F': return (n - 32) * 5 / 9;

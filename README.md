@@ -257,7 +257,8 @@ when the drawing has changes that you have not downloaded or copied yet.
      grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
      *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
-     exchanger, radiator / heating circuit, tap), *Sensors & displays* (temperature badge,
+     exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
+     cistern, check valve, water meter), *Sensors & displays* (temperature badge,
      pressure gauge) and *Piping & layout* (junction, housing). All sections start open;
      click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
@@ -295,7 +296,7 @@ when the drawing has changes that you have not downloaded or copied yet.
    panel, plus parts outside the drawing area. Click a message to select the part.
 6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, shut-off valve, check
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
 valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
