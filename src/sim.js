@@ -11,8 +11,9 @@
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
         out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
-        rod: 0, hpPv: 0, tap: 0, fwCirc: 22, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0 };
-      this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true, pcirc: false };
+        rod: 0, hpPv: 0, tap: 4, fwCirc: 22, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0,
+        waterReading: 128.437, waterToday: .148, waterMainsFlow: 0, waterWellFlow: 0, waterColdFlow: 0 };
+      this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true, pcirc: false, mainsOpen: true, wellOpen: false };
     }
 
     control() {
@@ -88,7 +89,8 @@
 
       // fresh-water station: random tapping; primary pump follows the tap flow
       if (s.tap > 0) s.tap--; else if (Math.random() < 0.05) s.tap = 2 + Math.floor(Math.random() * 5);
-      if (s.tap > 0) {
+      const supplied = a.mainsOpen !== a.wellOpen;
+      if (s.tap > 0 && supplied) {
         s.fwFlow = 6 + Math.random() * 6;
         s.fwHot = Math.min(s.bt - 3, 50); s.fwRet = s.fwCold + 9;
         s.bt -= 0.025 * s.fwFlow; s.bb += (s.fwRet - s.bb) * 0.03;
@@ -103,6 +105,15 @@
         s.fwHot += (25 - s.fwHot) * 0.08; s.fwRet += (25 - s.fwRet) * 0.08;
       }
       s.fwCirc += ((a.pcirc ? s.fwHot - 4 : 22) - s.fwCirc) * 0.2;
+
+      // Only a single selected source supplies the toy circuit; this is not a hardware interlock.
+      s.waterColdFlow = supplied && this.minutes % 18 < 4 ? 4.2 : 0;
+      const demand = s.waterColdFlow + s.fwFlow;
+      s.waterMainsFlow = supplied && a.mainsOpen ? demand : 0;
+      s.waterWellFlow = supplied && a.wellOpen ? demand : 0;
+      if (!this.minutes) s.waterToday = 0;
+      s.waterReading += s.waterMainsFlow * .002;
+      s.waterToday += s.waterMainsFlow * .002;
 
       // PV heating rod: surplus after house load and heat pump
       const surplus = s.pv - 450 - (a.hp ? 1800 : 0);
@@ -120,7 +131,14 @@
       const s = this.s, a = this.a, r = (v) => (Math.round(v * 10) / 10).toFixed(1);
       const t = (id, name, v) => [`sensor.heating_${id}`, { state: r(v), attributes: { friendly_name: name, unit_of_measurement: '°C', device_class: 'temperature' } }];
       const sw = (id, name, v) => [`switch.heating_${id}`, { state: v ? 'on' : 'off', attributes: { friendly_name: name } }];
+      const water = (id, name, value, unit, decimals) => [`sensor.heating_water_${id}`, {
+        state: value.toFixed(decimals), last_updated: new Date().toISOString(), attributes: { friendly_name: name, unit_of_measurement: unit },
+      }];
       return Object.fromEntries([
+        water('reading', 'Mains water reading', s.waterReading, 'm³', 3), water('today', 'Mains water today', s.waterToday * 1000, 'L', 0),
+        water('mains_flow', 'Mains water flow', s.waterMainsFlow, 'L/min', 1), water('well_flow', 'Well water flow', s.waterWellFlow, 'L/min', 1),
+        water('cold_flow', 'Cold tap flow', s.waterColdFlow, 'L/min', 1),
+        sw('water_mains', 'Mains shut-off', a.mainsOpen), sw('water_well', 'Well shut-off', a.wellOpen),
         t('collector', 'Collector', s.col), t('buffer_top', 'Buffer top', s.bt), t('buffer_mid', 'Buffer middle', s.bm),
         t('buffer_bottom', 'Buffer bottom', s.bb), t('dhw_top', 'DHW top', s.dt), t('dhw_bottom', 'DHW bottom', s.db),
         t('boiler', 'Boiler', s.boil), t('hp_flow', 'Heat pump flow', s.hpf), t('hp_return', 'Heat pump return', s.hpr),
@@ -150,11 +168,12 @@
     call(domain, service, data) {
       const id = data.entity_id, a = this.a;
       const key = { 'switch.heating_auto': 'auto', 'switch.heating_pump_solar': 'psol', 'switch.heating_pump_boiler': 'pboil',
-        'switch.heating_burner': 'burner', 'switch.heating_heat_pump': 'hp', 'switch.heating_pump_heating': 'phc', 'switch.heating_pump_circ': 'pcirc' }[id];
+        'switch.heating_burner': 'burner', 'switch.heating_heat_pump': 'hp', 'switch.heating_pump_heating': 'phc', 'switch.heating_pump_circ': 'pcirc',
+        'switch.heating_water_mains': 'mainsOpen', 'switch.heating_water_well': 'wellOpen' }[id];
       if (domain === 'switch' && key) a[key] = service === 'toggle' ? !a[key] : service === 'turn_on';
       if (domain === 'select' && id === 'select.heating_valve_hp') a.vhp = data.option;
       if (domain === 'number' && id === 'number.heating_mixer') a.mix = clamp(Math.round(+data.value), 0, 100);
-      if (key && key !== 'auto' || domain !== 'switch') a.auto = false; // manual override switches auto off
+      if ((key && !['auto', 'mainsOpen', 'wellOpen'].includes(key)) || domain !== 'switch') a.auto = false; // manual override switches auto off
     }
   }
   root.HeatingSim = HeatingSim;

@@ -427,15 +427,15 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_first_start_installs_the_demo_project_as_one_file_per_drawing(self):
         self.assertTrue((self.folder() / "panel.json").exists())
-        self.assertEqual(sorted(p.name for p in (self.folder() / "drawings").iterdir()), ["heating.json", "home.json"])
+        self.assertEqual(sorted(p.name for p in (self.folder() / "drawings").iterdir()), ["heating.json", "home.json", "water.json"])
         self.assertFalse((self.folder() / "layout.json").exists())
         self.assertIs(json.loads((self.folder() / "panel.json").read_text(encoding="utf-8"))["demo"], True)
         event = self.subscribe().events[-1]
         self.assertTrue(event["project"])
         self.assertIsNone(event["ignored_layout_file"])
         self.assertEqual(event["layout_file"], "heating_panel/panel.json")
-        self.assertEqual([t["id"] for t in event["layout"]["tabs"]], ["home", "heating"])
-        self.assertEqual(sorted(event["layout"]["drawings"]), ["heating", "home"])
+        self.assertEqual([t["id"] for t in event["layout"]["tabs"]], ["home", "heating", "water"])
+        self.assertEqual(sorted(event["layout"]["drawings"]), ["heating", "home", "water"])
         self.assertEqual(event["errors"], [])
 
     async def test_project_settings_are_written_to_panel_json_and_reach_open_panels(self):
@@ -446,7 +446,7 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(conn.events[-1]["settings"], {"tabs": False, "gates": True, "tiles": False})
         saved = json.loads((self.folder() / "panel.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["settings"], {"tabs": False, "gates": True, "tiles": False})
-        self.assertEqual([t["id"] for t in saved["tabs"]], ["home", "heating"], "the rest of panel.json is kept")
+        self.assertEqual([t["id"] for t in saved["tabs"]], ["home", "heating", "water"], "the rest of panel.json is kept")
         self.assertNotIn("drawings", saved)
 
         await self.update_options({"title": "Boiler room"})

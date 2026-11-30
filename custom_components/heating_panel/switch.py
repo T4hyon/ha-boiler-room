@@ -11,6 +11,7 @@ SWITCHES = [
     ("auto", "Auto mode", "auto"), ("pump_solar", "Solar pump", "psol"), ("pump_boiler", "Boiler pump", "pboil"),
     ("burner", "Oil burner", "burner"), ("heat_pump", "Heat pump", "hp"), ("pump_heating", "Heating circuit pump", "phc"),
     ("pump_circ", "DHW circulation pump", "pcirc"),
+    ("water_mains", "Mains shut-off", "mainsOpen"), ("water_well", "Well shut-off", "wellOpen"),
 ]
 
 
@@ -33,7 +34,7 @@ class SimSwitch(SimEntity, SwitchEntity):
 
     def _set(self, value: bool) -> None:
         self.sim.a[self._field] = value
-        if self._field != "auto":
+        if self._field not in ("auto", "mainsOpen", "wellOpen"):
             self.sim.a["auto"] = False  # manual override
         self.sim.notify()
 

@@ -14,6 +14,12 @@
    "title": "Heating",
    "icon": "mdi:radiator",
    "drawing": "heating"
+  },
+  {
+   "id": "water",
+   "title": "Water",
+   "icon": "mdi:water-pump",
+   "drawing": "water"
   }
  ],
  "header": {
@@ -32,7 +38,7 @@
   "home": {
    "version": 1,
    "title": "Home",
-   "width": 1020,
+   "width": 1350,
    "height": 362,
    "components": [
     {
@@ -109,6 +115,34 @@
       ],
       "status": {
        "$": "fw_flow",
+       "gt": 0
+      },
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_water",
+     "type": "tile",
+     "x": 1020,
+     "y": 30,
+     "props": {
+      "tab": "water",
+      "rows": [
+       {
+        "label": "Mains flow",
+        "value": "$water_mains_flow"
+       },
+       {
+        "label": "Today",
+        "value": "$water_today"
+       },
+       {
+        "label": "Meter reading",
+        "value": "$water_reading"
+       }
+      ],
+      "status": {
+       "$": "water_mains_flow",
        "gt": 0
       },
       "w": 300
@@ -616,8 +650,8 @@
      "y": 650,
      "more": "fw_cold",
      "props": {
-      "tab": "home",
-      "label": "Mains water",
+      "tab": "water",
+      "label": "Cold water",
       "t": "$fw_cold",
       "dir": "right"
      }
@@ -988,7 +1022,7 @@
     {
      "from": "gate_mains.port",
      "to": "tee_fw_cold.port",
-     "t": "$fw_cold",
+     "kind": "water",
      "active": {
       "$": "fw_flow",
       "gt": 0
@@ -1052,6 +1086,260 @@
     [
      "pump_circ",
      "Circulation"
+    ]
+   ]
+  },
+  "water": {
+   "version": 1,
+   "title": "Water",
+   "width": 920,
+   "height": 430,
+   "components": [
+    {
+     "id": "house_water",
+     "type": "housing",
+     "x": 28,
+     "y": 100,
+     "props": {
+      "w": 865,
+      "h": 275,
+      "label": "Domestic cold water"
+     }
+    },
+    {
+     "id": "water_mains",
+     "type": "watersource",
+     "x": 44,
+     "y": 125,
+     "props": {
+      "kind": "mains",
+      "t": "$fw_cold",
+      "active": {
+       "$": "water_mains_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_well",
+     "type": "watersource",
+     "x": 44,
+     "y": 265,
+     "props": {
+      "kind": "well",
+      "level": 2.8,
+      "pumpOn": {
+       "$": "water_well_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_mains_valve",
+     "type": "valve2",
+     "x": 218,
+     "y": 136,
+     "more": "water_mains_open",
+     "props": {
+      "open": "$water_mains_open",
+      "color": "#79c9f3",
+      "motor": false
+     }
+    },
+    {
+     "id": "water_well_valve",
+     "type": "valve2",
+     "x": 218,
+     "y": 238,
+     "more": "water_well_open",
+     "props": {
+      "open": "$water_well_open",
+      "color": "#79c9f3",
+      "motor": false
+     }
+    },
+    {
+     "id": "water_check",
+     "type": "checkvalve",
+     "x": 566,
+     "y": 146,
+     "props": {
+      "active": {
+       "$": "water_mains_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_meter",
+     "type": "meter",
+     "label": "Mains water meter",
+     "x": 336,
+     "y": 128,
+     "props": {
+      "reading": "$water_reading",
+      "flow": "$water_mains_flow",
+      "today": "$water_today",
+      "showToday": true
+     }
+    },
+    {
+     "id": "tee_water",
+     "type": "junction",
+     "x": 691,
+     "y": 232
+    },
+    {
+     "id": "tee_cold_feed",
+     "type": "junction",
+     "x": 761,
+     "y": 232
+    },
+    {
+     "id": "cold_tap",
+     "type": "tap",
+     "label": "Cold tap",
+     "x": 805,
+     "y": 202,
+     "props": {
+      "flow": "$water_cold_flow",
+      "t": "$fw_cold"
+     }
+    },
+    {
+     "id": "gate_fws",
+     "type": "gate",
+     "x": 676,
+     "y": 20,
+     "more": "fw_cold",
+     "props": {
+      "tab": "heating",
+      "label": "Fresh-water station",
+      "t": "$fw_cold",
+      "dir": "up",
+      "w": 170
+     }
+    }
+   ],
+   "pipes": [
+    {
+     "from": "water_mains.out",
+     "to": "water_mains_valve.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_mains_valve.out",
+     "to": "water_meter.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_meter.out",
+     "to": "water_check.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_check.out",
+     "to": "tee_water.port",
+     "via": [
+      [
+       691,
+       186
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_well.out",
+     "to": "water_well_valve.in",
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_well_valve.out",
+     "to": "tee_water.port",
+     "via": [
+      [
+       691,
+       288
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_water.port",
+     "to": "tee_cold_feed.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_mains_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_well_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_cold_feed.port",
+     "to": "cold_tap.in",
+     "kind": "water",
+     "active": {
+      "$": "water_cold_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_cold_feed.port",
+     "to": "gate_fws.port",
+     "kind": "water",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    }
+   ],
+   "chips": [
+    [
+     "water_mains_flow",
+     "Mains flow"
+    ],
+    [
+     "water_today",
+     "Water today"
+    ],
+    [
+     "water_mains_open",
+     "Mains valve"
+    ],
+    [
+     "water_well_open",
+     "Well valve"
     ]
    ]
   }

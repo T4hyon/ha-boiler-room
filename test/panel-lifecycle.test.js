@@ -89,6 +89,91 @@ test('clicks outside setup mode show values even when the layout has a null comp
   assert.equal(pop.hidden, false);
 });
 
+test('meter click always shows read-only values and gracefully omits unavailable history', async () => {
+  const panel = new HeatingPanel();
+  const messages = [];
+  const now = new Date();
+  const id = 'sensor.register';
+  panel.hass = {
+    states: { [id]: { state: '128437', attributes: { unit_of_measurement: 'L' }, last_updated: now.toISOString() } },
+    config: { time_zone: 'UTC' },
+    callWS: async (msg) => { messages.push(msg); return { [id]: [{ start: +now, change: .245 }] }; },
+  };
+  const meter = { id: 'm', type: 'meter', x: 10, y: 10, more: 'register', props: { reading: '$register', flow: 0 } };
+  panel._setCfg({ ...config([meter]), read_only: false, bindings: { register: id } });
+  const pop = panel.$('pop'), nodes = new Map();
+  pop.querySelector = (k) => {
+    if (!nodes.has(k)) nodes.set(k, { innerHTML: '' });
+    return nodes.get(k);
+  };
+  const clickMeter = () => panel._onClick({ clientX: 20, clientY: 20,
+    composedPath: () => [{ dataset: { cid: 'm' }, classList: { contains: (name) => name === 'comp' } }] });
+  clickMeter();
+  await flush();
+  assert.equal(pop.hidden, false);
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /128\.437 m³/);
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /0\.0 L\/min/);
+  assert.match(pop.querySelector('.meter-history').innerHTML, /Last 7 days/);
+  assert.match(pop.querySelector('.meter-history').innerHTML, /0\.245 m³/);
+  assert.deepEqual(messages[0].units, { volume: 'm³' });
+  assert.deepEqual(messages[0].statistic_ids, [id]);
+  panel.hass.callWS = async () => { throw new Error('Recorder unavailable'); };
+  nodes.clear();
+  clickMeter();
+  await flush();
+  assert.match(pop.querySelector('.meter-rows').innerHTML, /128\.437 m³/);
+  assert.equal(pop.querySelector('.meter-history').innerHTML, '');
+});
+
+test('a meter opened during a reader error shows the bound register dimmed and recovers when the error clears', () => {
+  const panel = new HeatingPanel();
+  const at = new Date(Date.now() - 3600000).toISOString();
+  const register = { state: '128.437', attributes: { unit_of_measurement: 'm³' }, last_updated: at };
+  panel.hass = { states: { 'sensor.register': register, 'binary_sensor.problem': { state: 'on', attributes: {}, last_updated: at } } };
+  const meter = { id: 'm', type: 'meter', x: 10, y: 10, props: { reading: '$register', error: '$problem', flow: 6 } };
+  panel._setCfg({ ...config([meter]), bindings: { register: 'sensor.register', problem: 'binary_sensor.problem' } });
+  panel._render();
+  let card = panel.$('card').innerHTML;
+  assert.match(card, /<g opacity="0.55">[\s\S]*00128<tspan fill="#79c9f3">\.437/);
+  assert.match(card, /Read error/);
+  assert.doesNotMatch(card, /class="hc-rot hc-spin"/);
+
+  panel.hass = { states: { 'sensor.register': register, 'binary_sensor.problem': { state: 'off', attributes: {}, last_updated: at } } };
+  panel._render();
+  card = panel.$('card').innerHTML;
+  assert.match(card, /<g opacity="1">[\s\S]*00128<tspan fill="#79c9f3">\.437/);
+  assert.doesNotMatch(card, /Read error/);
+  assert.match(card, /6\.0 L\/min/);
+});
+
+test('meter freshness is opt-in and follows the newest scan, status or register time', () => {
+  const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+  const render = (props, states) => {
+    const panel = new HeatingPanel();
+    panel.hass = { states: { 'sensor.register': { state: '128.437', attributes: { unit_of_measurement: 'm³' }, last_updated: ago(7200) }, ...states } };
+    const meter = { id: 'm', type: 'meter', x: 10, y: 10, props: { reading: '$register', flow: 0, ...props } };
+    panel._setCfg({ ...config([meter]), bindings: { register: 'sensor.register', scan: 'sensor.scan', problem: 'sensor.status' } });
+    panel._render();
+    return /Stale/.test(panel.$('card').innerHTML) ? 'stale' : 'fresh';
+  };
+  assert.equal(render({}, {}), 'fresh', 'an unchanged register is not stale without an opt-in window');
+  assert.equal(render({ freshness: 900 }, {}), 'stale');
+  assert.equal(render({ freshness: 900, scan: '$scan' }, { 'sensor.scan': { state: ago(60), attributes: {}, last_updated: ago(7200) } }), 'fresh');
+  assert.equal(render({ freshness: 900, scan: '$scan' }, { 'sensor.scan': { state: ago(7200), attributes: {}, last_updated: ago(7200) } }), 'stale');
+  assert.equal(render({ freshness: 900, scan: '$scan' }, { 'sensor.scan': { state: 'unavailable', attributes: {}, last_updated: ago(60) } }), 'stale');
+  assert.equal(render({ freshness: 900, error: { $: 'problem', eq: 'error' } }, { 'sensor.status': { state: 'no error', attributes: {}, last_updated: ago(60) } }), 'fresh');
+  assert.equal(render({ freshness: 900 }, { 'sensor.register': { state: '128.437', attributes: { unit_of_measurement: 'm³' }, last_updated: ago(7200), last_reported: ago(60) } }), 'fresh');
+});
+
+test('well level from a centimetre sensor is shown in metres', () => {
+  const panel = new HeatingPanel();
+  panel.hass = { states: { 'sensor.depth': { state: '280', attributes: { unit_of_measurement: 'cm' } } } };
+  const well = { id: 'w', type: 'watersource', x: 10, y: 10, props: { kind: 'well', level: '$depth' } };
+  panel._setCfg({ ...config([well]), bindings: { depth: 'sensor.depth' } });
+  panel._render();
+  assert.match(panel.$('card').innerHTML, />2\.8 m</);
+});
+
 test('navigation cancels a late websocket subscription and reconnects without duplicates', async () => {
   const panel = new HeatingPanel();
   const pending = [];

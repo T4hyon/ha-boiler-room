@@ -24,12 +24,13 @@ test('palette sections list every part once, in flow order, with clear labels', 
     ['Pumps', ['pump']],
     ['Valves', ['valve3', 'mixer', 'valve2']],
     ['Heat transfer & consumers', ['hx', 'radiator', 'tap']],
+    ['Water supply', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'meter']],
     ['Sensors & displays', ['badge', 'gauge']],
     ['Piping & layout', ['junction', 'housing']],
     ['Tabs & navigation', ['gate', 'tile']],
   ]);
   assert.equal(new Set(D.PALETTE).size, D.PALETTE.length);
-  assert.deepEqual([...D.PALETTE].sort(), [...Lib.TYPES].sort(), 'every component type is in the palette');
+  assert.deepEqual([...new Set(D.PALETTE.map((p) => p.split(':')[0]))].sort(), [...Lib.TYPES].sort(), 'every component type is in the palette');
   assert.equal(D.TITLES.boiler, 'Boiler (oil/gas)');
   assert.equal(D.TITLES.tank, 'Storage tank (buffer / DHW)');
   assert.equal(D.TITLES.radiator, 'Radiator / heating circuit');
@@ -41,7 +42,9 @@ test('palette search filters across sections, ignoring case and word order', () 
   const ids = (q) => filterPalette(q).map((g) => `${g.id}:${g.types.join(',')}`);
   assert.equal(filterPalette('').length, D.PALETTE_GROUPS.length);
   assert.deepEqual(filterPalette('  '), filterPalette(''));
-  assert.deepEqual(ids('valve'), ['valves:valve3,mixer,valve2']);
+  assert.deepEqual(ids('valve'), ['valves:valve3,mixer,valve2', 'water:checkvalve']);
+  assert.deepEqual(ids('groundwater'), ['water:watersource:well']);
+  assert.deepEqual(ids('camera volume'), ['water:meter']);
   assert.deepEqual(ids('PUMP'), ['sources:heatpump', 'pumps:pump']);
   assert.deepEqual(ids('pump heat'), ['sources:heatpump']);
   assert.deepEqual(ids('dhw'), ['storage:tank', 'transfer:tap']);

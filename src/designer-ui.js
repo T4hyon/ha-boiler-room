@@ -48,7 +48,8 @@
     return t ? t.title : '';
   }
   function art(c) {
-    const props = test.resolve(isObj(c.props) ? c.props : {});
+    let props = test.resolve(isObj(c.props) ? c.props : {});
+    if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);
       props.link = !!linkTarget(c);
@@ -91,12 +92,12 @@
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
-      const t = p.t === undefined ? null : test.resolve(p.t);
+      const t = p.kind === 'water' || p.t === undefined ? null : test.resolve(p.t);
       const on = !!test.resolve(p.active);
       const sp = p.speed === undefined ? 0.8 : test.resolve(p.speed);
       const pv = p.pv === undefined ? 1 : test.resolve(p.pv);
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
-        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color: HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`;
+        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color: p.kind === 'water' ? HC.WATER : HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`;
       if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
     });
     for (const c of comps) if (c.type === 'junction') s += `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`;
@@ -468,6 +469,10 @@
     junction: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${HC.pipePath('M4 20H36 M20 20V36', { width: 5 })}${HC.place(HC.junction(), 20, 20)}</svg>`,
     badge: () => HC.badge({ t: 45 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
+    'watersource:mains': () => HC.watersource(),
+    'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
+    'watersource:cistern': () => HC.watersource({ kind: 'cistern', fill: 68 }),
+    meter: () => HC.meter({ reading: 128.437, flow: 0 }),
   };
   const palButtons = new Map(D.PALETTE.map((type) => {
     let icon = '';
@@ -783,7 +788,10 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      h += kind === 'num' ? propStepper(c, path.split('.'), path) : field(path, kind, ed.getProp(id, path), set(path), opt);
+      const sourceKind = c.props?.kind || 'mains';
+      if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
+      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
+      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
     }
     h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
@@ -874,7 +882,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (!isObj(p)) return layoutPanel();
     const set = (key) => (v) => ed.setPipe(i, key, v);
     const wire = p.kind === 'wire';
-    let h = `<h3>${wire ? 'Wire' : 'Pipe'}<small>pipes[${i}]</small></h3>`;
+    let h = `<h3>${wire ? 'Wire' : p.kind === 'water' ? 'Cold-water pipe' : 'Pipe'}<small>pipes[${i}]</small></h3>`;
     if (Array.isArray(p.pts)) h += `<p class="help">Absolute route with ${p.pts.length} points (<code>pts</code>). Edit it as JSON below.</p>`;
     else {
       h += field('from', 'ports', p.from, set('from'));
@@ -888,8 +896,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         }, (from, dir, pixel) => ed.stepSideEnd(i, end, dir, { pixel, from, grid: view.grid }), { note: offsetNote(s.spec, s.f), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
       }
     }
-    h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'wire']);
-    if (!wire) h += field('t (temperature)', 'bind', p.t, set('t'));
+    h += field('kind', 'enum', p.kind ?? 'pipe', set('kind'), ['pipe', 'water', 'wire']);
+    if (!wire && p.kind !== 'water') h += field('t (temperature)', 'bind', p.t, set('t'));
     h += field('active (flow)', 'bind', p.active, set('active'));
     h += sharedNote([p.t, p.active, p.speed, p.pv]);
     h += field('speed', 'bind', p.speed, set('speed'));

@@ -1,7 +1,7 @@
 {
  "version": 1,
  "title": "Home",
- "width": 1020,
+ "width": 1350,
  "height": 362,
  "components": [
   {
@@ -78,6 +78,34 @@
     ],
     "status": {
      "$": "fw_flow",
+     "gt": 0
+    },
+    "w": 300
+   }
+  },
+  {
+   "id": "tile_water",
+   "type": "tile",
+   "x": 1020,
+   "y": 30,
+   "props": {
+    "tab": "water",
+    "rows": [
+     {
+      "label": "Mains flow",
+      "value": "$water_mains_flow"
+     },
+     {
+      "label": "Today",
+      "value": "$water_today"
+     },
+     {
+      "label": "Meter reading",
+      "value": "$water_reading"
+     }
+    ],
+    "status": {
+     "$": "water_mains_flow",
      "gt": 0
     },
     "w": 300

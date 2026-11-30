@@ -244,11 +244,14 @@ test('demo has no layout errors and preserves the twelve pipe hops', () => {
   const { errors, warnings, views } = prepareLayout(demo);
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings, []);
-  assert.deepEqual(views.map((v) => [v.id, v.drawingId]), [['home', 'home'], ['heating', 'heating']]);
+  assert.deepEqual(views.map((v) => [v.id, v.drawingId]), [['home', 'home'], ['heating', 'heating'], ['water', 'water']]);
   const heating = demo.drawings.heating, { pipes } = views[1];
   assert.equal(pipes.length, heating.pipes.length);
-  // The cold-water inlet ends at a gate to the home tab, on the line it always took.
+  // The cold-water inlet ends at a gate to the water tab, on the line it always took.
   const inlet = pipes.find(({ p }) => p.from === 'gate_mains.port');
   assert.deepEqual(inlet.pts, [[250, 672], [236, 672], [236, 585]]);
-  assert.equal(routeWithHops(pipes).flatMap((d) => d.match(/ A/g) || []).length, 12);
+  assert.equal(inlet.p.kind, 'water');
+  assert.equal(routeWithHops(pipes.filter(({ p }) => p.kind !== 'water')).flatMap((d) => d.match(/ A/g) || []).length, 12);
+  // The water tab feeds the fresh-water station through a gate back to the heating tab.
+  assert.ok(views[2].pipes.some(({ p }) => p.kind === 'water' && p.to === 'gate_fws.port'));
 });

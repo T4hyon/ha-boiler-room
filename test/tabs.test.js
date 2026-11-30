@@ -25,14 +25,16 @@ const project = (over = {}) => ({
   ...over,
 });
 
-test('the demo is a project: a home tab with tiles and the heating tab with a gate back', () => {
+test('the demo is a project: a home tab with tiles, the heating tab and the water tab, linked by gates', () => {
   const { errors, warnings, views } = Lib.prepareLayout(demo);
   assert.deepEqual([errors, warnings], [[], []]);
-  assert.deepEqual(views.map((v) => [v.id, v.drawingId, v.title]), [['home', 'home', 'Home'], ['heating', 'heating', 'Heating']]);
+  assert.deepEqual(views.map((v) => [v.id, v.drawingId, v.title]), [['home', 'home', 'Home'], ['heating', 'heating', 'Heating'], ['water', 'water', 'Water']]);
   assert.equal(Lib.homeView(demo), 'home');
   const tiles = demo.drawings.home.components.filter((c) => c.type === 'tile');
-  assert.ok(tiles.length >= 4 && tiles.every((c) => c.props.tab === 'heating'));
-  assert.equal(demo.drawings.heating.components.find((c) => c.type === 'gate').props.tab, 'home');
+  assert.ok(tiles.length >= 4 && tiles.every((c) => ['heating', 'water'].includes(c.props.tab)));
+  assert.ok(tiles.some((c) => c.props.tab === 'water'), 'a tile leads to the water tab');
+  assert.equal(demo.drawings.heating.components.find((c) => c.type === 'gate').props.tab, 'water');
+  assert.equal(demo.drawings.water.components.find((c) => c.type === 'gate').props.tab, 'heating');
 });
 
 test('a plain layout is one tab "main" showing the layout itself', () => {
@@ -298,15 +300,15 @@ test('files: layout.json for a plain layout; panel.json without drawings plus on
   const plain = new Editor(clone(demo.drawings.heating));
   assert.deepEqual(plain.files().map((f) => [f.dir, f.name, JSON.parse(f.text)]), [['', 'layout.json', demo.drawings.heating]]);
   const ed = new Editor(clone(demo));
-  ed.addDrawing('Water');
+  ed.addDrawing('Garden');
   const files = ed.files();
-  assert.deepEqual(files.map((f) => [f.dir, f.name]), [['', 'panel.json'], ['drawings', 'home.json'], ['drawings', 'heating.json'], ['drawings', 'water.json']]);
+  assert.deepEqual(files.map((f) => [f.dir, f.name]), [['', 'panel.json'], ['drawings', 'home.json'], ['drawings', 'heating.json'], ['drawings', 'water.json'], ['drawings', 'garden.json']]);
   const { drawings, demo: mark, ...panel } = demo;
   assert.equal(mark, true);
   assert.deepEqual(JSON.parse(files[0].text), panel, 'a saved project is not the demo any more');
   assert.ok(!('drawings' in JSON.parse(files[0].text)));
   assert.deepEqual(JSON.parse(files[1].text), drawings.home);
-  assert.deepEqual(files.slice(1).map((f) => f.id), ['home', 'heating', 'water']);
+  assert.deepEqual(files.slice(1).map((f) => f.id), ['home', 'heating', 'water', 'garden']);
   assert.ok(files.every((f) => f.text.endsWith('}\n')));
 });
 

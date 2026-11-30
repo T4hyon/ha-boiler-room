@@ -71,7 +71,7 @@ are **generated**. Edit `src/`, then rebuild.
   (boiler heat exchanger, tank coils, heat-pump stubs).
 - **Power lines:** amber = PV, blue = grid, mixed = **stripes** in proportion. Never blend
   the colours: a blend reads as grey, i.e. "off". Unpowered = dark, no dots.
-- **Units:** internally always **°C, bar and W**. Incoming values are normalised from the
+- **Units:** internally **°C, bar and W** for heating, **m³ and L/min** for metering. Heating values are normalised from the
   entity's unit (°F, K, mbar, hPa, kPa, Pa, psi, kW). Only the text on screen is converted
   (option: °C/°F/K, bar/psi, auto = HA unit system). Layout limits stay in bar/°C. Always
   show the full unit (`46.2°C`, not `46.2°`).
@@ -90,7 +90,7 @@ are **generated**. Edit `src/`, then rebuild.
 See README.md for the full reference. Key points:
 - `components[]`: `{id, type, x, y, more?, props}`. Bindings in props: `"$slot"`,
   `{ "$": slot, map|scale|eq|gt|lt }`, `{avg:[]}`, `{all:[]}`, `{any:[]}`, `{tc: …}`.
-- `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "wire", pv?}`.
+- `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "pipe" | "water" | "wire", pv?}`.
   `from` and `to` name component ports, e.g. `pump_fw.out` and `fws.primaryIn`.
   Orthogonal routes respect port directions; `via` steers them. Use a `junction` for
   a shared endpoint (no hop). By default, a later pipe hops over earlier ones it crosses.

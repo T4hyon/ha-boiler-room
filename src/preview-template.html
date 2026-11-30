@@ -130,6 +130,18 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
       switch (msg.type) {
         case 'heating_panel/get': return this.snapshot();
         case 'heating_panel/reload': this.load(); return null;
+        case 'recorder/statistics_during_period': {
+          const id = 'sensor.heating_water_reading';
+          if (!msg.statistic_ids.includes(id)) return {};
+          const now = new Date();
+          now.setHours(0, 0, 0, 0);
+          const sample = [.115, .181, null, .094, .225, .167, sim.s.waterToday];
+          return { [id]: sample.map((change, i) => {
+            const day = new Date(now);
+            day.setDate(day.getDate() - (6 - i));
+            return { start: +day, change };
+          }) };
+        }
         case 'heating_panel/set_binding':
           if (msg.entity_id) this.bindings[msg.slot] = msg.entity_id; else delete this.bindings[msg.slot];
           LS.set('bindings', this.bindings); this.notify(); return null;

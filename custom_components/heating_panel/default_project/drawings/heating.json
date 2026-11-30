@@ -419,8 +419,8 @@
    "y": 650,
    "more": "fw_cold",
    "props": {
-    "tab": "home",
-    "label": "Mains water",
+    "tab": "water",
+    "label": "Cold water",
     "t": "$fw_cold",
     "dir": "right"
    }
@@ -791,7 +791,7 @@
   {
    "from": "gate_mains.port",
    "to": "tee_fw_cold.port",
-   "t": "$fw_cold",
+   "kind": "water",
    "active": {
     "$": "fw_flow",
     "gt": 0
