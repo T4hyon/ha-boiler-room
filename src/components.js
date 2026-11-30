@@ -868,9 +868,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     return {
       axis, dir, length, offset, hits: new Set(), stops: new Set(), clearance: [length / 2, length / 2],
       distance: (coord) => dir * (coord - a[axis]),
-      point: (distance) => {
+      point: (distance, lift = 0) => {
         const coord = distance === length ? b[axis] : a[axis] + dir * distance;
-        return axis === 0 ? `${coord} ${offset}` : `${offset} ${coord}`;
+        return axis === 0 ? `${coord} ${offset - lift}` : `${offset + lift} ${coord}`;
       },
     };
   }
@@ -916,11 +916,11 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const before = prev?.to === to ? (first - prev.last) / 2 : first - from - PIPE_END_GAP;
       const after = next?.to === to ? (next.first - last) / 2 : to - last - PIPE_END_GAP;
       const rise = Math.min(radius, before, after);
-      const span = rise + (last - first) / 2;
-      const [rx, ry] = seg.axis === 0 ? [span, rise] : [rise, span];
       const start = first - rise, end = last + rise;
       keepStraight(seg, start, end);
-      return ` L${seg.point(start)} A${rx} ${ry} 0 0 ${seg.dir > 0 ? 1 : 0} ${seg.point(end)}`;
+      const arc = ` A${rise} ${rise} 0 0 ${seg.dir > 0 ? 1 : 0} `;
+      if (first === last) return ` L${seg.point(start)}${arc}${seg.point(end)}`;
+      return ` L${seg.point(start)}${arc}${seg.point(first, rise)} L${seg.point(last, rise)}${arc}${seg.point(end)}`;
     });
   }
 
@@ -934,7 +934,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const segs = points.slice(1).map((b, i) => pipeSegment(points[i], b));
       for (const seg of segs) for (const earlier of segments) markCrossing(seg, earlier);
       segments.push(...segs);
-      const hop = pipeSize(p.hopRadius, pipeSize(style?.hopRadius ?? style, 9));
+      const hop = pipeSize(p.hopRadius, pipeSize(style?.hopRadius, 9));
       const merge = pipeSize(p.bridgeMerge, pipeSize(style?.bridgeMerge, 2 * hop + 1));
       return {
         start: points[0], segs, hop, merge,

@@ -153,7 +153,7 @@ numbers in drawing units, not entity bindings. A pipe or wire can override each 
 |---|---|---|
 | `cornerRadius` | `radius` | `0` keeps sharp corners. Try `8` for rounded turns. The actual radius is limited to half of each adjoining segment and reduced further as needed to keep crossings, tees and bridges clear. |
 | `hopRadius` | `hopRadius` | `9` sets the height and half-length of a single hop when there is room. Hops shrink near ends or neighbouring hops. `0` disables hops. |
-| `bridgeMerge` | `bridgeMerge` | Twice the effective hop radius plus `1`. Successive crossings on the same straight run merge into one wider bridge when their spacing is at or below this distance. `0` keeps distinct crossings separate. |
+| `bridgeMerge` | `bridgeMerge` | Twice the effective hop radius plus `1`. Successive crossings on the same straight run merge into one wider bridge when their spacing is at or below this distance. The bridge rises like a hop, runs straight at hop height over every crossed pipe, then descends. `0` keeps distinct crossings separate. |
 
 These settings change the drawn path (including flow dots), not port connections or waypoints.
 
