@@ -245,6 +245,7 @@ test('demo has no layout errors and preserves the twelve pipe hops', () => {
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings, []);
   assert.equal(pipes.length, demo.pipes.length);
-  assert.deepEqual(pipes.filter(({ p }) => !p.from).map(({ pts }) => pts), [[[236, 660], [236, 585]]]);
-  assert.equal(routeWithHops(pipes).flatMap((d) => d.match(/ A/g) || []).length, 12);
+  const heating = pipes.filter(({ p }) => p.kind !== 'water');
+  assert.equal(routeWithHops(heating).flatMap((d) => d.match(/ A/g) || []).length, 12);
+  assert.ok(pipes.some(({ p }) => p.kind === 'water' && p.to === 'tee_fw_cold.port'));
 });

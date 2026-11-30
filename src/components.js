@@ -33,6 +33,7 @@
   /** number formatting tolerant of missing values (null/undefined/NaN -> '–') */
   const f = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : '–');
   const num = (v) => typeof v === 'number' && isFinite(v);
+  const WATER = '#79c9f3';
   const IDLE = 0.45; // opacity of pipes without flow
 
   // ---- display units. Values are always °C and bar internally; only text is converted.
@@ -87,8 +88,8 @@
   const DIRECTIONS = ['right', 'down', 'left', 'up'];
   const pumpTurns = (dir) => Math.max(0, DIRECTIONS.indexOf(dir));
   /** speed: 0..1 (omit for plain on/off pumps → full ring); showPct: small % label */
-  function pump({ on = false, speed, fault = false, dir = 'right', showPct = true } = {}) {
-    const g = uid('pg');
+  function pump({ on = false, speed, fault = false, dir = 'right', showPct = true, flat = false } = {}) {
+    const g = flat ? null : uid('pg');
     const rot = pumpTurns(dir) * 90;
     const blades = [0, 1, 2, 3, 4, 5].map((k) =>
       `<path d="M40 40 Q46 31 44 21.5 Q40.5 28 40 40Z" transform="rotate(${k * 60} 40 40)"/>`).join('');
@@ -99,20 +100,20 @@
     let ring = `<circle cx="40" cy="40" r="${R}" fill="none" stroke="#3a424e" stroke-width="4.5"/>`;
     if (fault) ring += `<circle class="hc-pulse" cx="40" cy="40" r="${R}" fill="none" stroke="${C.fault}" stroke-width="4.5"/>`;
     else if (running && frac > 0) ring += `<circle cx="40" cy="40" r="${R}" fill="none" stroke="${C.ok}" stroke-width="4.5" stroke-linecap="round"
-      stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 40 40)" filter="url(#${g}g)"/>`;
+      stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 40 40)"${g ? ` filter="url(#${g}g)"` : ''}/>`;
     const vert = rot === 90 || rot === 270;
     const [lx, ly] = vert ? [67, 33.5] : [25, 70];
     const pct = showPct && running && speed != null
       ? `<rect x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
 <text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text>` : '';
     return svg(vert ? '0 0 98 80' : '0 0 80 86', `
-<defs>
+${g ? `<defs>
  <radialGradient id="${g}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#7b8696"/><stop offset=".65" stop-color="#3a424e"/><stop offset="1" stop-color="#232931"/></radialGradient>
  <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-</defs>
+</defs>` : ''}
 <path d="M0 40H12M68 40H80" stroke="#4a5361" stroke-width="7" transform="rotate(${rot} 40 40)"/>
 <circle cx="40" cy="42" r="29" fill="#000" opacity=".35"/>
-<circle cx="40" cy="40" r="29.5" fill="url(#${g})"/>
+<circle cx="40" cy="40" r="29.5" fill="${g ? `url(#${g})` : '#4a5361'}"/>
 ${ring}
 <circle cx="40" cy="40" r="20.5" fill="${C.dark}" stroke="#0a0d11" stroke-width="1.5"/>
 <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:${dur}s" fill="${running ? '#7d8a9c' : '#3a4350'}">
@@ -169,16 +170,95 @@ ${actuator('M')}
 <text x="67.5" y="19" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${known ? Math.round(pos * 100) : '–'}%</text>`);
   }
 
+  const inlineTransform = (dir, cx = 40, cy = 40) => `rotate(${pumpTurns(dir) * 90} ${cx} ${cy})`;
+
   /** 2-way zone valve */
-  function valve2({ open = true, color = C.hot, motor = true } = {}) {
+  function valve2({ open = true, color = C.hot, motor = true, dir } = {}) {
     const f = open ? color : '#252c36';
-    return svg('0 0 80 80', `
+    return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
 ${stub('M2 50H16', open ? color : '#3b4451')}${stub('M64 50H78', open ? color : '#3b4451')}
 ${motor ? actuator('M') : ''}
 <polygon points="14,35 14,65 40,50" fill="${f}" ${VSTROKE}/>
 <polygon points="66,35 66,65 40,50" fill="${f}" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
-${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-width="2.4" stroke-linecap="round"/>'}`);
+${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-width="2.4" stroke-linecap="round"/>'}</g>`);
+  }
+
+  // ---------- water supply ----------
+  const waterStub = (d, live = false) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color: WATER, flow: +live })}</g>`;
+  const waterChip = (x, y, w, text, color = C.ink) => `<rect x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="#10151c" stroke="#46515e"/>
+<text x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
+  const sleeve = (x, y) => `<rect x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
+
+  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active } = {}) {
+    const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
+    if (kind === 'well' || kind === 'cistern') {
+      const well = kind === 'well';
+      if (label === undefined) label = well ? 'Well' : 'Cistern';
+      const y = well ? 23 : 87;
+      const value = well ? level : fill;
+      const known = num(value) && (well || (value >= 0 && value <= 100));
+      // A well level in metres has no implied full-scale depth; show a schematic waterline.
+      const fy = well ? 55 : 98 - value * 0.74;
+      const x = well ? 19 : 15, end = well ? 86 : 110;
+      return svg('0 0 154 124', `
+<rect x="9" y="8" width="${well ? 84 : 107}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
+<rect x="${x}" y="20" width="${end - x}" height="79" rx="5" fill="#121820"/>
+${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${end - 5} 99 H${x + 5} Q${x} 99 ${x} 94Z" fill="#21536b" stroke="${WATER}" stroke-width=".9"/>` : ''}
+<rect x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
+${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
+${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
+${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
+<text x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
+    }
+    if (label === undefined) label = 'Mains';
+    return svg('0 0 154 124', `
+<rect x="5" y="11" width="119" height="83" rx="10" fill="#262d37" stroke="#697787"/>
+<rect x="13" y="18" width="102" height="68" rx="6" fill="#161c24" stroke="#424d5b"/>
+<text x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">${label}</text>
+${waterStub('M22 61H154', flowing)}${sleeve(130, 61)}
+<path d="M50 51V71L78 51V71Z M64 61V49M56 49H72" fill="#262d37" ${VSTROKE}/>
+${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}`);
+  }
+
+  function checkvalve({ dir, active } = {}) {
+    return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
+${waterStub('M0 40H80', !!active)}
+<path d="M22 26V54L54 40Z" fill="#254658" ${VSTROKE}/><path d="M55 25V55" ${VSTROKE}/>
+<path d="M24 15H54M47 9L54 15L47 21" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>`);
+  }
+
+  const meterVertical = (dir) => pumpTurns(dir) % 2 === 1;
+  const meterTotal = (value) => new Intl.NumberFormat('en', { useGrouping: false, minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(value);
+  function meter({ dir, reading, flow, today, month, showToday = false, showMonth = false, quality } = {}) {
+    const vertical = meterVertical(dir), x = vertical ? 66 : 95, y = vertical ? 95 : 58;
+    quality ||= num(reading) ? 'ok' : 'unavailable';
+    const live = quality === 'ok' && num(flow) && flow > 0;
+    const [whole, fraction] = num(reading) ? meterTotal(reading).split('.') : ['–'];
+    const digits = whole === '–' ? whole : whole.padStart(5, '0');
+    const registerWidth = Math.min(100, (digits.length + 4) * 9 + 8);
+    const rate = quality === 'stale' ? 'Stale' : quality === 'error' ? 'Read error' : quality === 'unavailable' ? 'Unavailable' : `${f(flow)} L/min`;
+    const tagX = vertical ? 130 : 35, tagY = vertical ? 71 : 116;
+    const tag = (day, value, bx, by) => waterChip(bx, by, 92, `${day} · ${num(value) ? day === 'Today' ? `${f(value * 1000, 0)} L` : `${f(value, 2)} m³` : '–'}`);
+    return svg(vertical ? '0 0 256 190' : '0 0 190 160', `
+<g transform="${inlineTransform(dir, x, y)}">
+${waterStub(`M${x - 95} ${y}H${x + 95}`, live)}${sleeve(x - 55, y)}${sleeve(x + 55, y)}
+</g>
+<circle cx="${x}" cy="${y}" r="52" fill="#495361" stroke="#8590a0"/>
+<circle cx="${x}" cy="${y}" r="47" fill="#151b23" stroke="#080d13" stroke-width="2"/>
+<circle cx="${x}" cy="${y}" r="43" fill="none" stroke="#475361" stroke-dasharray="1 4"/>
+<g opacity="${quality === 'ok' ? 1 : .55}">
+<text x="${x}" y="${y - 23}" text-anchor="middle" class="hc-txt" font-size="10" fill="${C.muted}">m³</text>
+<rect x="${x - registerWidth / 2}" y="${y - 17}" width="${registerWidth}" height="18" rx="3" fill="#252d38" stroke="#485361"/>
+<text x="${x}" y="${y - 4}" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" textLength="${Math.min(registerWidth - 6, (digits.length + (fraction ? 4 : 0)) * 9)}" lengthAdjust="spacingAndGlyphs" fill="${C.ink}">${digits}${fraction ? `<tspan fill="${WATER}">.${fraction}</tspan>` : ''}</text>
+</g>
+<circle cx="${x}" cy="${y + 19}" r="10" fill="#10151c" stroke="#455260"/>
+<g class="${quality === 'ok' ? 'hc-rot' : ''}${live ? ' hc-spin' : ''}" style="--d:${live ? Math.max(.22, 2 / Math.sqrt(flow)) : 1}s" fill="${live ? WATER : '#74849a'}">
+${[0, 90, 180, 270].map((a) => `<path d="M${x - 1} ${y + 19}l-3 -6 6 4Z" transform="rotate(${a} ${x} ${y + 19})"/>`).join('')}</g>
+${waterChip(tagX, tagY, 120, rate, quality === 'error' ? '#ff9393' : quality === 'stale' ? '#ffd081' : live ? WATER : C.muted)}
+${showToday ? tag('Today', today, vertical ? 130 : 1, vertical ? 95 : 140) : ''}
+${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : ''}`);
   }
 
   // ---------- storage tanks ----------
@@ -703,6 +783,9 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     valve3: THREE_WAY_PORTS,
     mixer: THREE_WAY_PORTS,
     valve2: { in: [0, 50, 'left'], out: [80, 50, 'right'] },
+    checkvalve: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
+    watersource: { out: [154, 61, 'right'] },
     tank: tankPort,
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
     boiler: { flow: [156, 112, 'right'], return: [156, 156, 'right'] },
@@ -778,6 +861,21 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const turns = pumpTurns(p.dir);
       for (let i = 0; i < turns; i++) [px, py] = [80 - py, px];
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
+    } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      const meter = type === 'meter', turns = pumpTurns(p.dir);
+      if (meter && meterVertical(p.dir)) {
+        [px, py] = [66, px];
+        if (turns === 3) py = 190 - py;
+      } else if (meter) {
+        if (turns === 2) px = 190 - px;
+      } else {
+        for (let i = 0; i < turns; i++) [px, py] = [80 - py, px];
+      }
+      dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
+    } else if (type === 'watersource') {
+      if (p.kind === 'well') py = 23;
+      else if (p.kind === 'cistern') py = 87;
     } else if (type === 'boiler') {
       if (p.side != null && !['left', 'right'].includes(p.side)) return null;
       if (p.side === 'left') [px, dir] = [0, 'left'];
@@ -971,7 +1069,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, tempColor, pipePath, pump, valve3, mixer, valve2, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     ports, requiredPorts, resolvePort, routePorts, tankDefaults,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -125,7 +125,10 @@ coordinates in order, for example `"via": [[300, 195]]`.
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
-| `valve2`, `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
+| `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
+| `watersource` | `out` on the right, at a height set by `props.kind` |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
 | `heatpump` | `flow`, `return`, `power` (wire, optional) |
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
@@ -146,7 +149,62 @@ For a tee or branch, add a component such as
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
 cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
 
-#### Corner and bridge style
+### Domestic water supply and metering
+
+In the designer, open **Water supply** for the three source presets, the check valve and
+water meter. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
+(`#79c9f3`) instead of `t`, dims when idle, and still animates dots using `active` and `speed`.
+
+| Component | Props and slots |
+|---|---|
+| `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
+| `watersource` — well | `kind: "well"`; optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) and `pumpOn` (on/off; shows the pump status ring) |
+| `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
+| `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
+| `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
+
+Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
+`"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
+pipe's `active` and animates the short internal pipe with the connected line. Without it,
+that pipe stays idle, except in a well whose pump is running.
+
+Bind cumulative readings and period totals in `mL`, `L`, `m³`/`m3`, `ft³`, `CCF`, or
+`gal` (US gallons; `imp gal` is also supported). Rates can use those volume units per `s`,
+`min`, `h` or `d`, e.g. `L/min` or `gal/d`. Unitless and literal values are treated as m³ or L/min respectively.
+A meter is always read-only: click it to see the sample time, rate and
+bound period totals. The seven-day chart uses daily Home Assistant Recorder statistics
+for a directly bound register (normally a `total_increasing` water sensor). Today is
+partial; missing days are not zero. Without suitable statistics the chart is omitted.
+
+**Camera readers (e.g. AI-on-the-edge-device):** Bind the accepted cumulative register,
+not the raw OCR candidate. Only accepted samples should advance the register and the
+utility-meter entities used for Today and Month. The panel always shows
+the bound register's value. Bind optional `error` to a binary problem sensor, or use a
+mapping/comparison to turn a reader-specific status into a boolean (`true` = rejected). While
+the reader reports an error, the register's digits (the last accepted value) are dimmed,
+**Read error** is shown and meter motion stops. With no usable register value, the register
+shows `–`.
+
+**Freshness** is off by default. Set `freshness` (seconds) to show **Stale**, which
+takes precedence over Read error, once the reader has not been heard from for that long.
+The reader was last heard from at the newest of these times: the state of the optional
+`scan` slot (bound to the reader's last-scan timestamp entity), and the `last_updated` and
+`last_reported` times of the `scan`, `error` and `reading` entities. Home Assistant updates
+`last_updated` only when the state changes. A register alone therefore looks stale whenever no
+water is used, so bind `scan` (or a status entity that changes on every round) before you
+enable freshness, and set the window above the scan interval. Use an accepted flow sensor,
+or leave the rate blank; an absent rate is not a measured zero.
+
+The simulator has separate mains and well shut-offs and a **mains-only** meter. A
+non-return valve after the meter, on the mains branch upstream of the join, keeps well
+water from flowing back into the mains. Try it in the preview: close the
+mains shut-off before opening the well shut-off. The demo shows both a cold tap and the
+DHW cold feed, but the upstream meter cannot separate hot-water use from other mains draw.
+This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
+make a physical connection safe; verify mains separation and backflow protection against
+local requirements with a qualified installer.
+
+### Pipe corners and bridges
 
 Set `pipeStyle` at the top level to style all pipes and wires. Settings are non-negative
 numbers in drawing units, not entity bindings. A pipe or wire can override each setting:
@@ -199,7 +257,8 @@ when the drawing has changes that you have not downloaded or copied yet.
      grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
      *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
-     exchanger, radiator / heating circuit, tap), *Sensors & displays* (temperature badge,
+     exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
+     cistern, check valve, water meter), *Sensors & displays* (temperature badge,
      pressure gauge) and *Piping & layout* (junction, housing). All sections start open;
      click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
@@ -237,8 +296,8 @@ when the drawing has changes that you have not downloaded or copied yet.
    panel, plus parts outside the drawing area. Click a message to select the part.
 6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate a pump, <kbd>M</kbd> mirror
-(heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
+valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

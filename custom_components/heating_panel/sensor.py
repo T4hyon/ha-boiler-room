@@ -34,7 +34,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ("fw_pump_speed", "Fresh water pump speed", "vfw"),
     )]
     ents += [ShareSensor(sim)]
-    ents += [FlowSensor(sim), RodSensor(sim)]
+    ents += [FlowSensor(sim), RodSensor(sim), WaterReadingSensor(sim)]
+    ents += [WaterSensor(sim, "today", "Mains water today", "waterToday", "L", 0, 1000)]
+    ents += [WaterSensor(sim, key, label, field, "L/min", 1) for key, label, field in (
+        ("mains_flow", "Mains water flow", "waterMainsFlow"),
+        ("well_flow", "Well water flow", "waterWellFlow"),
+        ("cold_flow", "Cold tap flow", "waterColdFlow"),
+    )]
     async_add_entities(ents)
 
 
@@ -136,6 +142,28 @@ class FlowSensor(SimEntity, SensorEntity):
     @property
     def native_value(self):
         return round(self.sim.s["fwFlow"], 1)
+
+
+class WaterSensor(SimEntity, SensorEntity):
+    def __init__(self, sim, key, name, field, unit, decimals, scale=1):
+        super().__init__(sim, "sensor", f"water_{key}", name)
+        self._field = field
+        self._scale = scale
+        self._attr_native_unit_of_measurement = unit
+        self._attr_suggested_display_precision = decimals
+
+    @property
+    def native_value(self):
+        return round(self.sim.s[self._field] * self._scale, self._attr_suggested_display_precision)
+
+
+class WaterReadingSensor(WaterSensor):
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_force_update = True  # Simulated register reports even at zero flow.
+
+    def __init__(self, sim):
+        super().__init__(sim, "reading", "Mains water reading", "waterReading", "m³", 3)
 
 
 class RodSensor(SimEntity, SensorEntity):
