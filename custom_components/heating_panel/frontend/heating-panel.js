@@ -889,17 +889,15 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     keepStraight(seg, a);
     keepStraight(earlier, b);
     const interior = (dist, length) => dist > PIPE_END_GAP && dist < length - PIPE_END_GAP;
+    earlier.stops.add(b);
     if (interior(a, seg.length) && interior(b, earlier.length)) seg.hits.add(a);
-    else {
-      seg.stops.add(a);
-      earlier.stops.add(b);
-    }
+    else seg.stops.add(a);
   }
 
   function pipeBridges(seg, radius, merge) {
     if (!radius || !seg.hits.size) return [];
-    // A bridge cannot span a tee. Group consecutive hits only within each interval
-    // of the segment between endpoint contacts.
+    // A bridge cannot span a tee or a later pipe's crossing. Group consecutive hits
+    // only within each interval of the segment between those points.
     const stops = [...seg.stops, seg.length].sort((a, b) => a - b);
     let from = 0, stop = 0;
     const groups = [];

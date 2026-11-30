@@ -77,6 +77,16 @@ test('bridges fit near bends or ends, and both routes keep the crossing on a str
     'M0 50 L0.5 50 A2.5 2.5 0 0 1 5.5 50 L100 50');
 });
 
+test('a later pipe crossing between merged crossings meets the earlier pipe on its line', () => {
+  const [,, main, later] = routeWithHops([vertical(40), vertical(58), horizontal(50), vertical(49)]);
+  assert.equal(main, 'M0 50 L31.5 50 A8.5 8.5 0 0 1 48.5 50 L49.5 50 A8.5 8.5 0 0 1 66.5 50 L100 50');
+  assert.equal(later, 'M49 0 L49 41 A9 9 0 0 1 49 59 L49 100');
+  // Off-centre and against the axis, the nearer hop shrinks to keep the crossing clear.
+  const [,, up, across] = routeWithHops([horizontal(40), horizontal(60), pipe([50, 100], [50, 0]), horizontal(45)], { bridgeMerge: 30 });
+  assert.equal(up, 'M50 100 L50 69 A9 9 0 0 0 50 51 L50 44.5 A4.5 4.5 0 0 0 50 35.5 L50 0');
+  assert.equal(across, 'M0 45 L41 45 A9 9 0 0 1 59 45 L100 45');
+});
+
 test('endpoint contacts do not hop and keep tees clear between nearby crossings', () => {
   const tee = pipe([45, 50], [45, 70]);
   const [,, main, branch] = routeWithHops([vertical(40), vertical(50), horizontal(50), tee], { bridgeMerge: 20 });
