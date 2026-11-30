@@ -343,7 +343,9 @@ when the drawing has changes that you have not downloaded or copied yet.
    `panel.json` and one file per drawing back into the folder and removes the files of
    drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not
    saved into a folder that has a `panel.json` of your own, because the panel would not
-   read it (the demo `panel.json` does not count). Saving a project drops the demo mark.
+   read it (the demo `panel.json` does not count). Saving a project drops the demo mark and
+   keeps the navigation settings (`settings`) of the `panel.json` already in the folder,
+   because they belong to the panel's settings window.
    *Download* saves the same files: `layout.json`, or for a project `panel.json` and one
    `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
    opens a window with each file to copy.

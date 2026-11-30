@@ -1171,7 +1171,8 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
       if (!ed.project && await hasOwnProject(folder)) {
         throw new Error(`"${folder.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
       }
-      const files = ed.files(), drawings = files.filter((f) => f.dir === 'drawings');
+      const current = ed.project ? await readJson(folder, 'panel.json').catch(() => undefined) : undefined;
+      const files = ed.files(current), drawings = files.filter((f) => f.dir === 'drawings');
       if (ed.project) {
         const sub = await folder.getDirectoryHandle('drawings', { create: true });
         for (const f of drawings) await writeText(sub, f.name, f.text);

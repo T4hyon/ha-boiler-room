@@ -310,6 +310,15 @@ test('files: layout.json for a plain layout; panel.json without drawings plus on
   assert.ok(files.every((f) => f.text.endsWith('}\n')));
 });
 
+test('saving over a panel.json keeps the navigation settings the panel wrote there', () => {
+  const ed = new Editor(project({ settings: { tabs: true, gates: true, tiles: true } }));
+  const settingsOf = (files) => JSON.parse(files[0].text).settings;
+  assert.deepEqual(settingsOf(ed.files()), { tabs: true, gates: true, tiles: true }, 'no folder: the editor\'s copy');
+  assert.deepEqual(settingsOf(ed.files({ version: 1, tabs: [], settings: { tabs: false } })), { tabs: false });
+  assert.equal(settingsOf(ed.files({ version: 1, tabs: [] })), undefined, 'none there, none written');
+  assert.deepEqual(Object.keys(JSON.parse(ed.files({ settings: { tabs: false } })[0].text)), ['version', 'home', 'tabs', 'settings']);
+});
+
 test('deleting the drawing on screen opens a tab with a drawing when the home tab has none', () => {
   const P = project();
   P.tabs[0].drawing = 'missing';

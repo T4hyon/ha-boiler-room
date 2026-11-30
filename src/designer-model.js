@@ -441,11 +441,14 @@
      * layout.json for a plain layout, else panel.json (without the drawings) and
      * drawings/<id>.json for each drawing (id set). A saved project is the user's own, so
      * panel.json loses the demo mark (a demo panel.json gives way to a layout file).
+     * current: the panel.json being replaced; its "settings" are kept (the panel's settings
+     * window owns them).
      */
-    files() {
+    files(current) {
       const L = this.layout();
       if (!this.project) return [{ dir: '', name: 'layout.json', text: toJson(L) }];
       const { drawings, demo, ...panel } = L;
+      if (isObj(current)) { if (Object.hasOwn(current, 'settings')) panel.settings = current.settings; else delete panel.settings; }
       return [{ dir: '', name: 'panel.json', text: toJson(panel) },
         ...Object.entries(drawings).map(([id, d]) => ({ dir: 'drawings', id, name: `${id}.json`, text: toJson(d) }))];
     }
