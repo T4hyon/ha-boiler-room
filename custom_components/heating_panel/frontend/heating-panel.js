@@ -1820,11 +1820,11 @@ aside[hidden]{display:none}
       const allOff = NAV_SETTINGS.every(([k]) => !s[k]);
       el.hidden = false;
       el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Panel settings</h2>
-${this._multi ? `<div class="sub">Navigation between tabs. The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.</div>
+${this._cfg.project ? `<div class="sub">Navigation between tabs. The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.</div>
 ${NAV_SETTINGS.map(([k, label, help]) => `<div class="row"><span class="txt"><b>${esc(label)}</b><small>${esc(help)}</small></span><button class="switch ${s[k] ? 'on' : ''}" role="switch" aria-checked="${!!s[k]}" aria-label="${esc(label)}" data-setting="${k}"></button></div>`).join('')}
-${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}
-${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : ''}`
+${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}`
     : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. The panel then reads <code>panel.json</code> instead of the layout file.</div>`}
+${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : ''}
 <div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
 <div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
     }

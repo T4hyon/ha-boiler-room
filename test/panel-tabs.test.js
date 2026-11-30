@@ -56,7 +56,8 @@ function open(cfg = {}, route = { prefix: '/heating', path: '' }) {
   const panel = new HeatingPanel();
   panel.hass = { states, user: { is_admin: true }, callWS: async (msg) => { panel.ws = msg; } };
   panel.route = route;
-  panel._setCfg({ layout: project(), bindings, ...cfg });
+  const snapshot = { layout: project(), bindings, ...cfg };
+  panel._setCfg({ project: window.HeatingPanelLib.isProject(snapshot.layout), ...snapshot });
   panel._render();
   return panel;
 }
@@ -182,6 +183,14 @@ test('setup mode and the settings window say when panel.json hides the layout fi
   const plain = open();
   plain._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
   assert.doesNotMatch(plain.$('dlg').innerHTML, /is not shown/);
+
+  // A panel.json that does not parse is still the project the integration reads.
+  const broken = open({ layout: null, project: true, layout_file: 'heating_panel/panel.json', ignored_layout_file: 'heating_panel/layout.json',
+    errors: ['heating_panel/panel.json is not valid JSON: Expecting value (line 1, column 1).'] });
+  broken._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.match(broken.$('dlg').innerHTML, notice);
+  assert.match(broken.$('dlg').innerHTML, /Saved in <code>panel\.json<\/code> for all users\./);
+  assert.doesNotMatch(broken.$('dlg').innerHTML, /is one drawing, shown as one tab/);
 });
 
 test('setup mode: one slot list for all tabs; a slot names the drawings that use it', () => {
