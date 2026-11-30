@@ -126,8 +126,7 @@ coordinates in order, for example `"via": [[300, 195]]`.
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
 | `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
-| `valve2` | `in`, `out`, rotated by `props.dir` |
-| `checkvalve` | `in`, `out`; `props.dir` rotates, `props.mirror` swaps sides before rotation |
+| `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
@@ -297,7 +296,7 @@ when the drawing has changes that you have not downloaded or copied yet.
 6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, shut-off valve, check
-valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, check valve), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

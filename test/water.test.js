@@ -18,8 +18,10 @@ test('water source variants and rotated inline fittings keep their port directio
     assert.deepEqual(HC.resolvePort(c, 'out'), { point: [164, 20 + y], dir: 'right' });
   }
   const valve = ed.addComponent('checkvalve', 10, 20);
-  ed.rotate(valve);
-  ed.mirror(valve);
+  assert.equal(D.canMirror(ed.component(valve)), false);
+  assert.equal(ed.mirror(valve), false);
+  for (let i = 0; i < 3; i++) ed.rotate(valve);
+  assert.equal(ed.component(valve).props.dir, 'up');
   assert.deepEqual(HC.resolvePort(ed.component(valve), 'in'), { point: [50, 100], dir: 'down' });
   assert.deepEqual(HC.resolvePort(ed.component(valve), 'out'), { point: [50, 20], dir: 'up' });
   const meter = ed.addComponent('meter', 10, 20);
@@ -33,6 +35,9 @@ test('water source variants and rotated inline fittings keep their port directio
   const mirrored = { type: 'valve2', x: 0, y: 0, props: { mirror: true } };
   assert.deepEqual(HC.resolvePort(mirrored, 'in'), { point: [0, 50], dir: 'left' });
   assert.equal(HC.valve2({ mirror: true }), HC.valve2());
+  assert.deepEqual(HC.resolvePort({ type: 'checkvalve', x: 0, y: 0, props: { mirror: true } }, 'in'), { point: [0, 40], dir: 'left' });
+  assert.equal(HC.checkvalve({ mirror: true }), HC.checkvalve());
+  assert.deepEqual(HC.resolvePort({ type: 'checkvalve', x: 0, y: 0, props: { dir: 'left' } }, 'in'), { point: [80, 40], dir: 'right' });
 });
 
 test('sources draw an English default name that props.label replaces', () => {
@@ -54,7 +59,7 @@ test('optional active animates the internal stub of sources and check valves; de
   assert.doesNotMatch(HC.watersource({ kind: 'well', pumpOn: true, active: false }), live);
   assert.doesNotMatch(HC.checkvalve(), live);
   assert.match(HC.checkvalve({ active: true }), live);
-  assert.match(HC.checkvalve({ active: true, mirror: true }), live);
+  assert.match(HC.checkvalve({ active: true, dir: 'left' }), live);
 });
 
 test('well pump art has no SVG ids, so identical sources can share cached art', () => {

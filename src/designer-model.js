@@ -104,7 +104,7 @@
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
     valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
-    checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['mirror', 'bool', false], ['active', 'bind']],
+    checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
     watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
@@ -131,7 +131,7 @@
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
   const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'checkvalve'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();

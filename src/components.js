@@ -170,8 +170,7 @@ ${actuator('M')}
 <text x="67.5" y="19" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${known ? Math.round(pos * 100) : '–'}%</text>`);
   }
 
-  const inlineTransform = (dir, mirror, cx = 40, cy = 40) =>
-    `rotate(${pumpTurns(dir) * 90} ${cx} ${cy})${mirror ? ` translate(${2 * cx} 0) scale(-1 1)` : ''}`;
+  const inlineTransform = (dir, cx = 40, cy = 40) => `rotate(${pumpTurns(dir) * 90} ${cx} ${cy})`;
 
   /** 2-way zone valve */
   function valve2({ open = true, color = C.hot, motor = true, dir } = {}) {
@@ -222,8 +221,8 @@ ${waterStub('M22 61H154', flowing)}${sleeve(130, 61)}
 ${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}`);
   }
 
-  function checkvalve({ dir, mirror, active } = {}) {
-    return svg('0 0 80 80', `<g transform="${inlineTransform(dir, mirror)}">
+  function checkvalve({ dir, active } = {}) {
+    return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
 ${waterStub('M0 40H80', !!active)}
 <path d="M22 26V54L54 40Z" fill="#254658" ${VSTROKE}/><path d="M55 25V55" ${VSTROKE}/>
 <path d="M24 15H54M47 9L54 15L47 21" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -243,7 +242,7 @@ ${waterStub('M0 40H80', !!active)}
     const tagX = vertical ? 130 : 35, tagY = vertical ? 71 : 116;
     const tag = (day, value, bx, by) => waterChip(bx, by, 92, `${day} · ${num(value) ? day === 'Today' ? `${f(value * 1000, 0)} L` : `${f(value, 2)} m³` : '–'}`);
     return svg(vertical ? '0 0 256 190' : '0 0 190 160', `
-<g transform="${inlineTransform(dir, false, x, y)}">
+<g transform="${inlineTransform(dir, x, y)}">
 ${waterStub(`M${x - 95} ${y}H${x + 95}`, live)}${sleeve(x - 55, y)}${sleeve(x + 55, y)}
 </g>
 <circle cx="${x}" cy="${y}" r="52" fill="#495361" stroke="#8590a0"/>
@@ -864,9 +863,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
     } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
-      if (type === 'checkvalve' && p.mirror != null && typeof p.mirror !== 'boolean') return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
-      if (type === 'checkvalve' && p.mirror) { px = 80 - px; dir = opposite(dir); }
       if (meter && meterVertical(p.dir)) {
         [px, py] = [66, px];
         if (turns === 3) py = 190 - py;
