@@ -14,6 +14,7 @@ import tempfile
 import types
 import unittest
 from enum import Enum
+from functools import wraps
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,6 +106,17 @@ def websocket_command(schema):
     return decorate
 
 
+def require_admin(fn):
+    @wraps(fn)
+    async def guarded(hass, connection, msg):
+        if not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Admin required")
+            return
+        return await fn(hass, connection, msg)
+
+    return guarded
+
+
 def async_register_command(hass, handler):
     hass.ws_commands[handler.ws_type] = handler
 
@@ -157,7 +169,7 @@ class ConfigEntry:
             self._on_unload.pop()()
 
 
-_module("voluptuous", Required=lambda key: key, Optional=lambda key: key, Any=lambda *a: a)
+_module("voluptuous", Required=lambda key: key, Optional=lambda key, **kw: key, Any=lambda *a: a, In=lambda choices: choices)
 _module("homeassistant")
 _module("homeassistant.components")
 _module(
@@ -172,7 +184,7 @@ _module("homeassistant.components.http", StaticPathConfig=lambda *a: a)
 _module(
     "homeassistant.components.websocket_api",
     websocket_command=websocket_command,
-    require_admin=_identity,
+    require_admin=require_admin,
     async_response=_identity,
     async_register_command=async_register_command,
     event_message=lambda msg_id, event: {"id": msg_id, "type": "event", "event": event},
@@ -182,6 +194,7 @@ _module("homeassistant.exceptions", HomeAssistantError=type("HomeAssistantError"
 _module("homeassistant.core", HomeAssistant=HomeAssistant, ServiceCall=ServiceCall, callback=_identity)
 _module("homeassistant.helpers")
 _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda domain: None)
+_module("homeassistant.helpers.entity_registry", async_get=lambda hass: types.SimpleNamespace(async_get=hass.registered_entities.get))
 _module("homeassistant.helpers.event", async_track_time_interval=lambda hass, action, interval: lambda: None)
 _module("homeassistant.helpers.typing", ConfigType=dict)
 _module(
@@ -265,12 +278,15 @@ class FakeConnection:
         self.results = []
         self.errors = []
         self.allow_errors = False
+        self.user = types.SimpleNamespace(is_admin=True)
+        self.last_result = None
 
     def send_message(self, msg):
         self.events.append(msg["event"])
 
     def send_result(self, msg_id, result=None):
         self.results.append(msg_id)
+        self.last_result = result
 
     def send_error(self, msg_id, code, message):
         if not self.allow_errors:
@@ -289,6 +305,8 @@ def _make_hass(config_dir: str):
     hass.data = {}
     hass.signals = {}
     hass.storage = {}
+    hass.states = {}
+    hass.registered_entities = {}
     hass.ws_commands = {}
     hass.panel_removals = 0
     hass.config = types.SimpleNamespace(
@@ -319,6 +337,104 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
 
     async def update_options(self, options):
         await asyncio.gather(*self.hass.config_entries.async_update_entry(self.entry, options))
+
+    async def transfer(self, command, **msg):
+        conn = FakeConnection()
+        await self.hass.ws_commands[f"heating_panel/{command}"](self.hass, conn, {"id": 1, **msg})
+        return conn.last_result
+
+    async def test_partial_export_import_with_shared_drawings_and_missing_links(self):
+        mgr = self.hass.data[DOMAIN]
+        panel = json.loads(mgr.project_path.read_text())
+        panel["tabs"].append({"id": "another", "drawing": "water", "title": "Water again"})
+        mgr.project_path.write_text(json.dumps(panel))
+        library = mgr.project_path.parent / "drawings"
+        draft = {"version": 1, "width": 100, "height": 100, "components": [
+            {"id": "sensor", "type": "sensor", "props": {"t": {"avg": ["$inside", {"$": "outside"}]}}, "more": "detail"}
+        ], "chips": [["chip", "Chip"]], "pipes": [{"kind": "water", "t": "$ignored", "active": "$active"}]}
+        (library / "draft.json").write_text(json.dumps(draft))
+        for slot in ("inside", "outside", "detail", "chip", "active", "ignored", "orphan"):
+            await mgr.async_set_binding(slot, f"sensor.{slot}")
+
+        all_drawings = await self.transfer("export", kind="project", include_bindings=False)
+        self.assertIn("draft", all_drawings["drawings"])
+        self.assertNotIn("bindings", all_drawings)
+        selected = await self.transfer("export", kind="project", include_bindings=True, tabs=["water"], drawings=["draft"])
+        self.assertEqual([tab["id"] for tab in selected["panel"]["tabs"]], ["water"])
+        self.assertNotIn("home", selected["panel"])
+        self.assertEqual(set(selected["drawings"]), {"water", "draft"})
+        self.assertEqual(set(selected["bindings"]), {"inside", "outside", "detail", "chip", "active"})
+        water = await self.transfer("export", kind="project", drawings=["water"], include_bindings=False)
+        self.assertEqual([tab["id"] for tab in water["panel"]["tabs"]], ["water", "another"])
+
+        self.hass.states["sensor.inside"] = object()
+        self.hass.registered_entities["sensor.outside"] = object()
+        selected["bindings"]["detail"] = "sensor.new_detail"
+        selected["drawings"]["water"]["title"] = "Changed drawing"
+        preview = await self.transfer("import", bundle=selected, mode="replace")
+        self.assertIn("another", preview["tabs"]["remove"])
+        self.assertEqual(preview["drawings"]["overwrite"], ["water"])
+        self.assertEqual(preview["bindings"]["overwrite"], [
+            {"slot": "detail", "before": "sensor.detail", "after": "sensor.new_detail"}
+        ])
+        self.assertEqual({row["slot"] for row in preview["missing_entities"]}, {"detail", "chip", "active"})
+        self.assertEqual(mgr.bindings["detail"], "sensor.detail")
+        self.assertTrue((library / "heating.json").exists())
+        await self.transfer("import", bundle=selected, mode="replace", token=preview["token"])
+        self.assertFalse((library / "heating.json").exists())
+        self.assertEqual(mgr.layout["drawings"]["water"]["title"], "Changed drawing")
+        self.assertEqual(mgr.bindings["detail"], "sensor.new_detail")
+        self.assertEqual(mgr.bindings["orphan"], "sensor.orphan")
+        self.assertEqual(mgr.bindings, (await mgr._store.async_load())["bindings"])
+
+        preview = await self.transfer("import", bundle=all_drawings, mode="merge")
+        self.assertIn("another", preview["tabs"]["add"])
+        self.assertIn("heating", preview["drawings"]["add"])
+        self.assertEqual(preview["bindings"], {"add": [], "overwrite": [], "remove": []})
+        await self.transfer("import", bundle=all_drawings, mode="merge", token=preview["token"])
+        self.assertEqual(mgr.bindings["detail"], "sensor.new_detail")
+        self.assertTrue((library / "heating.json").exists())
+
+    async def test_links_transfer_guards_admin_and_rejects_stale_preview(self):
+        mgr = self.hass.data[DOMAIN]
+        conn = FakeConnection()
+        conn.allow_errors = True
+        conn.user.is_admin = False
+        for command in ("transfer_catalog", "export", "import"):
+            await self.hass.ws_commands[f"heating_panel/{command}"](self.hass, conn, {"id": 1})
+        self.assertEqual([error[1] for error in conn.errors], ["unauthorized"] * 3)
+        self.assertFalse(conn.results)
+
+        await mgr.async_set_binding("slot", "sensor.a")
+        bundle = await self.transfer("export", kind="bindings", include_bindings=False)
+        self.assertEqual(bundle, {"format": "heating_panel.bindings", "bindings": {"slot": "sensor.a"}})
+        await mgr.async_set_binding("other", "sensor.b")
+        preview = await self.transfer("import", bundle=bundle, mode="replace")
+        self.assertEqual(preview["bindings"]["remove"], [{"slot": "other", "before": "sensor.b", "after": None}])
+        await mgr.async_set_binding("other", "sensor.c")
+        conn.user.is_admin = True
+        await self.hass.ws_commands["heating_panel/import"](self.hass, conn, {
+            "id": 2, "bundle": bundle, "mode": "replace", "token": preview["token"]
+        })
+        self.assertIn("Preview the import again", conn.errors[-1][2])
+        self.assertEqual(mgr.bindings["other"], "sensor.c")
+        before = mgr.project_path.read_bytes()
+        preview = await self.transfer("import", bundle=bundle, mode="replace")
+        await self.transfer("import", bundle=bundle, mode="replace", token=preview["token"])
+        self.assertEqual(mgr.bindings, {"slot": "sensor.a"})
+        self.assertEqual(mgr.project_path.read_bytes(), before)
+
+    async def test_invalid_bundle_preview_refuses_bad_drawing_ids(self):
+        mgr = self.hass.data[DOMAIN]
+        bundle = await self.transfer("export", kind="project", include_bindings=False)
+        bundle["drawings"]["../escape"] = bundle["drawings"]["water"]
+        conn = FakeConnection()
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/import"](self.hass, conn, {
+            "id": 1, "bundle": bundle, "mode": "replace"
+        })
+        self.assertIn("Invalid drawing ID", conn.errors[-1][2])
+        self.assertFalse((mgr.project_path.parent / "escape.json").exists())
 
     async def test_options_reload_keeps_the_route_and_updates_open_panels(self):
         conn = FakeConnection()

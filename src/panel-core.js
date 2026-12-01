@@ -484,6 +484,12 @@
 .switch:after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .2s}
 .switch.on{background:var(--hp-accent)} .switch.on:after{left:19px}
 .dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px} .dlg .warn{font-size:12px;color:#ffd27a;margin-top:8px}
+.transfer fieldset{margin:12px 0;padding:8px 12px;border:1px solid rgba(127,127,127,.5);border-radius:8px;min-width:0}
+.transfer label{display:block;margin:6px 0}.transfer select{max-width:100%;font:inherit}
+.transfer label.file{display:inline-flex;align-items:center}.transfer .file input{position:absolute;width:1px;height:1px;opacity:0}
+.transfer .file:focus-within{outline:2px solid currentColor}.transfer .file:has(:disabled){opacity:.5;cursor:default}
+.transfer ul{padding-inline-start:20px}.transfer li,.transfer label,.transfer .warn{overflow-wrap:anywhere}
+.transfer .choices{max-height:160px;overflow:auto}.transfer button:disabled{opacity:.5;cursor:default}
 .title{font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icon-btn{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}
 .icon-btn:hover{background:rgba(255,255,255,.08)} .icon-btn svg{width:22px;height:22px;fill:currentColor}
@@ -557,7 +563,7 @@ aside[hidden]{display:none}
       this.$ = (id) => this.shadowRoot.getElementById(id);
       this.shadowRoot.addEventListener('click', (e) => this._onClick(e));
       this.shadowRoot.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && this._settingsOpen) { this._settingsOpen = false; return this._renderDialog(); }
+        if (e.key === 'Escape' && this._settingsOpen) return this._closeSettings();
         if (e.key !== 'Enter' && e.key !== ' ') return;
         const comp = e.composedPath().find((n) => n.classList && n.classList.contains('link'));
         if (!comp) return;
@@ -566,6 +572,7 @@ aside[hidden]{display:none}
         const link = this._linkOf(c);
         if (link) this._go(link, { via: true });
       });
+      this.shadowRoot.addEventListener('change', (e) => this._transferChange(e.target));
       this.shadowRoot.addEventListener('input', (e) => {
         if (e.target.id === 'q') { this._q = e.target.value; this._renderPickList(); }
         if (e.target.id === 'all') { this._all = e.target.checked; this._renderPickList(); }
@@ -814,9 +821,20 @@ aside[hidden]{display:none}
       });
     }
 
-    /** Settings window (admin): which ways of navigating between tabs are on. */
-    _renderDialog() {
+    _closeSettings() {
+      if (this._transfer?.busy) return;
+      this._settingsOpen = false;
+      this._transfer = null;
+      this._renderDialog();
+    }
+
+    /** Settings window (admin): navigation and portable backups. */
+    _renderDialog(force = false) {
       const el = this.$('dlg');
+      if (this._transfer && this._settingsOpen) {
+        if (force) this._renderTransfer(el);
+        return;
+      }
       if (!this._settingsOpen) { el.hidden = true; el.innerHTML = ''; return; }
       const s = this._settings, n = this._views.length;
       const allOff = NAV_SETTINGS.every(([k]) => !s[k]);
@@ -828,8 +846,118 @@ ${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is
     : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. The panel then reads <code>panel.json</code> instead of the layout file.</div>`}
 ${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : ''}
 <div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
-<div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
+<div class="foot"><button class="pill" data-action="transfer">Export &amp; import</button><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
     }
+
+    _renderTransfer(el) {
+      const t = this._transfer;
+      const disabled = t.busy ? ' disabled' : '';
+      const choices = (kind) => (t.catalog?.[kind] || []).map(({ id, title }) =>
+        `<label><input type="checkbox" data-transfer-kind="${kind}" value="${esc(id)}"${t[kind].has(id) ? ' checked' : ''}${disabled}> ${esc(title || id)} (${esc(id)})</label>`).join('');
+      const preview = t.preview;
+      const rows = [];
+      if (preview) {
+        if (preview.tab_order?.length) rows.push(`<li><b>New tab order:</b> ${preview.tab_order.map(esc).join(', ')}</li>`);
+        for (const [kind, label] of [['tabs', 'Tabs'], ['drawings', 'Drawings'], ['bindings', 'Links'], ['panel', 'Panel settings and metadata']]) {
+          for (const [action, verb] of [['add', 'add'], ['overwrite', 'overwrite (conflicts)'], ['remove', 'remove']]) {
+            const entries = preview[kind][action];
+            if (!entries.length) continue;
+            rows.push(`<li><b>${label} to ${verb}:</b> ${entries.map((item) => esc(kind === 'bindings'
+              ? `${item.slot}: ${item.before || 'unassigned'} → ${item.after || 'unassigned'}` : item)).join('; ')}</li>`);
+          }
+        }
+      }
+      el.hidden = false;
+      el.innerHTML = `<div class="dlg transfer" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Export &amp; import</h2>
+<fieldset><legend>Export</legend>
+${t.catalog ? `<label>Project scope <select id="transfer-scope"${disabled}><option value="all">Whole project</option><option value="partial"${t.partial ? ' selected' : ''}>Selected tabs and drawings</option></select></label>
+${t.partial ? `<div class="sub">Selecting a tab includes its drawing. Selecting a drawing includes all its tabs.</div><div class="choices"><b>Tabs</b>${choices('tabs')}<b>Drawings</b>${choices('drawings')}</div>` : ''}
+<label><input type="checkbox" id="transfer-links"${t.links ? ' checked' : ''}${disabled}> Include entity links</label>
+<button class="pill" data-action="export-project"${disabled}>Download project</button>` : ''}
+<button class="pill" data-action="export-bindings"${disabled}>Download links only</button></fieldset>
+<fieldset><legend>Import</legend><label class="pill file"><input type="file" id="transfer-file" accept=".json,application/json"${disabled}> Choose JSON file</label>
+<div class="sub">${t.file ? `Selected: ${esc(t.file.name)}` : 'Choose a project bundle or bindings.json.'}</div>
+<label>Import mode <select id="transfer-mode"${disabled}><option value="merge">Add / merge</option><option value="replace"${t.mode === 'replace' ? ' selected' : ''}>Replace</option></select></label>
+<div class="sub">${t.mode === 'merge' ? 'Keep items not in the file; overwrite conflicting tabs, drawings and links listed in the preview.' : 'Replace the project or links from the file. Check what will be removed before applying.'}</div>
+<button class="pill" data-action="preview-import"${t.file && !t.busy ? '' : ' disabled'}>Preview import</button>
+${preview ? `<div aria-live="polite"><h3>Import preview</h3>${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No tabs, drawings, settings or links will change.</p>'}
+${preview.missing_entities.length ? `<div class="warn"><b>Missing on this Home Assistant (links will be kept):</b><ul>${preview.missing_entities.map(({ slot, entity_id }) => `<li>${esc(slot)} → ${esc(entity_id)}</li>`).join('')}</ul></div>` : ''}
+<button class="pill primary" data-action="apply-import"${disabled}>Apply ${t.mode === 'merge' ? 'merge' : 'replacement'}</button></div>` : ''}</fieldset>
+${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || t.message ? `<p role="status">${esc(t.busy ? 'Working…' : t.message)}</p>` : ''}
+<div class="foot"><button class="pill primary" data-action="transfer-back"${disabled}>Back to settings</button></div></div>`;
+    }
+
+    _transferChange(input) {
+      const t = this._transfer;
+      if (!t || t.busy) return;
+      const kind = input.dataset.transferKind;
+      if (kind) t[kind][input.checked ? 'add' : 'delete'](input.value);
+      if (input.id === 'transfer-links') t.links = input.checked;
+      if (input.id === 'transfer-scope') {
+        t.partial = input.value === 'partial';
+        this._renderDialog(true);
+        this.$('transfer-scope')?.focus();
+      }
+      if (input.id === 'transfer-mode' || input.id === 'transfer-file') {
+        if (input.id === 'transfer-mode') t.mode = input.value;
+        else t.file = input.files[0];
+        t.preview = null; t.error = ''; t.message = '';
+        this._renderDialog(true);
+        this.$(input.id)?.focus();
+      }
+    }
+
+    async _transferAction(action) {
+      if (!this._isAdmin || this._transfer?.busy) return;
+      const ws = (command, args = {}) => this._hass.callWS({ type: `heating_panel/${command}`, ...args });
+      if (action === 'transfer-back') { this._transfer = null; return this._renderDialog(); }
+      if (action === 'transfer') {
+        this._transfer = { tabs: new Set(), drawings: new Set(), mode: 'merge' };
+      }
+      const t = this._transfer;
+      if (!t) return;
+      t.busy = true; t.error = ''; t.message = '';
+      this._renderDialog(true);
+      try {
+        if (action === 'transfer') t.catalog = await ws('transfer_catalog');
+        if (action.startsWith('export-')) {
+          const kind = action === 'export-project' ? 'project' : 'bindings';
+          const args = { kind, include_bindings: kind === 'project' && !!t.links };
+          if (kind === 'project' && t.partial) {
+            args.tabs = [...t.tabs]; args.drawings = [...t.drawings];
+          }
+          const result = await ws('export', args);
+          const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2) + '\n'], { type: 'application/json' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = kind === 'project' ? 'heating-panel-project.json' : 'bindings.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        if (action === 'preview-import' && t.file) {
+          t.preview = null;
+          t.bundle = JSON.parse(await t.file.text());
+          t.preview = await ws('import', { bundle: t.bundle, mode: t.mode });
+        }
+        if (action === 'apply-import' && t.preview) {
+          const { token } = t.preview;
+          t.preview = null;
+          await ws('import', { bundle: t.bundle, mode: t.mode, token });
+          t.file = null;
+          t.message = 'Import applied.';
+          t.catalog = null; t.tabs.clear(); t.drawings.clear();
+          t.catalog = await ws('transfer_catalog');
+        }
+      } catch (e) {
+        t.error = e.message || e.code || String(e);
+      } finally {
+        t.busy = false;
+        this._renderDialog(true);
+        const next = action === 'preview-import' && t.preview ? 'apply-import' : action;
+        this.$('dlg').querySelector(`button[data-action="${next}"]:not(:disabled)`)?.focus();
+      }
+    }
+
     /** Notice (HTML) when panel.json hides the layout file next to it, else ''. */
     _ignoredNotice() {
       const f = this._cfg && this._cfg.ignored_layout_file;
@@ -1132,10 +1260,11 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         if (act === 'back') { this._pick = null; return this._renderSide(); }
         if (act === 'all') { this._sel = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
         if (act === 'settings') { this._settingsOpen = true; return this._renderDialog(); }
-        if (act === 'settings-close') { this._settingsOpen = false; return this._renderDialog(); }
+        if (act === 'settings-close') return this._closeSettings();
+        if (['transfer', 'transfer-back', 'export-project', 'export-bindings', 'preview-import', 'apply-import'].includes(act)) return this._transferAction(act);
       }
       const dlg = this.$('dlg');
-      if (this._settingsOpen && path[0] === dlg) { this._settingsOpen = false; return this._renderDialog(); }
+      if (this._settingsOpen && path[0] === dlg) return this._closeSettings();
       const sw = pick('setting'); if (sw) return this._setSetting(sw.dataset.setting, !this._settings[sw.dataset.setting]);
       const tab = pick('view'); if (tab) return this._go(tab.dataset.view);
       const back = pick('back'); if (back) return this._back(+back.dataset.back || 1);

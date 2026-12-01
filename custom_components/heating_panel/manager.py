@@ -10,14 +10,17 @@ Two ways to store what the panel shows, in the folder of the configured layout f
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-import re
 import shutil
 from pathlib import Path
+from stat import S_IMODE
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
@@ -35,17 +38,21 @@ from .const import (
     STORAGE_VERSION,
 )
 from .sim import HeatingSim
+from .transfer import (
+    BINDINGS_FORMAT,
+    PROJECT_FORMAT,
+    SAFE_ID,
+    ProjectError,
+    catalog,
+    export_project,
+    plan_import,
+    validate_bundle,
+)
 
 _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 PROJECT_FILE = "panel.json"
 DRAWINGS_DIR = "drawings"
-# Drawing and tab ids: also file names and address parts, so no dots or slashes.
-SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
-
-
-class ProjectError(Exception):
-    """A project file operation that cannot be done; the message is for the user."""
 
 
 def _json_error(name: str, err: json.JSONDecodeError) -> str:
@@ -54,9 +61,19 @@ def _json_error(name: str, err: json.JSONDecodeError) -> str:
 
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    _replace_bytes(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode())
+
+
+def _replace_bytes(path: Path, data: bytes) -> None:
+    tmp = NamedTemporaryFile(dir=path.parent, delete=False)
+    staging = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(data)
+        staging.chmod(S_IMODE(path.stat().st_mode) if path.exists() else 0o644)
+        staging.replace(path)
+    finally:
+        staging.unlink(missing_ok=True)
 
 
 def _valid_settings(saved: Any) -> dict[str, bool]:
@@ -78,6 +95,7 @@ class PanelManager:
         self.layout_ignored = False
         self.sim: HeatingSim | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._write_lock = asyncio.Lock()
 
     # ---------------------------------------------------------------- paths
     @property
@@ -106,7 +124,7 @@ class PanelManager:
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         self.bindings = dict((stored or {}).get("bindings", {}))
-        if self.sim is not None and not self.bindings:
+        if self.sim is not None and stored is None:
             # first start with the simulator: pre-assign the simulated entities
             self.bindings = await self.hass.async_add_executor_job(
                 lambda: json.loads((HERE / "sim_bindings.json").read_text(encoding="utf-8"))
@@ -116,8 +134,9 @@ class PanelManager:
 
     async def async_load_layout(self) -> None:
         """Reload the project or layout file and notify open panels."""
-        await self._async_read_layout()
-        self.notify()
+        async with self._write_lock:
+            await self._async_read_layout()
+            self.notify()
 
     async def _async_read_layout(self) -> None:
         """Read panel.json, or the layout file when there is no project or only the demo."""
@@ -169,7 +188,7 @@ class PanelManager:
         tabs = project.get("tabs")
         for tab in tabs if isinstance(tabs, list) else []:
             ref = tab.get("drawing") if isinstance(tab, dict) else None
-            if not isinstance(ref, str) or not SAFE_ID.match(ref) or ref in drawings:
+            if not isinstance(ref, str) or not SAFE_ID.fullmatch(ref) or ref in drawings:
                 continue
             path = self.project_path.parent / DRAWINGS_DIR / f"{ref}.json"
             name = str(Path(self.project_file).parent / DRAWINGS_DIR / f"{ref}.json")
@@ -185,16 +204,23 @@ class PanelManager:
 
     # ---------------------------------------------------------------- bindings
     async def async_set_binding(self, slot: str, entity_id: str | None) -> None:
-        if entity_id:
-            self.bindings[slot] = entity_id
-        else:
-            self.bindings.pop(slot, None)
-        await self._save()
-        self.notify()
+        async with self._write_lock:
+            if entity_id:
+                self.bindings[slot] = entity_id
+            else:
+                self.bindings.pop(slot, None)
+            await self._save()
+            self.notify()
 
     # ---------------------------------------------------------------- panel settings
     async def async_set_settings(self, changes: dict[str, bool]) -> None:
         """Change navigation settings (known keys only) in panel.json and notify open panels."""
+        async with self._write_lock:
+            await self._async_write_settings(changes)
+            await self._async_read_layout()
+            self.notify()
+
+    async def _async_write_settings(self, changes: dict[str, bool]) -> None:
         changes = {k: bool(v) for k, v in changes.items() if k in DEFAULT_SETTINGS}
         if not self.is_project:
             raise ProjectError(
@@ -213,7 +239,140 @@ class PanelManager:
             _write_json(self.project_path, project)
 
         await self.hass.async_add_executor_job(_write)
-        await self.async_load_layout()
+
+    # ---------------------------------------------------------------- transfer
+    def _read_library(self, *, importing: bool = False) -> tuple[dict, dict]:
+        """Read the current project as files, including unreferenced drawings."""
+        folder = self.project_path.parent / DRAWINGS_DIR
+        drawings = {}
+        panel = self._read_transfer_json(self.project_path) if self.project_path.exists() else {}
+        plain = self.layout_path != self.project_path and self.layout_path.exists() and (
+            not panel or panel.get("demo") is True
+        )
+        if importing or not plain:
+            if folder.is_symlink():
+                raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
+            for path in sorted(folder.glob("*.json")):
+                if SAFE_ID.fullmatch(path.stem):
+                    drawings[path.stem] = self._read_transfer_json(path)
+        if plain:
+            drawing = self._read_transfer_json(self.layout_path)
+            key = "main"
+            while key.casefold() in {item.casefold() for item in drawings}:
+                key += "_"
+            panel = {k: drawing[k] for k in ("header", "slots") if k in drawing}
+            panel.update(version=1, tabs=[{"id": "main", "drawing": key, "title": drawing.get("title") or "Main"}])
+            drawings[key] = {k: v for k, v in drawing.items() if k not in ("header", "slots")}
+        panel.pop("drawings", None)
+        if panel:
+            validate_bundle({"format": PROJECT_FORMAT, "panel": panel, "drawings": drawings})
+        return panel, drawings
+
+    @staticmethod
+    def _read_transfer_json(path: Path) -> dict:
+        if path.is_symlink() or not path.is_file():
+            raise ProjectError(f"{path.name} must be a regular file for project transfer.")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, RecursionError) as err:
+            raise ProjectError(f"Cannot read {path.name}: {err}") from err
+        if not isinstance(data, dict):
+            raise ProjectError(f"{path.name} must contain a JSON object.")
+        return data
+
+    async def async_transfer_catalog(self) -> dict:
+        async with self._write_lock:
+            panel, drawings = await self.hass.async_add_executor_job(self._read_library)
+            return catalog(panel, drawings)
+
+    async def async_export(self, kind: str, tabs: list | None, drawing_ids: list | None,
+                           include_bindings: bool) -> dict:
+        async with self._write_lock:
+            if kind == "bindings":
+                bundle = {"format": BINDINGS_FORMAT, "bindings": dict(self.bindings)}
+            else:
+                panel, drawings = await self.hass.async_add_executor_job(self._read_library)
+                if not panel:
+                    raise ProjectError("There is no project or layout to export.")
+                bundle = export_project(panel, drawings, self.bindings, tabs=tabs,
+                                        drawing_ids=drawing_ids, include_bindings=include_bindings)
+            validate_bundle(bundle)
+            return bundle
+
+    async def async_import(self, bundle: dict, mode: str, token: str | None = None) -> dict:
+        async with self._write_lock:
+            validate_bundle(bundle)
+            project = bundle["format"] == PROJECT_FORMAT
+            panel, drawings = await self.hass.async_add_executor_job(lambda: self._read_library(importing=True)) if project else ({}, {})
+            # Keep registered entities that are not currently providing a state (e.g. unloaded).
+            registry = entity_registry.async_get(self.hass)
+
+            def exists(entity_id: str) -> bool:
+                return self.hass.states.get(entity_id) is not None or registry.async_get(entity_id) is not None
+
+            next_panel, next_drawings, next_bindings, preview = plan_import(
+                bundle, mode, panel, drawings, self.bindings, exists
+            )
+            if token is None:
+                return preview
+            if token != preview["token"]:
+                raise ProjectError("The import or target changed. Preview the import again before applying it.")
+            originals = await self.hass.async_add_executor_job(
+                self._write_import_files, next_panel, next_drawings, drawings.keys() - next_drawings.keys()
+            ) if project else {}
+            try:
+                if next_bindings != self.bindings:
+                    await self._store.async_save({"bindings": next_bindings})
+                    self.bindings = next_bindings
+            except Exception:
+                await self.hass.async_add_executor_job(self._restore_files, originals)
+                raise
+            if project:
+                await self._async_read_layout()
+            self.notify()
+            return preview
+
+    def _write_import_files(self, panel: dict, drawings: dict, removed: set[str]) -> dict:
+        folder = self.project_path.parent / DRAWINGS_DIR
+        if folder.is_symlink():
+            raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
+        names = {path.name.casefold(): path.name for path in folder.iterdir()} if folder.exists() else {}
+        changes = {}
+        for key in sorted(drawings.keys() | removed):
+            name = f"{key}.json"
+            if names.setdefault(name.casefold(), name) != name:
+                raise ProjectError(f"Drawing file {name} has a name that differs only in case from another file.")
+            changes[folder / name] = drawings.get(key)
+        changes[self.project_path] = panel
+        originals = {}
+        for path, value in list(changes.items()):
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ProjectError(f"{path.name} must be a regular file for project transfer.")
+            data = path.read_bytes() if path.exists() else None
+            if (data is None and value is None) or (data is not None and json.loads(data) == value):
+                del changes[path]
+            else:
+                originals[path] = data
+        applied = {}
+        try:
+            for path, value in changes.items():
+                if value is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _write_json(path, value)
+                applied[path] = originals[path]
+        except (OSError, ValueError):
+            self._restore_files(applied)
+            raise
+        return applied
+
+    @staticmethod
+    def _restore_files(originals: dict) -> None:
+        for path, data in reversed(list(originals.items())):
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                _replace_bytes(path, data)
 
     async def _save(self) -> None:
         await self._store.async_save({"bindings": self.bindings})
