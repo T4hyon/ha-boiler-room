@@ -292,6 +292,7 @@ coordinates in order, for example `"via": [[300, 195]]`.
 Tank fractions run from 0 to 1, measured from the top for left/right ports and from the
 left for top/bottom ports. Both named and inline fractional ports follow the rounded body.
 For named ports, choose a key starting with a letter, followed by letters, digits, `_` or `-`.
+`avg`, `all`, `any` and `tc` are reserved for binding expressions and cannot name a port.
 A pipe can use `buffer.port.flow` even if you later change `props.ports.flow.side` or `.at`.
 The optional `label` and `direction` (`"in"` or `"out"`, relative to the tank) appear at the
 nozzle in both the editor and the panel. They do not control pipe flow or routing.
@@ -504,9 +505,11 @@ file ask first when the drawing has changes that you have not downloaded or copi
      <kbd>Alt</kbd> for a single 1 px step. You can still type any value; a decimal comma works too.
    - Tank ports: click a nozzle or choose it under *Ports* to change its side, position,
      label or flow arrow. Use *Add port* to place a new nozzle without wiring it first.
-     Drag a nozzle around the tank edge to move it; attached pipes follow. The drag uses
-     the grid when *Snap* is on and rounds the resulting fraction to three decimal places
-     by default. To remove a named port, disconnect its pipes first.
+     Drag a nozzle around the tank edge to move it; attached pipes follow. With *Snap* on,
+     drags and grid steps keep the nozzle exactly on a grid line, so straight pipes stay
+     straight. Drags with *Snap* off, 1 px steps and typed positions are rounded to three
+     decimal places by default; the position fields show the rounded value. To remove a
+     named port, disconnect its pipes first.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
      style) up or down on the drawing; it snaps to the grid unless *Snap* is off.

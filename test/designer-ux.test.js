@@ -193,22 +193,22 @@ test('tank heater height and pipe ends on tank sides step on the grid', () => {
 
   const pump = ed.addComponent('pump', 400, 200);
   const i = ed.connect(`${pump}.in`, `${tank}.right@0.33`);
-  assert.equal(ed.sideEnd(i, 'from'), null, 'a fixed port is not a side end');
-  const s = ed.sideEnd(i, 'to');
+  assert.equal(ed.tankPort(ed.pipes[i].from), null, 'a fixed port is not a tank connection');
+  const s = ed.tankPort(ed.pipes[i].to);
   assert.equal(s.side, 'right');
   assert.deepEqual(s.spec, { kind: 'frac', def: 0.33, origin: 105, span: 300 });
-  ed.stepSideEnd(i, 'to', 1);
-  assert.ok(near(ed.resolveRef(ed.pipes[i].to).point[1], 210));
-  ed.stepSideEnd(i, 'to', -1, { pixel: true });
-  assert.ok(near(ed.resolveRef(ed.pipes[i].to).point[1], 209));
-  assert.ok(/^tank_1\.right@0\.\d+$/.test(ed.pipes[i].to));
-  assert.equal(ed.setSideEnd(i, 'to', 0.5), true);
-  assert.equal(ed.pipes[i].to, `${tank}.right@0.5`);
+  const ref = ed.stepTankPort(s.ref, 1);
+  assert.equal(ed.pipes[i].to, ref, 'stepping names the nozzle and keeps the pipe on it');
+  assert.ok(near(ed.resolveRef(ref).point[1], 210));
+  ed.stepTankPort(ref, -1, { pixel: true });
+  assert.equal(ed.tankPort(ref).at, 0.347, 'a 1 px step is rounded to the display precision');
+  assert.equal(ed.editTankPort(ref, { at: 0.5 }), ref);
+  assert.equal(ed.tankPort(ref).at, 0.5);
 
   const j = ed.connect(`${pump}.out`, `${tank}.top@0.5`);
-  const top = ed.sideEnd(j, 'to');
+  const top = ed.tankPort(ed.pipes[j].to);
   assert.deepEqual([top.spec.origin, top.spec.span], [130, 150], 'top and bottom run along the width');
-  ed.stepSideEnd(j, 'to', 1);
+  ed.stepTankPort(top.ref, 1);
   assert.ok(near(ed.resolveRef(ed.pipes[j].to).point[0], 210));
 });
 

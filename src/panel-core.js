@@ -276,9 +276,9 @@
         if (x.lt !== undefined) v = v < x.lt;
         return v;
       }
-      if (x.avg) { const a = resolveBinding(x.avg, val).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
-      if (x.all) return resolveBinding(x.all, val).every(Boolean);
-      if (x.any) return resolveBinding(x.any, val).some(Boolean);
+      if (Array.isArray(x.avg)) { const a = resolveBinding(x.avg, val).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
+      if (Array.isArray(x.all)) return resolveBinding(x.all, val).every(Boolean);
+      if (Array.isArray(x.any)) return resolveBinding(x.any, val).some(Boolean);
       if (x.tc) return HC.tempColor(resolveBinding(x.tc, val));
       return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, resolveBinding(v, val)]));
     }

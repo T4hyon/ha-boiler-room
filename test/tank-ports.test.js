@@ -72,10 +72,10 @@ test('dragging across a shoulder changes side, reroutes attached pipes and suppo
   assert.equal(ed.tankPort(ref).at, 0.4);
   assert.equal(ed.dragTankPort(ref, [270, 95]), ref);
   assert.equal(ed.tankPort(ref).side, 'top');
-  assert.equal(ed.tankPort(ref).at, 0.267);
+  assert.equal(ed.tankPort(ref).at, 0.266666666667);
   assert.equal(ed.resolveRef(ref).dir, 'up');
   assert.ok(ed.resolveRef(ref).point[1] > 90, 'port is on the rounded shoulder rather than the bounding box');
-  assert.ok(Math.abs(ed.resolveRef(ref).point[0] - 270) < 0.1, 'snapped to the grid within fractional precision');
+  assert.ok(Math.abs(ed.resolveRef(ref).point[0] - 270) < 1e-6, 'a snapped drag stays exactly on the grid line');
   endAt(ed, 0, ref);
   endAt(ed, 1, ref);
   ed.endGesture();
@@ -96,13 +96,56 @@ test('named ports support the steppers, manual fractions, and removal when unuse
   const ed = new Editor(drawing());
   const ref = ed.addTankPort('buffer', { side: 'right', at: 0.333 });
   assert.equal(ed.stepTankPort(ref, 1), ref);
-  assert.equal(ed.tankPort(ref).at, 0.367, 'step past the current snapped line despite fraction rounding');
+  assert.equal(ed.tankPort(ref).at, 0.366666666667, 'step past the current snapped line despite fraction rounding');
   ed.editTankPort(ref, { side: 'bottom', at: 0.64172 }, { precision: 4 });
   assert.deepEqual(ed.getProp('buffer', 'ports.p1'), { side: 'bottom', at: 0.6417 });
   assert.equal(ed.resolveRef(ref).dir, 'down');
   assert.equal(ed.editTankPort(ref, { at: 2 }), null);
   assert.equal(ed.removeTankPort(ref), true);
   assert.equal(ed.getProp('buffer', 'ports'), undefined);
+});
+
+test('grid steps and snapped drags keep pipes straight; off-grid moves round to the precision', () => {
+  const ed = new Editor({
+    version: 1, width: 900, height: 500,
+    components: [{ id: 'buf', type: 'tank', x: 600, y: 100 }, { id: 'pump', type: 'pump', x: 400, y: 180 }],
+    pipes: [{ from: 'pump.out', to: 'buf.left@0.333333333333' }],
+  });
+  const straight = () => {
+    const route = ed.route(0);
+    assert.equal(route.length, 2, JSON.stringify(route));
+    assert.equal(route[0][1], ed.resolveRef(ed.pipes[0].from).point[1]);
+  };
+  const y = ed.resolveRef('pump.out').point[1];
+  const ref = ed.stepTankPort('buf.left@0.333333333333', 1);
+  assert.equal(ed.pipes[0].to, ref);
+  assert.ok(Math.abs(ed.resolveRef(ref).point[1] - y) < 1e-6);
+  straight();
+  ed.dragTankPort(ref, [631, 223]);
+  assert.ok(Math.abs(ed.resolveRef(ref).point[1] - y) < 1e-6, 'snapped drag lands on the grid line');
+  straight();
+  ed.dragTankPort(ref, [631, 213], { snap: false });
+  assert.equal(ed.tankPort(ref).at, 0.343, 'a drag with Snap off is rounded');
+  ed.stepTankPort(ref, 1);
+  assert.ok(Math.abs(ed.resolveRef(ref).point[1] - y) < 1e-6, 'a grid step from an off-grid value lands on the line');
+  straight();
+});
+
+test('binding expression names are not port ids and never break props resolution', () => {
+  const c = drawing().components[0];
+  for (const id of ['avg', 'all', 'any', 'tc']) {
+    c.props.ports = { [id]: { side: 'left', at: 0.5 } };
+    assert.equal(HC.resolvePort(c, `port.${id}`), null, id);
+    const props = Lib.resolveBinding(c.props, () => null);
+    assert.doesNotThrow(() => HC.tank(props), id);
+  }
+  c.props.ports = { avg: { side: 'left', at: 0.5 }, flow: { side: 'right', at: 0.5, label: '$name' } };
+  assert.deepEqual(Lib.resolveBinding(c.props.ports, () => 'Vorlauf'), {
+    avg: { side: 'left', at: 0.5 }, flow: { side: 'right', at: 0.5, label: 'Vorlauf' },
+  });
+  assert.equal(Lib.resolveBinding({ avg: [10, '$t'] }, () => 20), 15, 'array expressions still resolve');
+  const ed = new Editor({ version: 1, width: 650, height: 480, components: [c], pipes: [] });
+  assert.deepEqual(ed.portsOf(ed.component('buffer')).filter((p) => p.name.startsWith('port.')).map((p) => p.name), ['port.flow']);
 });
 
 test('shared tank renderer shows named nozzles and optional escaped captions/arrows', () => {

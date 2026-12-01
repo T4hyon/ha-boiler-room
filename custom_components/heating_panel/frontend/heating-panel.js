@@ -272,7 +272,7 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
     return { x: TANK_X, y: TANK_Y, w, h, rx, ry: Math.min(rx, h / 2) };
   }
   const TANK_SIDES = ['left', 'right', 'top', 'bottom'];
-  const TANK_PORT_ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+  const TANK_PORT_ID = /^(?!(?:avg|all|any|tc)$)[a-zA-Z][a-zA-Z0-9_-]*$/;
   const LEGACY_TANK_PORT = /^(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/;
 
   /** A water connection (not a coil or heater). Legacy refs have no separate definition. */
@@ -1498,9 +1498,9 @@ ${rowSvg}`);
         if (x.lt !== undefined) v = v < x.lt;
         return v;
       }
-      if (x.avg) { const a = resolveBinding(x.avg, val).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
-      if (x.all) return resolveBinding(x.all, val).every(Boolean);
-      if (x.any) return resolveBinding(x.any, val).some(Boolean);
+      if (Array.isArray(x.avg)) { const a = resolveBinding(x.avg, val).filter(isNum); return a.length ? a.reduce((p, c) => p + c, 0) / a.length : null; }
+      if (Array.isArray(x.all)) return resolveBinding(x.all, val).every(Boolean);
+      if (Array.isArray(x.any)) return resolveBinding(x.any, val).some(Boolean);
       if (x.tc) return HC.tempColor(resolveBinding(x.tc, val));
       return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, resolveBinding(v, val)]));
     }

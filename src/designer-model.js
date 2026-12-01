@@ -1270,13 +1270,13 @@
     }
 
     /** Editing a legacy connection promotes it once, updating every attached pipe in the same undo step. */
-    editTankPort(ref, changes, { precision = 3 } = {}) {
+    editTankPort(ref, changes, { precision } = {}) {
       const p = this.tankPort(ref);
       if (!p) return null;
       const old = p.legacy ? { side: p.side, at: p.at } : this.getProp(p.id, ['ports', p.name.slice(5)]);
       const next = { ...old, ...changes };
       if (!HC.tankConnection('port.new', { new: next })) return null;
-      if ('at' in changes) next.at = +next.at.toFixed(precision);
+      if ('at' in changes && precision != null) next.at = +next.at.toFixed(precision);
       for (const k of ['label', 'direction']) if (next[k] === undefined || next[k] === '') delete next[k];
       if (toJson(old) === toJson(next)) return ref;
       return this.edit(() => {
@@ -1303,21 +1303,22 @@
       const p = this.tankPort(ref), c = p && this.component(p.id), edge = c && tankEdge(c, point);
       if (!edge) return null;
       const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
-      const at = snap ? (this.snap(point[axis]) - origin) / span : edge.at;
-      return this.editTankPort(ref, { side: edge.side, at: Math.max(0, Math.min(1, at)) }, { precision });
+      const at = snap ? Number(fraction((this.snap(point[axis]) - origin) / span)) : edge.at;
+      return this.editTankPort(ref, { side: edge.side, at }, { precision: snap ? undefined : precision });
     }
 
     stepTankPort(ref, dir, { pixel = false, from, grid = this.grid, precision = 3 } = {}) {
       const p = this.tankPort(ref);
       if (!p) return null;
+      const onGrid = !pixel && grid > 0;
       let f = from ?? p.at;
-      if (!pixel && grid > 0) {
+      if (onGrid) {
         // A stored rounded fraction can sit slightly off the grid line it was snapped to.
         const { origin, span } = p.spec, line = Math.round((origin + span * f) / grid) * grid;
         const exact = (line - origin) / span;
         if (exact >= 0 && exact <= 1 && +exact.toFixed(precision) === f) f = exact;
       }
-      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel }) }, { precision });
+      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel }) }, { precision: onGrid ? undefined : precision });
     }
 
     removeTankPort(ref) {
@@ -1327,31 +1328,6 @@
       delete ports[p.name.slice(5)];
       this.setProp(p.id, 'ports', Object.keys(ports).length ? ports : undefined);
       return true;
-    }
-
-    /** A pipe end on a legacy tank side ("buffer.left@0.33"): {id, side, f, spec}, else null. */
-    sideEnd(i, end) {
-      const p = this.pipes[i];
-      const m = isObj(p) && typeof p[end] === 'string' ? /^([^.]+)\.(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(p[end]) : null;
-      const c = m && this.component(m[1]), body = c && c.type === 'tank' ? tankBody(c) : null;
-      if (!body || +m[3] > 1) return null;
-      const vertical = m[2] === 'left' || m[2] === 'right';
-      return { id: m[1], side: m[2], f: +m[3], spec: { kind: 'frac', def: +m[3], origin: vertical ? body.y : body.x, span: vertical ? body.h : body.w } };
-    }
-    /** Move a tank side pipe end to fraction f of its side. */
-    setSideEnd(i, end, f) {
-      const s = this.sideEnd(i, end);
-      if (!s || !isNum(f)) return false;
-      this.setPipe(i, end, `${s.id}.${s.side}@${fraction(f)}`);
-      return true;
-    }
-    /** Step a tank side pipe end along its side; returns the new fraction. */
-    stepSideEnd(i, end, dir, { pixel = false, from, grid = this.grid } = {}) {
-      const s = this.sideEnd(i, end);
-      if (!s) return undefined;
-      const f = stepValue(from !== undefined ? from : s.f, dir, s.spec, { grid, pixel });
-      this.setSideEnd(i, end, f);
-      return f;
     }
 
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
