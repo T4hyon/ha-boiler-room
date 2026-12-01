@@ -73,8 +73,8 @@
 
   // ---------- pipe ----------
   /** flow: 0 none, 1 forward, -1 reverse; speed 0..1 */
-  function pipePath(d, { color = C.hot, flow = 0, speed = 1, width = 7 } = {}) {
-    let s = `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="${width + 3}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  function pipePath(d, { color = C.hot, flow = 0, speed = 1, width = 7, outline = false } = {}) {
+    let s = `<path${outline ? ' data-outline' : ''} d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="${width + 3}" stroke-linejoin="round" stroke-linecap="round"/>`;
     s += `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`;
     s += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="${Math.max(1, width / 4)}" stroke-linejoin="round" stroke-linecap="round" transform="translate(0,-${width / 5})"/>`;
     if (flow) {
@@ -104,16 +104,16 @@
     const vert = rot === 90 || rot === 270;
     const [lx, ly] = vert ? [67, 33.5] : [25, 70];
     const pct = showPct && running && speed != null
-      ? `<rect x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+      ? `<rect data-outline x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
 <text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text>` : '';
     return svg(vert ? '0 0 98 80' : '0 0 80 86', `
 ${g ? `<defs>
  <radialGradient id="${g}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#7b8696"/><stop offset=".65" stop-color="#3a424e"/><stop offset="1" stop-color="#232931"/></radialGradient>
  <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>` : ''}
-<path d="M0 40H12M68 40H80" stroke="#4a5361" stroke-width="7" transform="rotate(${rot} 40 40)"/>
+<path data-outline d="M0 40H12M68 40H80" stroke="#4a5361" stroke-width="7" transform="rotate(${rot} 40 40)"/>
 <circle cx="40" cy="42" r="29" fill="#000" opacity=".35"/>
-<circle cx="40" cy="40" r="29.5" fill="${g ? `url(#${g})` : '#4a5361'}"/>
+<circle data-outline="body" cx="40" cy="40" r="29.5" fill="${g ? `url(#${g})` : '#4a5361'}"/>
 ${ring}
 <circle cx="40" cy="40" r="20.5" fill="${C.dark}" stroke="#0a0d11" stroke-width="1.5"/>
 <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:${dur}s" fill="${running ? '#7d8a9c' : '#3a4350'}">
@@ -126,11 +126,11 @@ ${pct}`);
   // ---------- valves ----------
   const VSTROKE = 'stroke="#e3e9f0" stroke-width="1.4" stroke-linejoin="round"';
   function actuator(label = 'M', x = 40) {
-    return `<line x1="${x}" y1="50" x2="${x}" y2="24" stroke="${C.line}" stroke-width="2.2"/>
-<rect x="${x - 13}" y="7" width="26" height="18" rx="4" fill="#3a424e" stroke="${C.line}" stroke-width="1.2"/>
+    return `<line data-outline x1="${x}" y1="50" x2="${x}" y2="24" stroke="${C.line}" stroke-width="2.2"/>
+<rect data-outline x="${x - 13}" y="7" width="26" height="18" rx="4" fill="#3a424e" stroke="${C.line}" stroke-width="1.2"/>
 <text x="${x}" y="20.5" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${label}</text>`;
   }
-  const stub = (d, c) => `<path d="${d}" stroke="${c}" stroke-width="7" stroke-linecap="butt"/>`;
+  const stub = (d, c) => `<path data-outline d="${d}" stroke="${c}" stroke-width="7" stroke-linecap="butt"/>`;
 
   /** 3-way diverting valve. path: 'A' (A<->AB) | 'B' (B<->AB) */
   function valve3({ path = 'A', color = C.hot, motor = true } = {}) {
@@ -140,13 +140,13 @@ ${pct}`);
     return svg('0 0 80 96', `
 ${stub('M2 50H16', sc('A'))}${stub('M64 50H78', sc('B'))}${stub('M40 78V94', color)}
 ${motor ? actuator('M') : ''}
-<polygon points="14,35 14,65 40,50" fill="${fill('A')}" ${VSTROKE}/>
-<polygon points="66,35 66,65 40,50" fill="${fill('B')}" ${VSTROKE}/>
-<polygon points="25,78 55,78 40,50" fill="${fill('AB')}" ${VSTROKE}/>
+<polygon data-outline points="14,35 14,65 40,50" fill="${fill('A')}" ${VSTROKE}/>
+<polygon data-outline points="66,35 66,65 40,50" fill="${fill('B')}" ${VSTROKE}/>
+<polygon data-outline points="25,78 55,78 40,50" fill="${fill('AB')}" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
-<text x="6" y="44" class="hc-txt" font-size="8" fill="${C.muted}">A</text>
-<text x="70" y="44" class="hc-txt" font-size="8" fill="${C.muted}">B</text>
-<text x="46" y="92" class="hc-txt" font-size="8" fill="${C.muted}">AB</text>`);
+<text data-outline x="6" y="44" class="hc-txt" font-size="8" fill="${C.muted}">A</text>
+<text data-outline x="70" y="44" class="hc-txt" font-size="8" fill="${C.muted}">B</text>
+<text data-outline x="46" y="92" class="hc-txt" font-size="8" fill="${C.muted}">AB</text>`);
   }
 
   /** 3-way mixing valve. pos 0..1 = share of A (hot) in AB */
@@ -159,14 +159,14 @@ ${motor ? actuator('M') : ''}
     return svg('0 0 80 96', `
 ${stub('M2 50H16', cA)}${stub('M64 50H78', cB)}${stub('M40 78V94', cAB)}
 ${actuator('M')}
-<polygon points="14,35 14,65 40,50" fill="#252c36" ${VSTROKE}/>
+<polygon data-outline points="14,35 14,65 40,50" fill="#252c36" ${VSTROKE}/>
 <polygon points="14,35 14,65 40,50" fill="${cA}" opacity="${(0.15 + 0.85 * pos).toFixed(2)}"/>
-<polygon points="66,35 66,65 40,50" fill="#252c36" ${VSTROKE}/>
+<polygon data-outline points="66,35 66,65 40,50" fill="#252c36" ${VSTROKE}/>
 <polygon points="66,35 66,65 40,50" fill="${cB}" opacity="${(0.15 + 0.85 * (1 - pos)).toFixed(2)}"/>
-<polygon points="25,78 55,78 40,50" fill="${cAB}" ${VSTROKE}/>
+<polygon data-outline points="25,78 55,78 40,50" fill="${cAB}" ${VSTROKE}/>
 <polygon points="14,35 14,65 40,50" fill="none" ${VSTROKE}/><polygon points="66,35 66,65 40,50" fill="none" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
-<rect x="55" y="9" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<rect data-outline x="55" y="9" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
 <text x="67.5" y="19" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${known ? Math.round(pos * 100) : '–'}%</text>`);
   }
 
@@ -178,17 +178,17 @@ ${actuator('M')}
     return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
 ${stub('M2 50H16', open ? color : '#3b4451')}${stub('M64 50H78', open ? color : '#3b4451')}
 ${motor ? actuator('M') : ''}
-<polygon points="14,35 14,65 40,50" fill="${f}" ${VSTROKE}/>
-<polygon points="66,35 66,65 40,50" fill="${f}" ${VSTROKE}/>
+<polygon data-outline points="14,35 14,65 40,50" fill="${f}" ${VSTROKE}/>
+<polygon data-outline points="66,35 66,65 40,50" fill="${f}" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
 ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-width="2.4" stroke-linecap="round"/>'}</g>`);
   }
 
   // ---------- water supply ----------
-  const waterStub = (d, live = false) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color: WATER, flow: +live })}</g>`;
-  const waterChip = (x, y, w, text, color = C.ink) => `<rect x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="#10151c" stroke="#46515e"/>
-<text x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
-  const sleeve = (x, y) => `<rect x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
+  const waterStub = (d, live = false) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color: WATER, flow: +live, outline: true })}</g>`;
+  const waterChip = (x, y, w, text, color = C.ink) => `<rect data-outline x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="#10151c" stroke="#46515e"/>
+<text data-outline x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
+  const sleeve = (x, y) => `<rect data-outline x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
 
   function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active } = {}) {
     const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
@@ -202,20 +202,20 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
       const fy = well ? 55 : 98 - value * 0.74;
       const x = well ? 19 : 15, end = well ? 86 : 110;
       return svg('0 0 154 124', `
-<rect x="9" y="8" width="${well ? 84 : 107}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
+<rect data-outline="body" x="9" y="8" width="${well ? 84 : 107}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
 <rect x="${x}" y="20" width="${end - x}" height="79" rx="5" fill="#121820"/>
 ${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${end - 5} 99 H${x + 5} Q${x} 99 ${x} 94Z" fill="#21536b" stroke="${WATER}" stroke-width=".9"/>` : ''}
-<rect x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
+<rect data-outline x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
 ${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
 ${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
 ${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
-<text x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
+<text data-outline x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
     }
     if (label === undefined) label = 'Mains';
     return svg('0 0 154 124', `
-<rect x="5" y="11" width="119" height="83" rx="10" fill="#262d37" stroke="#697787"/>
+<rect data-outline="body" x="5" y="11" width="119" height="83" rx="10" fill="#262d37" stroke="#697787"/>
 <rect x="13" y="18" width="102" height="68" rx="6" fill="#161c24" stroke="#424d5b"/>
-<text x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">${label}</text>
+<text data-outline x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">${label}</text>
 ${waterStub('M22 61H154', flowing)}${sleeve(130, 61)}
 <path d="M50 51V71L78 51V71Z M64 61V49M56 49H72" fill="#262d37" ${VSTROKE}/>
 ${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}`);
@@ -224,8 +224,8 @@ ${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterCh
   function checkvalve({ dir, active } = {}) {
     return svg('0 0 80 80', `<g transform="${inlineTransform(dir)}">
 ${waterStub('M0 40H80', !!active)}
-<path d="M22 26V54L54 40Z" fill="#254658" ${VSTROKE}/><path d="M55 25V55" ${VSTROKE}/>
-<path d="M24 15H54M47 9L54 15L47 21" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path data-outline d="M22 26V54L54 40Z" fill="#254658" ${VSTROKE}/><path data-outline d="M55 25V55" ${VSTROKE}/>
+<path data-outline d="M24 15H54M47 9L54 15L47 21" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </g>`);
   }
 
@@ -245,7 +245,7 @@ ${waterStub('M0 40H80', !!active)}
 <g transform="${inlineTransform(dir, x, y)}">
 ${waterStub(`M${x - 95} ${y}H${x + 95}`, live)}${sleeve(x - 55, y)}${sleeve(x + 55, y)}
 </g>
-<circle cx="${x}" cy="${y}" r="52" fill="#495361" stroke="#8590a0"/>
+<circle data-outline="body" cx="${x}" cy="${y}" r="52" fill="#495361" stroke="#8590a0"/>
 <circle cx="${x}" cy="${y}" r="47" fill="#151b23" stroke="#080d13" stroke-width="2"/>
 <circle cx="${x}" cy="${y}" r="43" fill="none" stroke="#475361" stroke-dasharray="1 4"/>
 <g opacity="${quality === 'ok' ? 1 : .55}">
@@ -305,11 +305,16 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
     const arrow = direction === 'out' ? 'M-17 0H-7m-4 -3 4 3-4 3' : direction === 'in' ? 'M-7 0H-17m4 -3-4 3 4 3' : '';
     return `<g transform="translate(${x} ${y}) scale(${scale})">
 <g transform="rotate(${angle})">
-<rect x="-9" y="-3" width="9" height="6" rx="1" fill="#6b7480" stroke="#141a22"/>
-<rect x="-3" y="-5.5" width="4" height="11" rx="1" fill="#d5dce5" stroke="#141a22"/>
+<rect data-outline x="-9" y="-3" width="9" height="6" rx="1" fill="#6b7480" stroke="#141a22"/>
+<rect data-outline class="nozzle-rim" x="-3" y="-5.5" width="4" height="11" rx="1" fill="#d5dce5" stroke="#141a22"/>
 ${arrow ? `<path d="${arrow}" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` : ''}</g>
-${typeof label === 'string' && label ? `<text x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
+${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
   }
+  // Unlike the hydraulic ports, these optional electrical ports have no existing stub.
+  const powerNozzles = (type, names) => names.map((name) => {
+    const port = resolvePort({ type, x: 0, y: 0 }, name);
+    return `<g data-power-nozzle="${name}">${tankNozzle(port, {}, 0.65)}</g>`;
+  }).join('');
   const SENSOR_POS = { top: 0.2, mid: 0.5, bottom: 0.82 };
   const HEATER_Y = 0.42;
   const heaterHeight = (h, heater) => TANK_Y + h * (heater.y ?? HEATER_Y);
@@ -500,6 +505,11 @@ ${pipe('M94 35H130', tSout, secondary, speedS)}
 ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
+  // Keep the solid weather indicator in the silhouette, but not the animated rays.
+  const weatherIcon = (x, y, sun) => `<g transform="translate(${x} ${y})">${sun > 0
+    ? `<g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle data-outline r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/>`
+    : '<path data-outline d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/>'}</g>`;
+
   // ---------- flat-plate solar collector ----------
   function collector({ tTop = 20, tBot = 15, flow = false, sun = 0 } = {}) {
     const g = uid('sc');
@@ -513,17 +523,16 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
  <linearGradient id="${g}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#101826' : '#1b2c48'}"/><stop offset="1" stop-color="${night ? '#0b111b' : '#132036'}"/></linearGradient>
 </defs>
 <rect x="13" y="23" width="128" height="160" rx="7" fill="#000" opacity=".35"/>
-<rect x="10" y="20" width="130" height="160" rx="7" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
+<rect data-outline="body" x="10" y="20" width="130" height="160" rx="7" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
 <rect x="17" y="27" width="116" height="146" rx="3" fill="url(#${g}a)"/>
 <path d="${risers.join('')}" fill="none" stroke="url(#${g})" stroke-width="4" stroke-linecap="round"/>
 <path d="${hdrs}" fill="none" stroke="url(#${g})" stroke-width="6" stroke-linecap="round"/>
 ${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <polygon points="17,120 75,27 100,27 17,160" fill="#fff" opacity=".06"/>
 <polygon points="17,173 33,173 133,60 133,40" fill="#fff" opacity=".04"/>
-<path d="M140 36H156" stroke="${tempColor(tTop)}" stroke-width="7"/><path d="M140 158H156" stroke="${tempColor(tBot)}" stroke-width="7"/>
-${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
-      : `<g transform="translate(132 20)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
-<text x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
+<path data-outline d="M140 36H156" stroke="${tempColor(tTop)}" stroke-width="7"/><path data-outline d="M140 158H156" stroke="${tempColor(tBot)}" stroke-width="7"/>
+${weatherIcon(132, 20, sun)}
+<text data-outline x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
   }
 
   // ---------- radiator ----------
@@ -565,9 +574,9 @@ ${fins.join('')}
  <radialGradient id="${g}b" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".35" stop-color="#6cc0ff"/><stop offset=".8" stop-color="#2f6be0"/><stop offset="1" stop-color="#ffb040" stop-opacity=".5"/></radialGradient>
  <radialGradient id="${g}g" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="${gas ? .4 : .55}"/><stop offset="1" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="0"/></radialGradient>
 </defs>
-<rect x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
+<rect data-outline x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
 <rect x="13" y="23" width="130" height="165" rx="10" fill="#000" opacity=".35"/>
-<rect x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
+<rect data-outline="body" x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
 <rect x="22" y="32" width="62" height="24" rx="4" fill="#0c1117" stroke="#3e4754"/>
 <text x="53" y="49" text-anchor="middle" class="hc-txt" font-size="13" font-weight="700" fill="${fault ? C.fault : burning ? '#ffb44a' : '#7f8a99'}">${fault ? 'F 28' : ftL(tFlow, 0)}</text>
 <circle cx="102" cy="44" r="4" fill="${fault ? C.fault : burning ? C.ok : C.muted}"${fault ? ' class="hc-pulse"' : ''}/>
@@ -578,12 +587,12 @@ ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
 ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M156 156H46Q36 156 36 146V122Q36 112 46 112H156';
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
-  return `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
-<text x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
+  return `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
+<text data-outline x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
   }
 
   // ---------- heat pump (monobloc outdoor unit) ----------
-  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4 } = {}) {
+  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4 } = {}, { showPowerPorts = true } = {}) {
     const g = uid('hp');
     const running = mode === 'heat';
     const defrost = mode === 'defrost';
@@ -598,31 +607,31 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
  <radialGradient id="${g}f" r=".5"><stop offset="0" stop-color="#9fdcff" stop-opacity=".45"/><stop offset="1" stop-color="#9fdcff" stop-opacity=".08"/></radialGradient>
 </defs>
 <rect x="11" y="13" width="230" height="155" rx="10" fill="#000" opacity=".35"/>
-<rect x="8" y="10" width="230" height="155" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
+<rect data-outline="body" x="8" y="10" width="230" height="155" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
 <rect x="20" y="24" width="88" height="54" rx="6" fill="#0c1117" stroke="#3e4754"/>
 <text x="30" y="44" class="hc-txt" font-size="11" fill="#8f9bab">COP</text>
 <text x="30" y="68" class="hc-txt" font-size="22" font-weight="700" fill="${running ? C.ink : '#5f6a79'}">${running ? f(cop) : '–'}</text>
 <circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
 <text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
 <text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${ft(tOut)}</text>
-<g opacity="${running ? 1 : IDLE}"><path d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
-<path d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
+<g opacity="${running ? 1 : IDLE}"><path data-outline d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
+<path data-outline d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
 <circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
 ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 152H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${ft(tFlow)}</text>
 <text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${ft(tRet)}</text>
 <g transform="translate(184 88)">
- <circle r="58" fill="#1a1f27" stroke="#6b7685" stroke-opacity=".6" stroke-width="2"/>
+ <circle data-outline r="58" fill="#1a1f27" stroke="#6b7685" stroke-opacity=".6" stroke-width="2"/>
  <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:.55s" fill="${running ? '#aab6c4' : '#5b6675'}"><circle r="42" fill="none"/>${blades}</g>
  <circle r="9" fill="#7d8999" stroke="#1a1f27" stroke-width="2"/>
  ${grille}
  <path d="M-56 0H56M0 -56V56" stroke="#5a6574" stroke-opacity=".5" stroke-width="1"/>
  ${defrost ? `<circle r="56" fill="url(#${g}f)"/><g stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" class="hc-pulse">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><line y1="-16" y2="16"/><line x1="-5" y1="-11" x2="0" y2="-16"/><line x1="5" y1="-11" x2="0" y2="-16"/><line x1="-5" y1="11" x2="0" y2="16"/><line x1="5" y1="11" x2="0" y2="16"/></g>`).join('')}</g>` : ''}
-</g>`);
+</g>${showPowerPorts ? powerNozzles('heatpump', ['power']) : ''}`);
   }
 
   // ---------- PV panel ----------
-  function pv({ power = 0, sun = 0, peak = 6000 } = {}) {
+  function pv({ power = 0, sun = 0, peak = 6000 } = {}, { showPowerPorts = true } = {}) {
     const g = uid('pv');
     if (!num(power)) power = null;
     const producing = power > 20;
@@ -638,17 +647,17 @@ ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="
  <clipPath id="${g}k"><rect x="18" y="18" width="166" height="102" rx="3"/></clipPath>
 </defs>
 <rect x="17" y="17" width="172" height="110" rx="6" fill="#000" opacity=".35"/>
-<rect x="14" y="14" width="172" height="110" rx="6" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
+<rect data-outline="body" x="14" y="14" width="172" height="110" rx="6" fill="#3a424e" stroke="#b5bfcc" stroke-opacity=".6" stroke-width="1.2"/>
 <rect x="18" y="18" width="164" height="102" rx="3" fill="#0b1220"/>
 ${cells.join('')}
 <path d="M18 120 L182 18" stroke="#fff" stroke-opacity=".05" stroke-width="30" clip-path="url(#${g}k)"/>
 ${producing ? `<g clip-path="url(#${g}k)"><rect class="hc-sweep" x="-60" y="18" width="60" height="102" fill="url(#${g}s)" transform="skewX(-20)"/></g>` : ''}
-${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
-      : `<g transform="translate(184 16)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
-<rect x="40" y="132" width="120" height="24" rx="12" fill="#0e131a" stroke="#3e4754"/>
+${weatherIcon(184, 16, sun)}
+<rect data-outline x="40" y="132" width="120" height="24" rx="12" fill="#0e131a" stroke="#3e4754"/>
 <rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
 <path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
-<text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>`);
+<text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>
+${showPowerPorts ? powerNozzles('pv', ['out', 'aux']) : ''}`);
   }
 
   /**
@@ -735,7 +744,7 @@ ${dial}
     return svg('0 0 100 100', `
 <defs><radialGradient id="${g}" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#11161c"/></radialGradient></defs>
 ${bare ? '' : `<circle cx="50" cy="52" r="47" fill="#000" opacity=".35"/>
-<circle cx="50" cy="50" r="47" fill="#59636f"/>
+<circle data-outline="body" cx="50" cy="50" r="47" fill="#59636f"/>
 <circle cx="50" cy="50" r="44" fill="url(#${g})"${state === 'alarm' ? ` stroke="${C.fault}" stroke-width="2.5" class="hc-pulse"` : ''}/>`}
 ${arc(0, min, R - 3, C.fault, 4)}${arc(min, max, R - 3, C.ok, 4)}${arc(max, relief, R - 3, C.warn, 4)}${arc(relief, scaleMax, R - 3, C.fault, 4)}
 ${ticks}
@@ -745,7 +754,7 @@ ${ticks}
 <circle cx="${CX}" cy="${CY}" r="4.5" fill="#8b97a6" stroke="#11161c" stroke-width="1.5"/>
 ${compact ? '' : `<rect x="28" y="71" width="44" height="15" rx="7.5" fill="#0c1117" stroke="${col}" stroke-opacity=".7"/>`}
 ${compact ? '' : `<text x="50" y="82" text-anchor="middle" class="hc-txt" font-size="9.5" font-weight="700" fill="${state === 'none' ? '#8f9bab' : C.ink}">${fpv(p)} ${pUnit()}</text>`}
-${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" font-size="6.5" fill="#8f9bab">${label}</text>` : ''}`);
+${label && !compact ? `<text data-outline x="50" y="93" text-anchor="middle" class="hc-txt" font-size="6.5" fill="#8f9bab">${label}</text>` : ''}`);
   }
 
   // ---------- PV power controller for a heating rod (e.g. Ohmpilot, ELWA) ----------
@@ -757,11 +766,11 @@ ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" f
     const txt = !known ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
     return svg('0 0 110 72', `
 <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5361"/><stop offset="1" stop-color="#2b313b"/></linearGradient></defs>
-<path d="M0 36H12M98 36H110" stroke="${on ? '#d9a91c' : '#4d4a3c'}" stroke-width="3"/>
+<path data-outline d="M0 36H12M98 36H110" stroke="${on ? '#d9a91c' : '#4d4a3c'}" stroke-width="3"/>
 <rect x="13" y="7" width="86" height="62" rx="8" fill="#000" opacity=".35"/>
-<rect x="10" y="4" width="90" height="62" rx="8" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45"/>
+<rect data-outline="body" x="10" y="4" width="90" height="62" rx="8" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45"/>
 <path d="M22 13l-6 10h5l-3 8 8-11h-5l3-7z" fill="${on ? '#ffcc33' : '#6b7480'}"/>
-<text x="33" y="22" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>
+<text data-outline x="33" y="22" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>
 <text x="55" y="44" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="${on ? '#ffd76a' : '#8f9bab'}">${txt}</text>
 <rect x="18" y="52" width="74" height="6" rx="3" fill="#161b22"/>
 <rect x="18" y="52" width="${(74 * k).toFixed(1)}" height="6" rx="3" fill="#ffb020"/>`);
@@ -775,8 +784,8 @@ ${label && !compact ? `<text x="50" y="93" text-anchor="middle" class="hc-txt" f
     const tw = Math.max(40, label.length * 6.2 + 18);
     const ty = labelPos === 'bottom' ? 16 + h - 1 : 1;
     return svg(`0 0 ${w} ${h + 32}`, `
-<rect x="1" y="17" width="${w - 2}" height="${h - 2}" rx="12" fill="#ffffff" fill-opacity=".03" stroke="#9aa6b5" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="7 5"/>
-${label ? `<rect x="${labelAlign === 'right' ? w - tw - 14 : 14}" y="${ty}" width="${tw}" height="16" rx="8" fill="#232a33" stroke="#9aa6b5" stroke-opacity=".5"/>
+<rect data-outline="body" x="1" y="17" width="${w - 2}" height="${h - 2}" rx="12" fill="#ffffff" fill-opacity=".03" stroke="#9aa6b5" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="7 5"/>
+${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y="${ty}" width="${tw}" height="16" rx="8" fill="#232a33" stroke="#9aa6b5" stroke-opacity=".5"/>
 <text x="${(labelAlign === 'right' ? w - tw - 14 : 14) + tw / 2}" y="${ty + 11.5}" text-anchor="middle" class="hc-txt" font-size="9.5" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
@@ -785,15 +794,15 @@ ${label ? `<rect x="${labelAlign === 'right' ? w - tw - 14 : 14}" y="${ty}" widt
   function tap({ flow = null, t = null, mirror = false } = {}) {
     const open = num(flow) && flow > 0.05;
     const col = tempColor(t);
-    const body = `<path d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
-<rect x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
-<path d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
-<path d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
+    const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
+<rect data-outline="body" x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
+<path data-outline d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path data-outline d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
+<path data-outline d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
 ${open ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
     const txt = open ? `${flow.toFixed(1)} L/min · ${ft(t)}` : 'closed';
     return svg('0 0 70 76', `
 <g${mirror ? ' transform="translate(70 0) scale(-1 1)"' : ''}>${body}</g>
-<text x="${mirror ? 66 : 4}" y="8" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="8" font-weight="${open ? 700 : 400}" fill="${open ? C.ink : '#8f9bab'}">${txt}</text>`);
+<text data-outline x="${mirror ? 66 : 4}" y="8" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="8" font-weight="${open ? 700 : 400}" fill="${open ? C.ink : '#8f9bab'}">${txt}</text>`);
   }
 
   function wireDemo({ on = true, pv = 1 } = {}) {
@@ -811,10 +820,10 @@ ${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: fl
   function badge({ t = 42.5, name = '' } = {}) {
     const w = name ? 132 : 76;
     return svg(`0 0 ${w} 30`, `
-<rect x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#0e131a" stroke="#3e4754"/>
+<rect data-outline="body" x="1" y="1" width="${w - 2}" height="28" rx="14" fill="#0e131a" stroke="#3e4754"/>
 <circle cx="15" cy="15" r="5.5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
 <text x="27" y="19.5" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">${ft(t)}</text>
-${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
+${name ? `<text data-outline x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
   }
 
   // ---------- values with units (gates, tiles) ----------
@@ -873,16 +882,16 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     let sub = value !== undefined ? fmtValue(value, unit) : t !== undefined ? ft(num(t) ? t : null) : '';
     if (target && label && label !== target) sub = sub ? `${sub} · ${target}` : String(target);
     const edge = link ? 'stroke="#03a9f4" stroke-opacity=".85"' : 'stroke="#9aa6b5" stroke-opacity=".5"';
-    const body = (d) => `<path d="${d}" fill="#000" opacity=".3" transform="translate(2 3)"/><path d="${d}" fill="#1f2630" ${edge} stroke-width="1.5" stroke-linejoin="round"/>`;
+    const body = (d) => `<path d="${d}" fill="#000" opacity=".3" transform="translate(2 3)"/><path data-outline="body" d="${d}" fill="#1f2630" ${edge} stroke-width="1.5" stroke-linejoin="round"/>`;
     let art, tx, anchor = 'start', y1, y2, chars;
     if (dir === 'right' || dir === 'left') {
       const d = `M14 6H${W - 22}L${W - 4} 22L${W - 22} 38H14Z`;
-      art = `<g${dir === 'left' ? ` transform="translate(${W} 0) scale(-1 1)"` : ''}><path d="M0 22H15" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="14" y="6" width="5" height="32" fill="${col}"/></g>`;
+      art = `<g${dir === 'left' ? ` transform="translate(${W} 0) scale(-1 1)"` : ''}><path data-outline d="M0 22H15" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="14" y="6" width="5" height="32" fill="${col}"/></g>`;
       tx = dir === 'right' ? 26 : 24; y1 = 19; y2 = 33; chars = Math.floor((W - 50) / 6.6);
     } else {
       const down = dir === 'down';
       const d = down ? `M8 12H${W - 8}V44L${W / 2} 58L8 44Z` : `M8 52H${W - 8}V20L${W / 2} 6L8 20Z`;
-      art = `<path d="${down ? `M${W / 2} 0V13` : `M${W / 2} 51V64`}" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="8" y="${down ? 12 : 47}" width="${W - 16}" height="5" fill="${col}"/>`;
+      art = `<path data-outline d="${down ? `M${W / 2} 0V13` : `M${W / 2} 51V64`}" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="8" y="${down ? 12 : 47}" width="${W - 16}" height="5" fill="${col}"/>`;
       tx = W / 2; anchor = 'middle'; y1 = down ? 32 : 34; y2 = down ? 44 : 46; chars = Math.floor((W - 20) / 6.6);
     }
     return svg(`0 0 ${W} ${H}`, `${art}
@@ -910,7 +919,7 @@ ${sub ? `<text x="${tx}" y="${y2}" text-anchor="${anchor}" class="hc-txt" font-s
     }).join('');
     return svg(`0 0 ${W} ${H}`, `
 <rect x="3" y="4" width="${W - 3}" height="${H - 4}" rx="12" fill="#000" opacity=".3"/>
-<rect x=".75" y=".75" width="${W - 3}" height="${H - 4}" rx="12" fill="#1c2129" stroke="${link ? '#03a9f4' : '#3e4754'}" stroke-opacity="${link ? 0.55 : 1}" stroke-width="1.5"/>
+<rect data-outline="body" x=".75" y=".75" width="${W - 3}" height="${H - 4}" rx="12" fill="#1c2129" stroke="${link ? '#03a9f4' : '#3e4754'}" stroke-opacity="${link ? 0.55 : 1}" stroke-width="1.5"/>
 ${dot ? `<circle cx="20" cy="25" r="6" fill="${xml(color)}"${color === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
 <text x="${tx}" y="30" class="hc-txt" font-size="15" font-weight="700" fill="${C.ink}">${xml(clip(name, Math.floor((W - tx - 30) / 8.5)))}</text>
 ${link ? `<path d="M${W - 24} 19l7 7-7 7" fill="none" stroke="#a9b4c2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
@@ -920,7 +929,7 @@ ${rowSvg}`);
 
   // A tee is anchored at its centre, not at the top-left of the dot.
   function junction() {
-    return svg('0 0 12 12', '<circle r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
+    return svg('0 0 12 12', '<circle data-outline="body" r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
   }
 
   /** position a component svg inside a parent svg at (x,y), native size */

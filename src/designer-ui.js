@@ -64,7 +64,6 @@ window.HPDesignerUI = { mount(root, embedded) {
     const t = isObj(c.props) && ed.tabs().find((x) => x.id === c.props.tab);
     return t ? t.title : '';
   }
-  const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
     let props = Lib.resolveProps(c, (k) => test.val(k));
     if (c.type === 'tank' && isObj(props)) {
@@ -76,10 +75,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       props.target = targetTitle(c);
       props.link = !!linkTarget(c);
     }
-    const key = c.type + JSON.stringify(props);
+    const showPowerPorts = view.mode !== 'edit';
+    const key = `${view.mode}:${c.type}:${JSON.stringify(props)}`;
     let m = artCache.get(key);
     if (m === undefined) {
-      try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props) : null; } catch (e) { m = null; }
+      try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props, { showPowerPorts }) : null; } catch (e) { m = null; }
       if (artCache.size > 400) artCache.clear();
       artCache.set(key, m);
     }
@@ -103,15 +103,34 @@ window.HPDesignerUI = { mount(root, embedded) {
     saveView();
   }
 
+  function symbol(c) {
+    return `<g data-component="${esc(c.id)}" pointer-events="none">${art(c)}</g>`;
+  }
+
+  // A screen-sized grab area at the centre of thin parts, behind their visible artwork.
+  const smallParts = new Set(['junction', 'valve2', 'valve3', 'mixer', 'checkvalve']);
+  function grabZone(c) {
+    if (!smallParts.has(c.type)) return '';
+    const [a, b = a] = ed.portsOf(c);
+    if (!a) return '';
+    const [x, y] = a.point.map((v, i) => (v + b.point[i]) / 2);
+    return `<circle data-grab="${esc(c.id)}" cx="${x}" cy="${y}" r="${px(8)}" fill="transparent"/>`;
+  }
+
   function scene(W, H) {
     const { v } = ed.prepared();
     const edit = view.mode === 'edit';
     const sel = new Set(ed.sel);
     const comps = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y));
-    let s = `<defs><pattern id="gp" width="${view.grid}" height="${view.grid}" patternUnits="userSpaceOnUse"><rect width="${px(1.3)}" height="${px(1.3)}" fill="#3a4554"/></pattern></defs>
+    let s = `<defs><pattern id="gp" width="${view.grid}" height="${view.grid}" patternUnits="userSpaceOnUse"><rect width="${px(1.3)}" height="${px(1.3)}" fill="#3a4554"/></pattern>
+<filter id="selection-edge" x="-80%" y="-80%" width="260%" height="260%">
+  <feMorphology in="SourceAlpha" operator="dilate" radius="${px(2)}"/>
+  <feComposite in2="SourceAlpha" operator="out" result="edge"/>
+  <feFlood class="selection-color"/><feComposite in2="edge" operator="in"/>
+</filter></defs>
 <rect x="${-MARGIN}" y="${-MARGIN}" width="${W + 2 * MARGIN}" height="${H + 2 * MARGIN}" fill="#0b0e12"/>
 <rect width="${W}" height="${H}" fill="#151b23"/>${edit ? `<rect width="${W}" height="${H}" fill="url(#gp)"/>` : ''}<rect class="area" width="${W}" height="${H}"/>`;
-    for (const c of comps) if (c.type === 'housing') s += `<g pointer-events="none">${art(c)}</g>`;
+    for (const c of comps) if (c.type === 'housing') s += symbol(c);
     const pipes = v.pipes || [];
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     pipes.forEach(({ p, i }, k) => {
@@ -124,58 +143,59 @@ window.HPDesignerUI = { mount(root, embedded) {
         : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color: p.kind === 'water' ? HC.WATER : HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`;
       if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
     });
-    for (const c of comps) if (c.type === 'junction') s += `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`;
-    for (const c of comps) {
-      if (c.type === 'housing' || c.type === 'junction') continue;
-      const ctl = !edit && (test.controlSlot(c, ed.ownerKey(c.id)) || linkTarget(c)) ? ' ctl' : '';
-      s += `<g class="comp${ctl}"${outlined(c) ? ` data-outlined="${esc(c.id)}"` : ''} pointer-events="none">${art(c)}</g>`;
-    }
-    // Ordinary symbols use their viewBox; outlined artwork is traced separately after insertion.
-    s += '<g class="shape-outlines" pointer-events="none"/>';
-    for (const key of ed.sel) {
-      if (!key.startsWith('c:')) continue;
-      const c = ed.component(key.slice(2));
-      if (!c || !isNum(c.x) || !isNum(c.y) || outlined(c)) continue;
-      const b = c.type === 'housing' ? D.housingFrame(c) : D.bbox(c);
-      const pad = px(5);
-      s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
-    }
+    for (const c of comps) s += grabZone(c);
+    for (const c of comps) if (c.type === 'junction') s += symbol(c);
+    for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c);
+    s += '<g class="shape-outlines" pointer-events="none" aria-hidden="true"/>';
     if (edit) s += tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
 
-  /** Outline the painted body and only the details that protrude from it, in symbol coordinates. */
+  /** Trace the union of the painted body, protrusions and nozzles, without outlining their seams. */
   function drawOutlines() {
     const selected = new Set(ed.sel.filter((key) => key.startsWith('c:')).map((key) => key.slice(2)));
     const port = selectedTankPort();
     if (port) selected.add(port.id);
     if (!selected.size) return;
-    let s = '';
     const fromScreen = svg.getScreenCTM()?.inverse();
     if (!fromScreen) return;
-    for (const g of svg.querySelectorAll('[data-outlined]')) {
-      if (!selected.has(g.dataset.outlined)) continue;
-      const body = g.querySelector('[data-outline="body"]');
-      if (!body) continue;
-      const intoBody = body.getScreenCTM().inverse();
-      for (const el of g.querySelectorAll('[data-outline]')) {
-        const { x, y, width: w, height: h } = el.getBBox();
-        const screen = el.getScreenCTM(), relative = intoBody.multiply(screen);
-        if (el !== body && [x, x + w].every((u) => [y, y + h].every((v) => body.isPointInFill(new DOMPoint(u, v).matrixTransform(relative))))) continue;
-        const rx = el.rx?.baseVal.value ?? (el.localName === 'circle' ? w / 2 : 0);
-        const ry = el.hasAttribute('ry') ? +el.getAttribute('ry') : rx;
-        const pad = px(2) + (el.localName === 'line' || el.localName === 'path' ? (+el.getAttribute('stroke-width') || 0) / 2 : 0);
+    const layer = svg.querySelector('.shape-outlines'), ns = svg.namespaceURI;
+    const groups = new Map();
+    for (const part of svg.querySelectorAll('[data-component], [data-port-owner]')) {
+      const id = part.dataset.component ?? part.dataset.portOwner;
+      if (!selected.has(id)) continue;
+      let group = groups.get(id);
+      if (!group) {
+        group = document.createElementNS(ns, 'g');
+        group.setAttribute('filter', 'url(#selection-edge)');
+        groups.set(id, group);
+      }
+      for (const el of part.querySelectorAll('[data-outline]')) {
+        const screen = el.getScreenCTM();
+        if (!screen) continue;
+        let shape;
+        if (el.localName === 'text') {
+          const box = el.getBBox();
+          if (!box.width || !box.height) continue;
+          shape = document.createElementNS(ns, 'rect');
+          for (const key of ['x', 'y', 'width', 'height']) shape.setAttribute(key, box[key]);
+        } else {
+          shape = el.cloneNode(false);
+          for (const attr of ['data-outline', 'class', 'opacity', 'fill-opacity', 'stroke-opacity', 'stroke-dasharray']) shape.removeAttribute(attr);
+          if (shape.getAttribute('fill') !== 'none') shape.setAttribute('fill', '#000');
+        }
         const { a, b, c, d, e, f } = fromScreen.multiply(screen);
-        s += `<rect class="sel" transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})" x="${x - pad}" y="${y - pad}" width="${w + 2 * pad}" height="${h + 2 * pad}" rx="${rx + pad}" ry="${ry + pad}" stroke-width="${px(2)}"/>`;
+        shape.setAttribute('transform', `matrix(${a} ${b} ${c} ${d} ${e} ${f})`);
+        group.append(shape);
       }
     }
-    svg.querySelector('.shape-outlines').innerHTML = s;
+    layer.replaceChildren(...groups.values());
   }
 
   function portLayer(comps) {
     const conn = ed.connections(), selected = selectedTankPort();
-    const wiring = gesture && (gesture.type === 'connect' || gesture.type === 'end');
+    const mark = gesture ? gesture.target : hover;
     let s = '';
     for (const c of comps) {
       for (const port of ed.portsOf(c)) {
@@ -183,7 +203,7 @@ window.HPDesignerUI = { mount(root, embedded) {
         if (tank) {
           const on = port.ref === selected?.ref;
           const [x, y] = port.point;
-          s += `<g class="h-nozzle" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, tank, Math.max(1, px(0.75)))}<title>${esc(tank.label || port.name)}: drag to move; select for properties and wiring</title></g>`;
+          s += `<g class="h-nozzle${mark?.ref === port.ref ? ' hot' : ''}" data-port-owner="${esc(c.id)}" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, tank, Math.max(1, px(0.75)))}<title>${esc(tank.label || port.name)}: drag to move; select for properties and wiring</title></g>`;
           if (on) {
             s += `<circle class="sel-nozzle" cx="${x}" cy="${y}" r="${px(8)}" stroke-width="${px(1.5)}"/>`;
             const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[port.dir];
@@ -191,15 +211,15 @@ window.HPDesignerUI = { mount(root, embedded) {
           }
           continue;
         }
-        const n = conn.get(port.ref) || 0;
-        if (n && !wiring && !ed.sel.includes(`c:${c.id}`)) continue; // connected ports show while wiring or selected
-        const cls = n ? 'pc' : port.optional ? 'pq' : 'po';
-        const r = px(wiring ? 6 : n ? 3 : 4.5);
-        s += `<circle class="port ${cls}" cx="${port.point[0]}" cy="${port.point[1]}" r="${r}" stroke-width="${px(1)}"/>`;
+        const cls = conn.get(port.ref) ? 'pc' : port.optional ? 'pq' : 'po';
+        const [x, y] = port.point;
+        // A junction is already a dot; its undirected port has no inward side for a nozzle.
+        const marker = port.dir ? HC.tankNozzle(port, {}, px(0.65))
+          : `<circle data-outline class="nozzle-rim" cx="${x}" cy="${y}" r="${px(3.5)}" stroke-width="${px(1)}"/>`;
+        s += `<g class="fixed-port ${cls}${mark?.ref === port.ref ? ' hot' : ''}" data-port-owner="${esc(c.id)}" data-port-ref="${esc(port.ref)}">${marker}</g>`;
       }
     }
-    const mark = (gesture && gesture.target) || (!gesture && hover && hover.kind === 'port' ? hover : null);
-    if (mark && mark.point) s += `<circle class="hotmark" cx="${mark.point[0]}" cy="${mark.point[1]}" r="${px(7)}" stroke="#fff" stroke-width="${px(1.5)}"/>`;
+    if (mark?.point && mark.c?.type === 'tank') s += `<circle class="hotmark" cx="${mark.point[0]}" cy="${mark.point[1]}" r="${px(6)}" stroke-width="${px(1.5)}"/>`;
     return s;
   }
 
@@ -304,33 +324,39 @@ window.HPDesignerUI = { mount(root, embedded) {
     return [q.x, q.y];
   }
 
-  function componentAt(p, target) {
-    const id = target.closest?.('[data-outline]')?.closest('[data-outlined]')?.dataset.outlined;
-    return ed.componentAt(p, 0, (c) => outlined(c) ? c.id === id : undefined);
+  function componentAt(target) {
+    // The browser resolves painted fills/strokes and SVG transforms in actual draw order.
+    const id = target.closest?.('[data-outline]')?.closest('[data-component]')?.dataset.component;
+    return id ? ed.component(id) : null;
+  }
+  function smallComponentAt(target) {
+    const id = target.dataset?.grab;
+    return id ? ed.component(id) : null;
   }
 
   /** A free tank edge starts a pipe on drag, but clicks still select the tank. */
   function pick(p, target, alt = false) {
-    const c = componentAt(p, target);
-    const port = ed.portAt(p, px(HIT), undefined, { discrete: true, nozzles: false });
+    const c = componentAt(target);
+    const port = ed.portAt(p, px(8), undefined, { discrete: true, nozzles: false });
     const pipe = !c || c.type === 'housing' ? ed.pipeAt(p, px(7)) : null;
     if (port && (alt || !pipe || port.d <= px(5) || port.d <= pipe.dist)) {
       const owner = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
-      if (owner?.type === 'junction' && !alt) return { kind: 'comp', c: owner };
-      return { kind: 'port', ref: port.ref, point: port.point };
+      if (owner?.type === 'junction' && !alt) return { kind: 'comp', c: owner, ref: port.ref };
+      return { kind: 'port', ref: port.ref, point: port.point, c: owner };
     }
     if (pipe) return { kind: 'pipe', i: pipe.i };
     if (c?.type === 'tank' && target.matches?.('[data-outline="body"]')) {
       const edge = ed.tankSideAt(p, px(6));
       if (edge?.c === c) return { kind: 'port', ...edge };
     }
-    return c ? { kind: 'comp', c } : null;
+    const part = c || smallComponentAt(target);
+    return part ? { kind: 'comp', c: part } : null;
   }
 
   /** Drop target for a pipe end: a port (or tank side), else a pipe to tee into. */
   function dropTarget(p, exclude) {
     const port = ed.portAt(p, px(HIT + 4), exclude);
-    if (port) return { ref: port.ref, point: port.point };
+    if (port) return port;
     const hit = ed.pipeAt(p, px(8));
     if (hit && gesture.type === 'connect') {
       const point = ed.pipeSplitPoint(hit.i, p);
@@ -352,7 +378,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     capture(svg, ev.pointerId);
     const p = toLayout(ev);
     if (view.mode === 'test') {
-      const c = componentAt(p, ev.target);
+      const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
@@ -407,7 +433,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     }
     const hit = pick(p, ev.target, ev.altKey);
     if (hit && hit.kind === 'port') {
-      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id };
+      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id, shift: ev.shiftKey };
       schedule();
       return;
     }
@@ -517,8 +543,10 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (!g.moved && !g.shift) ed.sel = [g.key];
     } else if (editsInGesture(g) && g.started) ed.endGesture();
     else if (g.type === 'connect') {
-      if (g.selectOnClick && !g.started) ed.sel = [`c:${g.selectOnClick}`];
-      else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
+      if (g.selectOnClick && !g.started) {
+        const key = `c:${g.selectOnClick}`;
+        ed.sel = g.shift ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
+      } else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
       else flash('Drop the pipe on a port, a tank side or another pipe.');
     } else if (g.type === 'end') {
@@ -541,14 +569,15 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
-      const c = componentAt(p, targetEl), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
+      const c = componentAt(targetEl) || smallComponentAt(targetEl);
+      const target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
       svg.style.cursor = slot || target ? 'pointer' : 'grab';
       hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
-    const prev = hover && hover.kind === 'port' ? hover.ref : null;
+    const prev = hover?.ref;
     const nozzle = targetEl.closest?.('[data-h="tank-port"]');
-    hover = nozzle ? { kind: 'tank-port' } : pick(p, targetEl, alt);
+    hover = nozzle ? { kind: 'tank-port', ref: nozzle.dataset.k } : pick(p, targetEl, alt);
     const k = hover && hover.kind;
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' || k === 'tank-port' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'tank-port' ? 'Click for port properties; drag to move, or Alt+drag to wire.'
@@ -556,7 +585,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.tankHandles(hover.c).length ? '; select it to drag its sensors, coils and heating rod' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
-    if ((k === 'port' ? hover.ref : null) !== prev) schedule();
+    if (hover?.ref !== prev) schedule();
   }
 
   svg.addEventListener('pointerleave', () => { if (!gesture && hover) { hover = null; schedule(); } });
@@ -893,7 +922,7 @@ ${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
+<li>Connect: drag from a port marker to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
@@ -1503,7 +1532,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     draw();
     if (firstVisit) zoomFit();
   }
-  hint('Drag parts from the palette; drag from a port dot to connect.');
+  hint('Drag parts from the palette; drag from a port marker to connect.');
   return {
     load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
     cancelGesture() {
