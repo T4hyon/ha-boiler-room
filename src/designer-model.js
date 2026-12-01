@@ -212,7 +212,7 @@
     return { x: l.point[0], y: t.point[1], w: r.point[0] - l.point[0], h: b.point[1] - t.point[1] };
   }
 
-  /** Default number of decimal places for fractional positions written by drags and steps. */
+  /** Default decimal places for fractions shown in the designer and for off-grid fractions written by drags and steps. */
   const PRECISION = 3;
   /** Decimal places to round to: a whole number from 0 to 12 (anything else = 12, i.e. exact). */
   const places = (p) => (Number.isInteger(p) && p >= 0 && p <= 12 ? p : 12);
