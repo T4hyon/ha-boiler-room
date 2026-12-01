@@ -34,6 +34,51 @@ heating_panel integration ──websocket──▶ panel in the browser ──�
 - **Simulator option**: creates a demo heating system with simulated entities, so you can
   try it without any hardware.
 
+## Back up or move a project and its entity links
+
+The drawing files contain slot names such as `$flow_temp`, not entity IDs. Setup mode
+links each slot to an entity in Home Assistant's `/config/.storage/heating_panel.bindings`.
+That mapping is shared across drawings: two drawings using the same slot name use the
+same entity. Copying the project folder alone does not copy the links.
+
+As a Home Assistant admin, open the Heating panel's cog menu → **Export & import**:
+
+- **Download project** creates one `heating-panel-project.json` bundle. Choose the whole
+  project (including unused draft drawings) or select tabs and drawings. Selecting a tab
+  includes its drawing; selecting a drawing includes all tabs that show it. Gates and
+  tiles pointing to omitted tabs are kept but won't navigate unless those tabs exist on
+  the target. Leave **Include entity links** unchecked to share without the saved entity
+  IDs; check it to include links for the selected drawings and the shared panel header.
+  A standalone `layout.json` is exported as a one-tab project. Drawing files that cannot
+  be read or are invalid, and tabs that show them, are left out and listed in the dialog.
+- **Download links only** creates `bindings.json` with the entire mapping, including
+  links no current drawing uses. Keep this file private if it contains personal entity IDs.
+- To restore on another HA instance, choose either file and **Preview import**. **Add /
+  merge** keeps existing items not in the file and overwrites conflicts listed in the
+  preview. It keeps existing panel-wide settings and slot labels, filling in missing
+  metadata from the file. **Replace** replaces the project's tabs and drawings, including
+  removing drawings not in the file. A bundle with only draft drawings (no tabs) must be
+  merged, and the dialog selects **Add / merge** for it: it adds just those drawings as
+  drafts and leaves the current tabs, the demo's included, and panel settings unchanged.
+  A bundle with no links leaves assignments untouched. When replacing with a bundle
+  that includes links, only slots used by that bundle have their assignments replaced;
+  replacing with `bindings.json` replaces all links without changing the project files.
+- Review the additions, overwrites and removals, then apply. The preview flags entity IDs
+  not found on the target. Their links are kept so they can work when the entities are
+  added, or be reassigned in Setup. No restart is required.
+- Problems in the current project, such as a tab whose drawing file is missing or a
+  draft that is not valid JSON, do not block an import. A merge lists them in the
+  preview and keeps them, except tabs with an invalid or duplicate ID, which it drops.
+  A merge is refused while `panel.json` (or a plain `layout.json`) cannot be read.
+  **Replace** does not depend on the current files, so it also restores a damaged
+  project: it removes unreadable drafts not in the file. Before it overwrites or removes
+  a file that cannot be read, it keeps a copy next to it as `<name>.broken-<timestamp>`.
+- While the demo project created on first start is shown, the dialog suggests
+  **Replace**. A merge of a bundle with tabs into the demo keeps none of its tabs,
+  drawings, header or slot labels, only drafts its tabs do not show.
+- Project transfer does not follow symbolic links. A linked `panel.json`, drawing file
+  or `drawings` folder is refused with its path; replace the link with the real file.
+
 ## Install (manual, for now)
 
 1. Copy `custom_components/heating_panel` into `/config/custom_components/`.
@@ -113,7 +158,8 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
 - **Panel settings** (cog icon, admins): switch the tab bar, gate links and tile links on
   or off. With the tab bar off, other tabs show a *Home › tab* breadcrumb. The settings are
   saved in `panel.json` and apply to all users. A plain layout has a single tab, so there
-  the window only explains how to make it a project.
+  the window explains how to make it a project instead of showing the switches. Both
+  offer [Export & import](#back-up-or-move-a-project-and-its-entity-links).
 
 `unit` of a gate or tile value: `°C`, `bar` and `W` follow the panel's display units (and
 `W` becomes `kW` from 1000 W). For a value bound to a `$slot`, the units the panel converts

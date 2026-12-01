@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DEFAULT_SETTINGS, DOMAIN, SIGNAL_UPDATED
-from .manager import ProjectError
+from .transfer import ProjectError
 
 
 def _mgr(hass: HomeAssistant):
@@ -22,6 +22,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_binding)
     websocket_api.async_register_command(hass, ws_reload)
     websocket_api.async_register_command(hass, ws_set_settings)
+    websocket_api.async_register_command(hass, ws_transfer_catalog)
+    websocket_api.async_register_command(hass, ws_export)
+    websocket_api.async_register_command(hass, ws_import)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "heating_panel/get"})
@@ -98,3 +101,50 @@ async def ws_set_settings(hass, connection, msg):
         connection.send_error(msg["id"], "save_failed", str(err))
         return
     connection.send_result(msg["id"])
+
+
+async def _transfer(hass, connection, msg, method, *args):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    try:
+        result = await getattr(mgr, method)(*args)
+    except (ProjectError, OSError, ValueError, RecursionError) as err:
+        connection.send_error(msg["id"], "transfer_failed", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_panel/transfer_catalog"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_transfer_catalog(hass, connection, msg):
+    await _transfer(hass, connection, msg, "async_transfer_catalog")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "heating_panel/export",
+    vol.Required("kind"): vol.In(("project", "bindings")),
+    vol.Optional("tabs"): [str],
+    vol.Optional("drawings"): [str],
+    vol.Optional("include_bindings", default=False): bool,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_export(hass, connection, msg):
+    await _transfer(hass, connection, msg, "async_export", msg["kind"], msg.get("tabs"),
+                    msg.get("drawings"), msg["include_bindings"])
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "heating_panel/import",
+    vol.Required("bundle"): dict,
+    vol.Required("mode"): vol.In(("merge", "replace")),
+    # Omit the token for a read-only preview; applying requires a current preview token.
+    vol.Optional("token"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import(hass, connection, msg):
+    await _transfer(hass, connection, msg, "async_import", msg["bundle"], msg["mode"], msg.get("token"))

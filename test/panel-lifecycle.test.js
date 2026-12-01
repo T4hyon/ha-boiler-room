@@ -12,7 +12,7 @@ globalThis.HTMLElement = class {
       getElementById(id) {
         if (!nodes.has(id)) {
           nodes.set(id, {
-            hidden: true, innerHTML: '', value: '', style: {}, focus() {}, setSelectionRange() {},
+            hidden: true, innerHTML: '', value: '', style: {}, focus() {}, setSelectionRange() {}, querySelector: () => null,
             getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
           });
         }
@@ -29,6 +29,93 @@ require('../src/panel-core.js');
 const config = (components) => ({ layout: { version: 1, width: 400, height: 300, components, pipes: [] } });
 const pump = { id: 'pump', type: 'pump', x: 10, y: 10, props: { on: '$pump_on' } };
 const flush = () => new Promise(setImmediate);
+
+test('admin import previews conflicts and missing links before sending the apply token', async () => {
+  const panel = new HeatingPanel();
+  const messages = [];
+  const bundle = { format: 'heating_panel.bindings', bindings: { heat: 'sensor.new' } };
+  const empty = { add: [], overwrite: [], remove: [] };
+  panel.hass = { user: { is_admin: true }, states: {}, callWS: async (msg) => {
+    messages.push(msg);
+    if (msg.type === 'heating_panel/transfer_catalog') return { tabs: [], drawings: [] };
+    return {
+      token: 'preview-token', tabs: empty, drawings: empty, panel: empty,
+      bindings: { ...empty, overwrite: [{ slot: 'heat', before: 'sensor.old', after: 'sensor.new' }] },
+      missing_entities: [{ slot: 'heat', entity_id: 'sensor.new' }],
+    };
+  } };
+  panel._setCfg(config([]));
+  const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
+  click('settings');
+  await click('transfer');
+  const dialog = panel.$('dlg');
+  assert.match(dialog.innerHTML, /Include entity links/);
+  assert.doesNotMatch(dialog.innerHTML, /transfer-links" checked/);
+
+  const file = { id: 'transfer-file', dataset: {}, files: [{ name: 'bindings.json', text: async () => JSON.stringify(bundle) }] };
+  panel._transferChange(file);
+  await click('preview-import');
+  assert.deepEqual(messages.at(-1), { type: 'heating_panel/import', bundle, mode: 'merge' });
+  assert.match(dialog.innerHTML, /heat: sensor.old → sensor.new/);
+  assert.match(dialog.innerHTML, /Missing on this Home Assistant/);
+  panel._transferChange({ id: 'transfer-mode', dataset: {}, value: 'replace' });
+  assert.doesNotMatch(dialog.innerHTML, /Apply replacement/);
+  await click('preview-import');
+  await click('apply-import');
+  assert.deepEqual(messages.at(-2), { type: 'heating_panel/import', bundle, mode: 'replace', token: 'preview-token' });
+  assert.match(dialog.innerHTML, /Import applied/);
+});
+
+test('transfer dialog lists parts left out of the download and current-project problems in a merge preview', async () => {
+  const panel = new HeatingPanel();
+  const empty = { add: [], overwrite: [], remove: [] };
+  panel.hass = { user: { is_admin: true }, states: {}, callWS: async (msg) => {
+    if (msg.type === 'heating_panel/transfer_catalog') return { tabs: [], drawings: [], problems: ['Cannot read bad.json: <broken>'] };
+    return { token: 'preview-token', tabs: empty, drawings: { ...empty, add: ['home'] }, panel: empty, bindings: empty,
+      missing_entities: [], problems: ['Tab home shows drawing home, which is missing or invalid.'] };
+  } };
+  panel._setCfg(config([]));
+  const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
+  click('settings');
+  await click('transfer');
+  const dialog = panel.$('dlg');
+  assert.match(dialog.innerHTML, /Left out of the project download:.*Cannot read bad\.json: &lt;broken&gt;/s);
+  assert.match(dialog.innerHTML, /data-action="export-project"/);
+
+  panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => '{}' }] });
+  await click('preview-import');
+  assert.match(dialog.innerHTML, /Problems in the current project:.*Tab home shows drawing home/s);
+  assert.match(dialog.innerHTML, /data-action="apply-import"/);
+});
+
+test('the import dialog suggests Replace while the demo project is shown', async () => {
+  const messages = [];
+  const empty = { add: [], overwrite: [], remove: [] };
+  const open = (layout) => {
+    const panel = new HeatingPanel();
+    panel.hass = { user: { is_admin: true }, states: {}, callWS: async (msg) => {
+      messages.push(msg);
+      if (msg.type === 'heating_panel/transfer_catalog') return { tabs: [], drawings: [], problems: [] };
+      return { token: 't', tabs: empty, drawings: empty, panel: empty, bindings: empty, missing_entities: [], problems: [] };
+    } };
+    panel._setCfg({ project: true, layout });
+    return panel;
+  };
+  const drawing = { version: 1, width: 100, height: 100, components: [], pipes: [] };
+  const project = { version: 1, tabs: [{ id: 'home', drawing: 'home' }], drawings: { home: drawing } };
+  const draftsOnly = JSON.stringify({ format: 'heating_panel.project', panel: { version: 1, tabs: [] }, drawings: { draft: drawing } });
+  for (const [layout, text, mode] of [[{ ...project, demo: true }, '{}', 'replace'], [project, '{}', 'merge'],
+    [{ ...project, demo: true }, draftsOnly, 'merge']]) {
+    const panel = open(layout);
+    const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
+    click('settings');
+    await click('transfer');
+    panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => text }] });
+    await flush();
+    await click('preview-import');
+    assert.equal(messages.at(-1).mode, mode);
+  }
+});
 
 test('layout style and pipe overrides render on the same path as the flow dots', () => {
   const panel = new HeatingPanel();
