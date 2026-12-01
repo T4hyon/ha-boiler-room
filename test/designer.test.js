@@ -70,10 +70,10 @@ test('add, move, connect, delete with undo and redo', () => {
   assert.equal(ed.connect('hx_1.primaryIn', 'pump_1.out'), i, 'no duplicate pipe');
   assert.equal(ed.connect('pump_1.out', 'nothing.in'), -1);
   assert.equal(ed.connect('pump_1.out', 'pump_1.out'), -1);
-  assert.deepEqual(ed.route(i), [[180, 140], [240, 140], [240, 90], [300, 90]]);
+  assert.deepEqual(ed.route(i), [[180, 140], [240, 140], [240, 100], [300, 100]]);
 
-  ed.moveBy([pump], 0, -50);
-  assert.deepEqual(ed.route(i), [[180, 90], [300, 90]], 'routes follow moved components');
+  ed.moveBy([pump], 0, -40);
+  assert.deepEqual(ed.route(i), [[180, 100], [300, 100]], 'routes follow moved components');
 
   ed.sel = [`c:${pump}`];
   ed.deleteSelection();
@@ -84,9 +84,9 @@ test('add, move, connect, delete with undo and redo', () => {
   assert.ok(ed.component(pump));
   assert.equal(ed.pipes.length, 1);
   assert.ok(ed.undo());
-  assert.deepEqual(ed.route(0), [[180, 140], [240, 140], [240, 90], [300, 90]]);
+  assert.deepEqual(ed.route(0), [[180, 140], [240, 140], [240, 100], [300, 100]]);
   assert.ok(ed.redo());
-  assert.deepEqual(ed.route(0), [[180, 90], [300, 90]]);
+  assert.deepEqual(ed.route(0), [[180, 100], [300, 100]]);
   assert.ok(ed.redo());
   assert.equal(ed.pipes.length, 0);
   assert.equal(ed.redo(), false);

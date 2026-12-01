@@ -8,6 +8,7 @@ require('../src/components.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
 const { HC, HPDesigner: D, HeatingPanelLib: Lib } = globalThis;
+const demo = require('../src/demo-project.json');
 
 // Axes across a port's direction (0 = x, 1 = y); an undirected junction uses both.
 const across = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
@@ -125,6 +126,52 @@ test('snapped group moves, nudges and copies keep straight runs and shift other 
   ed.paste(ed.copy(['meter', 'pump']));
   assert.deepEqual(ed.pipes[1].via, [[370, 200], [370, 240], [390, 240], [390, 280]], 'a fresh paste at grid 20');
   assert.ok(straight(ed.route(1)));
+});
+
+test('snapped moves keep straight runs between off-grid parts straight, also after a grid change', () => {
+  const run = (components, grid, dx, dy) => {
+    const ed = new D.Editor({ ...D.blankLayout(), components, pipes: [{ from: `${components[0].id}.out`, to: `${components[1].id}.in` }] });
+    ed.grid = grid;
+    ed.moveBy(components.map((c) => c.id), dx, dy, { snap: true });
+    return ed.route(0);
+  };
+  // A legacy pump and meter joined at y = 164.
+  assert.deepEqual(run([{ id: 'pump', type: 'pump', x: 0, y: 124 }, { id: 'meter', type: 'meter', x: 300, y: 106 }], 10, 50, 0), [[130, 160], [350, 160]]);
+  // Drawn at grid 10 (joined at y = 150), moved at grid 20.
+  assert.deepEqual(run([{ id: 'valve', type: 'valve2', x: 0, y: 100 }, { id: 'pump', type: 'pump', x: 300, y: 110 }], 20, 40, 0), [[120, 160], [340, 160]]);
+
+  const ed = new D.Editor({ ...D.blankLayout(), components: [
+    { id: 'tee', type: 'junction', x: 200, y: 585 },
+    { id: 'fws', type: 'hx', x: 400, y: 470, props: { mirror: true } },
+  ], pipes: [{ from: 'tee.port', to: 'fws.secondaryIn' }] });
+  assert.deepEqual(ed.route(0), [[200, 585], [400, 585]]);
+  ed.applyDrag(ed.dragPlan(['tee', 'fws']), 0, 0);
+  assert.deepEqual(ed.route(0), [[200, 590], [400, 590]], 'the tee and the hx inlet keep their shared line');
+});
+
+test('moving the whole demo drawing with Snap on, twice, adds no bend to any pipe', () => {
+  for (const grid of [10, 20]) {
+    const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab: 'heating' });
+    ed.grid = grid;
+    const points = () => ed.pipes.map((p, i) => [`${p.from} -> ${p.to}`, ed.route(i)?.length]);
+    const before = points();
+    const ids = ed.components.map((c) => c.id);
+    for (const [dx, dy] of [[2 * grid, grid], [-grid, 3 * grid]]) {
+      ed.moveBy(ids, dx, dy, { snap: true });
+      points().forEach(([name, n], i) => assert.ok(n <= before[i][1], `${name} gains a bend at grid ${grid}`));
+    }
+  }
+});
+
+test('with Snap off, stepping X in the properties moves only X and keeps the endpoints', () => {
+  const ed = new D.Editor({ ...D.blankLayout(), components: [
+    { id: 'pump', type: 'pump', x: 100, y: 123 },
+    { id: 'hp', type: 'heatpump', x: 100, y: 300 },
+  ] });
+  ed.grid = 1;
+  ed.stepField('pump', 'x', 1, { grid: 10 });
+  ed.stepField('hp', 'x', 1, { grid: 10 });
+  assert.deepEqual(ed.components.map(({ x, y, portAnchors }) => [x, y, portAnchors]), [[110, 123, undefined], [110, 300, undefined]]);
 });
 
 test('previously off-grid mains, valve, well and meter runs become straight only after a snapped move', () => {

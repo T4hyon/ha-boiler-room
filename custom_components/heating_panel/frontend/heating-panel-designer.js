@@ -1047,22 +1047,28 @@
       return { ports, anchor };
     }
 
-    alignComponent(c, x, y, { grid = this.grid, tankRefs } = {}) {
+    /**
+     * Put the part at (x, y) with its ports on the grid. A move snaps each port from where it
+     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one.
+     * refit (after rotate or mirror) keeps the origin's nearest grid point instead, so a full
+     * rotation or a second mirror returns to the start.
+     */
+    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, refit = false } = {}) {
       const { ports, anchor } = this.portFit(c, tankRefs);
       const snap = (v) => Math.round(v / grid) * grid;
-      // Keep the origin's nearest grid point, so a full rotation or a second mirror returns to the start.
-      const offset = (a) => Math.ceil(a / grid - 0.5) * grid - a;
-      c.x = snap(x) + offset(anchor[0]);
-      c.y = snap(y) + offset(anchor[1]);
+      const place = refit ? (v, a) => snap(v) + Math.ceil(a / grid - 0.5) * grid - a : (v, a) => snap(v + a) - a;
+      c.x = place(x, anchor[0]);
+      c.y = place(y, anchor[1]);
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
-      for (const p of ports) {
+      const [wanted, base] = refit ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
+      for (const [k, p] of ports.entries()) {
         const key = HC.portKey(p);
         if (seen.has(key)) continue; // aliases of the same physical port
         seen.add(key);
-        const native = p.point.map((v, i) => v + origin[i]), axes = acrossAxes(p.dir);
-        const point = native.map((v, i) => (axes.includes(i) ? snap(v) : v));
+        const native = p.point.map((v, i) => v + origin[i]), at = wanted[k].point.map((v, i) => v + base[i]), axes = acrossAxes(p.dir);
+        const point = native.map((v, i) => (axes.includes(i) ? snap(at[i]) : v));
         // If two nozzles facing the same way fit the same line, use the next free line along the edge.
-        const axis = axes.at(-1), lane = point[axis], toward = native[axis] < lane ? -1 : 1;
+        const axis = axes.at(-1), lane = point[axis], toward = at[axis] < lane ? -1 : 1;
         for (let n = 1; n <= 2 * ports.length && occupied.has(`${p.dir}:${point[axis]}`); n++) {
           point[axis] = lane + Math.ceil(n / 2) * (n % 2 ? toward : -toward) * grid;
         }
@@ -1123,7 +1129,7 @@
       for (const id of ids) add(this.component(id));
       const frames = [];
       for (const c of [...moved.values()]) if (c.type === 'housing') { frames.push(housingFrame(c)); this.contents(c).forEach(add); }
-      const comps = [...moved.values()].map((c) => ({ id: c.id, x: c.x, y: c.y }));
+      const comps = [...moved.values()].map((c) => ({ id: c.id, x: c.x, y: c.y, portAnchors: c.portAnchors }));
       const pipes = [];
       this.pipes.forEach((p, i) => {
         if (!isObj(p) || !Array.isArray(p.via)) return;
@@ -1147,7 +1153,7 @@
         for (const s of plan.comps) {
           const c = this.component(s.id);
           if (!c) continue;
-          if (snap) this.alignComponent(c, s.x + dx, s.y + dy);
+          if (snap) this.alignComponent(c, s.x + dx, s.y + dy, { anchors: s.portAnchors });
           else { c.x = s.x + dx; c.y = s.y + dy; }
           moved ||= c.x !== s.x || c.y !== s.y;
         }
@@ -1314,7 +1320,7 @@
         const changed = o[last] !== value;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
-          if (this.grid > 1) this.alignComponent(c, c.x, c.y);
+          if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
         }
       });
@@ -1346,7 +1352,7 @@
       const c = this.component(id);
       if (!c || (key !== 'x' && key !== 'y')) return undefined;
       const start = isNum(from) ? from : c[key];
-      if (pixel || !(grid > 0) || !isNum(c.x) || !isNum(c.y)) {
+      if (pixel || !(grid > 0) || this.grid <= 1 || !isNum(c.x) || !isNum(c.y)) {
         const v = stepValue(start, dir, { kind: 'coord', def: 0 }, { grid, pixel });
         this.setField(id, key, v);
         return v;
