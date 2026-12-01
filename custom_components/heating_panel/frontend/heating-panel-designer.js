@@ -142,9 +142,7 @@
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
   const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'radiator', 'collector'].includes(c.type);
-  // Types that mirror by swapping props.side, with the side used when it is absent.
-  const SIDE_DEFAULT = { boiler: 'right', radiator: 'left', collector: 'right' };
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -1232,7 +1230,7 @@
       if (!canMirror(c)) return false;
       this.edit(() => {
         c.props = isObj(c.props) ? c.props : {};
-        if (Object.hasOwn(SIDE_DEFAULT, c.type)) c.props.side = (c.props.side ?? SIDE_DEFAULT[c.type]) === 'left' ? 'right' : 'left';
+        if (c.type === 'boiler') c.props.side = c.props.side === 'left' ? 'right' : 'left';
         else if (c.props.mirror) delete c.props.mirror;
         else c.props.mirror = true;
       });

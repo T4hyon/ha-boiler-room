@@ -1259,6 +1259,6 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, presetSides, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

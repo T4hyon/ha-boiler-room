@@ -500,7 +500,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
    chips and slot labels. Clear a pipe style field to inherit its default.
    - Radiator and solar collector: *connect* puts both connections on the `same` side or
      on `opposite` sides, *side* puts the top connection left or right. Connected pipes
-     follow. Mirror (<kbd>M</kbd>) swaps the side.
+     follow.
    - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
      rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
@@ -549,7 +549,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
    opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler, radiator and collector side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
