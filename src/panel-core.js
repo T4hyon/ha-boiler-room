@@ -1064,9 +1064,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       return unit ? internalUnit(String(unit)) : undefined;
     }
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
-    _props(c) {
+    _props(c, refs = HC.pipeRefs(this._drawing.pipes)) {
       const p = resolveProps(c, (key) => this._val(key));
-      if (c.type === 'tank') p.connected = [...(HC.tankSideRefs(this._drawing.pipes).get(c.id) || [])];
+      p.connected = [...(refs.get(c.id) || [])];
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
@@ -1082,8 +1082,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const L = this._drawing;
       const now = Date.now();
       let next = Infinity;
+      const refs = HC.pipeRefs(L.pipes);
       const comps = L.components.filter(isObj).map((c) => {
-        if (c.type !== 'meter') return { c, p: this._props(c) };
+        if (c.type !== 'meter') return { c, p: this._props(c, refs) };
         const { props, deadline } = this._meter(c, now);
         if (deadline > now) next = Math.min(next, deadline);
         const { timestamp, error, scan, ...p } = props;

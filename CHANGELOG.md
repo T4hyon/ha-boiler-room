@@ -7,10 +7,21 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- The standalone and Home Assistant designers show every pipe and wire port, connected or
+  free. Markers highlight on hover and when reconnecting a pipe end. Only existing tank
+  nozzles can be repositioned independently.
+- The Home Assistant panel and the designer's test mode show a subtle nozzle at each PV
+  output and heat pump power input that a wire attaches to. The layout format and port
+  coordinates are unchanged.
 - Radiator and solar collector: a port preset puts both connections on the same side or on
   opposite sides (`props.connect`), with the top connection left or right (`props.side`).
   Selectable in the designer's properties. Connected pipes follow, and existing drawings
   keep their current connections.
+
+### Fixed
+
+- Every designer symbol now selects and outlines its painted shape and visible ports,
+  leaving pipes in the surrounding space clickable. Small symbols retain a grab area.
 
 ## [0.5.0] - 2026-12-01
 
