@@ -275,7 +275,8 @@ coordinates in order, for example `"via": [[300, 195]]`.
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
 | `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
-| `collector`, `radiator`, `tap` | `in`, `out` (tap: `in` only; `props.mirror` moves it to the right) |
+| `radiator`, `collector` | `in`, `out`, both at the left or right edge. `props.connect`: `same` side or `opposite` sides; `props.side` (`left`/`right`) places the top connection (radiator `in`, collector `out`). Defaults: radiator `opposite` + `left` (in top left, out bottom right), collector `same` + `right` |
+| `tap` | `in` (`props.mirror` moves it to the right) |
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
@@ -497,6 +498,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
    coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
    nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
    chips and slot labels. Clear a pipe style field to inherit its default.
+   - Radiator and solar collector: *connect* puts both connections on the `same` side or
+     on `opposite` sides, *side* puts the top connection left or right. Connected pipes
+     follow. Mirror (<kbd>M</kbd>) swaps the side.
    - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
      rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
@@ -545,7 +549,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
    opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler, radiator and collector side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

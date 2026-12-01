@@ -501,8 +501,28 @@ ${pipe('M94 35H130', tSout, secondary, speedS)}
 ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
+  // Port layout presets of the radiator and the collector: both connections on the same side
+  // or on opposite sides. `side` places the first connection (radiator in, collector out, both
+  // at the top); the second one sits on the same or the opposite side at the bottom.
+  const SIDE_PRESETS = {
+    radiator: { first: 'in', second: 'out', connect: 'opposite', side: 'left' },
+    collector: { first: 'out', second: 'in', connect: 'same', side: 'right' },
+  };
+  const CONNECT_MODES = ['same', 'opposite'];
+  /** Sides of both connections, e.g. {in: 'left', out: 'right'}; null for invalid props. */
+  function presetSides(type, { connect, side } = {}) {
+    const d = SIDE_PRESETS[type];
+    if (connect != null && !CONNECT_MODES.includes(connect)) return null;
+    if (side != null && side !== 'left' && side !== 'right') return null;
+    const a = side || d.side, other = a === 'left' ? 'right' : 'left';
+    return { [d.first]: a, [d.second]: (connect || d.connect) === 'same' ? a : other };
+  }
+  const drawnSides = (type, p) => presetSides(type, p) || presetSides(type);
+
   // ---------- flat-plate solar collector ----------
-  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0 } = {}) {
+  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side } = {}) {
+    const at = drawnSides('collector', { connect, side });
+    const stub = (s, y, t) => `<path data-outline d="${s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`}" stroke="${tempColor(t)}" stroke-width="7"/>`;
     const g = uid('sc');
     const risers = [];
     for (let x = 30; x <= 120; x += 15) risers.push(`M${x} 158V36`);
@@ -521,15 +541,17 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
 ${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <polygon points="17,120 75,27 100,27 17,160" fill="#fff" opacity=".06"/>
 <polygon points="17,173 33,173 133,60 133,40" fill="#fff" opacity=".04"/>
-<path d="M140 36H156" stroke="${tempColor(tTop)}" stroke-width="7"/><path d="M140 158H156" stroke="${tempColor(tBot)}" stroke-width="7"/>
+${stub(at.out, 36, tTop)}${stub(at.in, 158, tBot)}
 ${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="--d:14s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<line x1="0" y1="-13" x2="0" y2="-18" stroke="#ffd24a" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})" opacity="${0.4 + 0.6 * sun}"/>`).join('')}<circle r="18.5" fill="none"/></g><circle r="9.5" fill="#ffcc33" stroke="#fff2b0" stroke-width="1.2"/></g>`
       : `<g transform="translate(132 20)"><path d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/></g>`}
 <text x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
   }
 
   // ---------- radiator ----------
-  function radiator({ tIn = 45, tOut = 35, flow = true } = {}) {
+  function radiator({ tIn = 45, tOut = 35, flow = true, connect, side } = {}) {
     const g = uid('rd');
+    const at = drawnSides('radiator', { connect, side });
+    const stub = (s, y, t) => `<path data-outline d="${s === 'left' ? `M2 ${y}H12` : `M168 ${y}H178`}" stroke="${tempColor(t)}" stroke-width="7"/>`;
     const hot = tIn >= 33 && flow;
     const fins = [];
     for (let i = 0; i < 7; i++) fins.push(`<rect x="${22 + i * 19}" y="34" width="10" height="52" rx="5" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>`);
@@ -538,7 +560,7 @@ ${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="-
     return svg('0 0 180 112', `
 <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tIn)}"/><stop offset="1" stop-color="${tempColor(tOut)}"/></linearGradient></defs>
 ${waves}
-<path data-outline d="M2 36H12" stroke="${tempColor(tIn)}" stroke-width="7"/><path data-outline d="M168 86H178" stroke="${tempColor(tOut)}" stroke-width="7"/>
+${stub(at.in, 36, tIn)}${stub(at.out, 86, tOut)}
 <rect x="13" y="29" width="155" height="66" rx="9" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
 <rect x="10" y="26" width="155" height="22" rx="9" fill="#fff" opacity=".1"/>
@@ -1038,6 +1060,11 @@ ${rowSvg}`);
     } else if (type === 'watersource') {
       if (p.kind === 'well') py = 23;
       else if (p.kind === 'cistern') py = 87;
+    } else if (type === 'radiator' || type === 'collector') {
+      const sides = presetSides(type, p);
+      if (!sides) return null;
+      dir = sides[name];
+      px = dir === 'left' ? 0 : type === 'radiator' ? 180 : 156;
     } else if (type === 'boiler') {
       if (p.side != null && !['left', 'right'].includes(p.side)) return null;
       if (p.side === 'left') [px, dir] = [0, 'left'];
@@ -1233,7 +1260,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, routePorts, presetSides, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 

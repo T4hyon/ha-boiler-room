@@ -57,6 +57,7 @@
       ['night', 'Night', () => HC.collector({ tTop: 6, tBot: 5, sun: 0 })],
       ['stagnant', 'Sun, pump off (heating up)', () => HC.collector({ tTop: 78, tBot: 52, sun: 1 })],
       ['producing', 'Producing', () => HC.collector({ tTop: 64, tBot: 38, sun: 0.9, flow: true })],
+      ['opposite', 'Opposite-side connection', () => HC.collector({ tTop: 64, tBot: 38, sun: 0.9, flow: true, connect: 'opposite' })],
     ] },
     { id: 'pv', title: 'PV panel', states: [
       ['night', 'Night', () => HC.pv({ power: 0, sun: 0 })],
@@ -116,6 +117,7 @@
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],
       ['warm', 'Warming up', () => HC.radiator({ tIn: 38, tOut: 26 })],
       ['hot', 'Hot', () => HC.radiator({ tIn: 58, tOut: 44 })],
+      ['same-side', 'Same-side connection (right)', () => HC.radiator({ tIn: 50, tOut: 40, connect: 'same', side: 'right' })],
     ] },
     { id: 'boiler', title: 'Oil boiler', states: [
       ['off', 'Standby', () => HC.boiler({ on: false, tFlow: 32, tRet: 30 })],

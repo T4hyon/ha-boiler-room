@@ -119,8 +119,8 @@
       ['sensors.top', 'bind'], ['sensors.mid', 'bind'], ['sensors.bottom', 'bind']],
     hx: [['label', 'text'], ['mirror', 'bool', false], ['primary', 'bind'], ['secondary', 'bind'], ['tPin', 'bind'], ['tPout', 'bind'],
       ['tSin', 'bind'], ['tSout', 'bind'], ['speedP', 'bind'], ['speedS', 'bind']],
-    collector: [['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
-    radiator: [['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
+    collector: [['connect', 'enum', ['same', 'opposite']], ['side', 'enum', ['right', 'left']], ['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
+    radiator: [['connect', 'enum', ['opposite', 'same']], ['side', 'enum', ['left', 'right']], ['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
     boiler: [['label', 'text'], ['fuel', 'enum', ['oil', 'gas']], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
       ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind']],
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
@@ -142,7 +142,9 @@
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
   const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'radiator', 'collector'].includes(c.type);
+  // Types that mirror by swapping props.side, with the side used when it is absent.
+  const SIDE_DEFAULT = { boiler: 'right', radiator: 'left', collector: 'right' };
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -1230,7 +1232,7 @@
       if (!canMirror(c)) return false;
       this.edit(() => {
         c.props = isObj(c.props) ? c.props : {};
-        if (c.type === 'boiler') c.props.side = c.props.side === 'left' ? 'right' : 'left';
+        if (Object.hasOwn(SIDE_DEFAULT, c.type)) c.props.side = (c.props.side ?? SIDE_DEFAULT[c.type]) === 'left' ? 'right' : 'left';
         else if (c.props.mirror) delete c.props.mirror;
         else c.props.mirror = true;
       });

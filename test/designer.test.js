@@ -330,6 +330,15 @@ test('rotate, mirror and properties edit the props the ports depend on', () => {
   assert.equal('mirror' in ed.component('hx_1').props, false);
   ed.mirror('boiler_1');
   assert.equal(ed.component('boiler_1').props.side, 'left');
+  ed.addComponent('radiator', 0, 300);
+  ed.addComponent('collector', 300, 300);
+  assert.equal(ed.mirror('radiator_1'), true);
+  assert.equal(ed.component('radiator_1').props.side, 'right');
+  assert.deepEqual(ed.resolveRef('radiator_1.in').dir, 'right');
+  ed.mirror('collector_1');
+  assert.equal(ed.component('collector_1').props.side, 'left');
+  ed.setProp('collector_1', 'connect', 'opposite');
+  assert.deepEqual(['in', 'out'].map((n) => ed.resolveRef(`collector_1.${n}`).dir), ['right', 'left']);
 
   assert.deepEqual(portList(ed.component('tank_1')), []);
   ed.setProp('tank_1', 'coils', [{ side: 'right' }]);

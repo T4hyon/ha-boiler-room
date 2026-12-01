@@ -3,6 +3,15 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Radiator and solar collector: a port preset puts both connections on the same side or on
+  opposite sides (`props.connect`), with the top connection left or right (`props.side`).
+  Selectable in the designer's properties; mirror swaps the side. Connected pipes follow,
+  and existing drawings keep their current connections.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added
