@@ -22,6 +22,8 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_binding)
     websocket_api.async_register_command(hass, ws_reload)
     websocket_api.async_register_command(hass, ws_set_settings)
+    websocket_api.async_register_command(hass, ws_editor_load)
+    websocket_api.async_register_command(hass, ws_editor_save)
     websocket_api.async_register_command(hass, ws_transfer_catalog)
     websocket_api.async_register_command(hass, ws_export)
     websocket_api.async_register_command(hass, ws_import)
@@ -101,6 +103,38 @@ async def ws_set_settings(hass, connection, msg):
         connection.send_error(msg["id"], "save_failed", str(err))
         return
     connection.send_result(msg["id"])
+
+
+async def _editor(hass, connection, msg, method, *args):
+    mgr = _mgr(hass)
+    if mgr is None:
+        connection.send_error(msg["id"], "not_loaded", "Heating panel is not set up")
+        return
+    try:
+        result = await getattr(mgr, method)(*args)
+    except (ProjectError, OSError, ValueError, RecursionError) as err:
+        connection.send_error(msg["id"], "editor_failed", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "heating_panel/editor_load"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_editor_load(hass, connection, msg):
+    await _editor(hass, connection, msg, "async_editor_load")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "heating_panel/editor_save",
+    vol.Required("layout"): dict,
+    vol.Required("revision"): str,
+    vol.Required("loaded"): [str],
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_editor_save(hass, connection, msg):
+    await _editor(hass, connection, msg, "async_editor_save", msg["layout"], msg["revision"], msg["loaded"])
 
 
 async def _transfer(hass, connection, msg, method, *args):

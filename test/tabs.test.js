@@ -180,6 +180,27 @@ test('adding a tab turns a plain layout into a project; header and slot labels m
   assert.equal(ed.project, false);
 });
 
+test('an in-panel save marks all drawings clean without losing undo history or tab focus', () => {
+  const layout = project();
+  layout.drawings.draft = drawing('Draft');
+  const ed = new Editor(layout, { tab: 'central' });
+  assert.equal(ed.drawingId, 'plant');
+  assert.equal(ed.unsaved, false);
+  ed.setTab('central', 'title', 'Boiler room');
+  assert.equal(ed.unsaved, true);
+  const saved = JSON.parse(JSON.stringify(ed.layout()));
+  assert.equal(saved.tabs.find((t) => t.id === 'central').title, 'Boiler room');
+  assert.deepEqual(saved.drawings.draft, layout.drawings.draft);
+  ed.markExported();
+  assert.equal(ed.unsaved, false);
+  ed.undo();
+  assert.equal(ed.unsaved, true);
+  ed.redo();
+  assert.equal(ed.unsaved, false);
+  assert.equal(ed.currentTab, 'central');
+  assert.deepEqual(ed.layout(), saved);
+});
+
 test('tabs: rename follows into gates, tiles and home; delete keeps the drawing as a draft', () => {
   const ed = new Editor(project());
   assert.equal(ed.currentTab, 'home');

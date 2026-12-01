@@ -1,11 +1,12 @@
 /* Layout designer — page controller (DOM, pointer input, panels). The editing itself
  * lives in designer-model.js; drawing reuses the component library in components.js.
  */
-(function () {
+window.HPDesignerUI = { mount(root, embedded) {
   'use strict';
   const HC = window.HC, Lib = window.HeatingPanelLib, D = window.HPDesigner;
   const DEMO = window.HP_DEMO_LAYOUT || D.blankLayout();
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => root.getElementById(id);
+  const surface = root.body || $('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -16,8 +17,8 @@
   };
 
   // ------------------------------------------------------------------ state
-  let ed;
-  try {
+  let ed = embedded?.editor;
+  if (!ed) try {
     const saved = store.get(LS_KEY);
     const at = safeParse(store.get(LS_CURRENT)) || {};
     ed = saved ? new D.Editor(JSON.parse(saved), { unsaved: store.get(LS_EXPORTED) !== '1', tab: at.tab, drawing: at.drawing }) : new D.Editor(DEMO);
@@ -25,7 +26,7 @@
   let clipboard = null; // components copied with Ctrl+C, for pasting into this or another drawing
   const test = new D.TestValues();
   // pxSteps: position steppers move by 1 px instead of one grid unit
-  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, safeParse(store.get(LS_VIEW)) || {}, { mode: 'edit', pxSteps: false });
+  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, !embedded && safeParse(store.get(LS_VIEW)), { mode: 'edit', pxSteps: false });
   let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
@@ -72,11 +73,12 @@
     svg.style.width = `${Math.round((W + 2 * MARGIN) * view.zoom)}px`;
     svg.style.height = `${Math.round((H + 2 * MARGIN) * view.zoom)}px`;
     svg.innerHTML = scene(W, H);
-    document.body.classList.toggle('test', view.mode === 'test');
+    surface.classList.toggle('test', view.mode === 'test');
     renderToolbar();
     renderViews();
     if (!gesture) { renderSide(); renderIssues(); }
-    store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
+    if (embedded) embedded.onDraw();
+    else store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
   }
 
   function scene(W, H) {
@@ -263,6 +265,7 @@
       return;
     }
     if (ev.button > 0 || pointers.size > 2) return;
+    if (embedded) svg.focus({ preventScroll: true });
     capture(svg, ev.pointerId);
     const p = toLayout(ev);
     if (view.mode === 'test') {
@@ -493,6 +496,7 @@
     const btn = ev.target.closest('.pal');
     if (!btn || ev.button > 0) return;
     ev.preventDefault();
+    if (embedded) svg.focus({ preventScroll: true });
     capture(btn, ev.pointerId);
     const type = btn.dataset.type, start = [ev.clientX, ev.clientY];
     let ghost = null;
@@ -501,7 +505,7 @@
         ghost = document.createElement('div');
         ghost.className = 'ghost';
         ghost.innerHTML = btn.querySelector('.ico').innerHTML;
-        document.body.appendChild(ghost);
+        surface.appendChild(ghost);
       }
       if (ghost) { ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`; }
     };
@@ -628,7 +632,7 @@
   function jsonEditor(label, value, commit, open = false) {
     const k = `j${fieldNo++}`;
     actions.set(k, () => {
-      const el = document.querySelector(`[data-json="${k}"]`);
+      const el = root.querySelector(`[data-json="${k}"]`);
       let v;
       try { v = el.value.trim() ? JSON.parse(el.value) : undefined; } catch (e) { return flash(`Not valid JSON: ${e.message}`, true); }
       commit(v);
@@ -638,7 +642,7 @@
   }
 
   function renderSide() {
-    const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('#props') ? document.activeElement.id : null;
+    const focus = root.activeElement?.closest?.('#props') ? root.activeElement.id : null;
     const key = `${view.mode}|${view.grid}|${view.pxSteps}|${ed.version}|${ed.sel.join()}|${testRev}`;
     if (key === sideKey) return;
     sideKey = key;
@@ -665,7 +669,7 @@
   function doStep(k, dir, alt) {
     const fn = steps.get(k), el = fn && $('props').querySelector(`input[data-step="${k}"]`);
     if (!el) return;
-    const a = document.activeElement;
+    const a = root.activeElement;
     if (a !== el && $('props').contains(a)) a.blur();
     try { fn(el, dir, alt); delete el.dataset.k; } catch (e) { flash(e.message, true); }
     sideKey = '';
@@ -681,7 +685,7 @@
   let wheelSum = 0;
   $('props').addEventListener('wheel', (ev) => {
     const el = ev.target;
-    if (!el.dataset || !el.dataset.step || el.tagName !== 'INPUT' || document.activeElement !== el) return;
+    if (!el.dataset || !el.dataset.step || el.tagName !== 'INPUT' || root.activeElement !== el) return;
     ev.preventDefault();
     wheelSum += ev.deltaMode ? ev.deltaY * 40 : ev.deltaY;
     if (Math.abs(wheelSum) < 40) return;
@@ -1036,7 +1040,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const d = ed.drawings().find((x) => x.id === id);
     if (!d) return;
     const n = ed.drawingOf(id).components.length;
-    ask(`The draft "${d.title}" (drawings/${id}.json) and its ${n} part${n === 1 ? '' : 's'} will be removed${folder ? '; Save deletes the file' : ''}. Undo brings it back.`, 'Delete drawing', () => ed.removeDrawing(id));
+    ask(`The draft "${d.title}" (drawings/${id}.json) and its ${n} part${n === 1 ? '' : 's'} will be removed${folder || embedded ? '; Save deletes the file' : ''}. Undo brings it back.`, 'Delete drawing', () => ed.removeDrawing(id));
   }
   $('confirm-cancel').onclick = () => { confirmed = null; $('dlg-confirm').close(); };
   $('confirm-ok').onclick = () => {
@@ -1099,11 +1103,15 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   function importDoc(L, source, fromFolder = null) {
     try { ed.load(L); } catch (e) { flash(`${source}: ${e.message}`, true); return false; }
     setFolder(fromFolder);
-    view.mode = 'edit'; test.values.clear(); syncedAt = -1; hint('');
-    zoomFit();
+    resetView();
     const n = ed.validate().length;
     flash(`Loaded ${source}${n ? ` · ${n} validation message${n > 1 ? 's' : ''}` : ''}.`);
     return true;
+  }
+
+  function resetView() {
+    view.mode = 'edit'; test.values.clear(); syncedAt = -1; hover = null; hint('');
+    zoomFit();
   }
 
   const confirmReplace = () => !ed.unsaved || confirm('Replace the current drawing? It has changes that were not saved, downloaded or copied.');
@@ -1272,19 +1280,22 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('m-test').onclick = () => setMode('test');
 
   // files dropped onto the page
-  window.addEventListener('dragover', (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
-  window.addEventListener('drop', async (ev) => {
+  const dropRoot = embedded ? root : window;
+  dropRoot.addEventListener('dragover', (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
+  dropRoot.addEventListener('drop', async (ev) => {
     const f = ev.dataTransfer && ev.dataTransfer.files[0];
     if (!f) return;
     ev.preventDefault();
-    if (confirmReplace()) importText(await f.text(), f.name);
+    if (!embedded && confirmReplace()) importText(await f.text(), f.name);
   });
 
   // ------------------------------------------------------------------ keyboard
-  document.addEventListener('keydown', (ev) => {
+  root.addEventListener('keydown', (ev) => {
     const tag = ev.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.querySelector('dialog[open]')) return;
     const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
+    if (root.querySelector('dialog[open]')) return;
+    if (embedded && mod && key === 's') { ev.preventDefault(); embedded.save(); return; }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     let handled = true;
     if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
@@ -1314,10 +1325,22 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
   }
   function exported() { ed.markExported(); autosave(); }
-  setInterval(() => { if (savedAt !== ed.version && !gesture) autosave(); }, 800);
-
-  const firstVisit = !safeParse(store.get(LS_VIEW));
-  draw();
-  if (firstVisit) zoomFit();
+  if (embedded) {
+    $('ha-tools').hidden = false;
+    $('file-tools').hidden = $('export-tools').hidden = true;
+    svg.setAttribute('tabindex', '0');
+    zoomFit();
+  } else {
+    setInterval(() => { if (savedAt !== ed.version && !gesture) autosave(); }, 800);
+    const firstVisit = !safeParse(store.get(LS_VIEW));
+    draw();
+    if (firstVisit) zoomFit();
+  }
   hint('Drag parts from the palette; drag from a port dot to connect.');
-})();
+  return {
+    load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
+    cancelGesture() {
+      if (gesture) { ed.cancelGesture(); gesture = null; pointers.clear(); schedule(); }
+    },
+  };
+} };
