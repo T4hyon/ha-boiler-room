@@ -68,6 +68,7 @@ header .brand{font-size:16px;font-weight:600;margin-right:6px}
 #canvas .bad{fill:#3a1f22;stroke:#ff4d4f}
 #canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}
 #canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}
+#canvas .h-sensor.h-part{fill:rgba(3,169,244,.04);cursor:move}
 .test #canvas .comp.ctl{cursor:pointer}
 .side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}
 #props{padding:10px 12px}
@@ -157,6 +158,9 @@ dialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}
   <div class="grp">
    <label>Grid <select id="grid"><option>5</option><option selected>10</option><option>20</option></select></label>
    <label><input type="checkbox" id="snap" checked> Snap</label>
+  </div>
+  <div class="grp">
+   <label title="Decimal places shown for tank heights and tank side positions. Grid positions keep their exact fraction; off-grid drags and 1 px steps are stored rounded to it">Precision <select id="precision"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label>
   </div>
   <div class="grp">
    <button id="z-out" title="Zoom out">−</button><span id="zoom">100%</span><button id="z-in" title="Zoom in">+</button>

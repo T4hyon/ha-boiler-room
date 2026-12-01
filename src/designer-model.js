@@ -236,10 +236,30 @@
     return best;
   }
 
-  /** A fraction as plain decimal text (no exponent), at most 12 places. */
-  function fraction(f) {
-    const s = Math.max(0, Math.min(1, f)).toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
-    return s === '' ? '0' : s;
+  /** Default decimal places for fractions shown in the designer and for off-grid fractions written by drags and steps. */
+  const PRECISION = 3;
+  /** Decimal places to round to: a whole number from 0 to 12 (anything else = 12, i.e. exact). */
+  const places = (p) => (Number.isInteger(p) && p >= 0 && p <= 12 ? p : 12);
+  /** A fraction as plain decimal text (no exponent), at most `digits` places (default 12). */
+  function fraction(f, digits) {
+    const s = Math.max(0, Math.min(1, f)).toFixed(places(digits)).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    return s === '' || s === '-0' ? '0' : s;
+  }
+  /** A fraction clamped to 0..1 and rounded to `digits` decimal places (default 12). */
+  const roundFraction = (f, digits) => Number(fraction(f, digits));
+  /** A stored fraction as shown: rounded to `digits` decimal places, not clamped (1.2 shows as 1.2). */
+  const fracText = (f, digits) => String(Number(f.toFixed(places(digits))));
+  const SIDE_FRAC = /(\.(?:left|right|top|bottom)@)(\d+(?:\.\d+)?|\.\d+)$/;
+  /** A port reference as shown: a tank side fraction ("buffer.left@0.333333333333") rounded to `digits` places. */
+  const refText = (ref, digits) => (typeof ref === 'string'
+    ? ref.replace(SIDE_FRAC, (m, side, f) => side + fracText(Number(f), digits)) : ref);
+  /**
+   * A port reference typed over the `stored` one shown by refText: a tank side fraction left
+   * as shown keeps its exact stored value (only the id or side changed); any other text is kept as typed.
+   */
+  function typedRef(typed, stored, digits) {
+    const t = SIDE_FRAC.exec(typed), s = typeof stored === 'string' ? SIDE_FRAC.exec(stored) : null;
+    return t && s && t[2] === fracText(Number(s[2]), digits) ? typed.slice(0, t.index) + t[1] + s[2] : typed;
   }
 
   // ------------------------------------------------------------------ position stepping
@@ -269,8 +289,11 @@
    *  frac   - a fraction of the span starting at drawing coordinate spec.origin: the absolute
    *           position goes to the next grid line inside the span; the result is a fraction again
    * A value that is not a number starts from spec.def. pixel: step by 1 drawing unit instead.
+   * precision: decimal places of a pixel-step frac result (default 12). A grid step stores the
+   * exact fraction of its grid line, so ports stay on the grid; a pixel step lands off the grid
+   * and is rounded. A step always changes the value when there is room.
    */
-  function stepValue(v, dir, spec, { grid = 10, pixel = false } = {}) {
+  function stepValue(v, dir, spec, { grid = 10, pixel = false, precision } = {}) {
     dir = dir < 0 ? -1 : 1;
     if (!isNum(v)) v = isNum(spec.def) ? spec.def : 0;
     if (!(grid > 0)) pixel = true;
@@ -284,9 +307,15 @@
       case 'frac': {
         const { origin, span } = spec;
         if (!isNum(origin) || !isNum(span) || span <= 0) return v;
-        const cur = origin + span * v, at = clampToGrid(next(cur), origin, origin + span, pixel ? 0 : grid);
-        if (dir * (at - cur) <= EPS) return v; // at the end of the span: no step back the other way
-        return Number(fraction((at - origin) / span));
+        const cur = origin + span * v, lo = origin, hi = origin + span;
+        for (let from = cur, k = 0; k < 1000; k++) {
+          const at = clampToGrid(next(from), lo, hi, pixel ? 0 : grid);
+          if (dir * (at - from) <= EPS) return v; // at the end of the span: no step back the other way
+          const f = roundFraction((at - origin) / span, pixel ? precision : undefined);
+          if (dir * (f - v) > 0) return f;
+          from = at; // rounded back onto the current value: try the next line
+        }
+        return v;
       }
       default: return next(v);
     }
@@ -342,6 +371,44 @@
       const bw = Math.min(78, body.w - 20);
       return { key, f, x: body.x + body.w / 2 - bw / 2, y: y - 12, w: bw, h: 24 };
     });
+  }
+
+  /**
+   * Every draggable part of a tank, in drawing coordinates, drawn bottom to top: coils, the
+   * heating rod, then the sensor indicators. [{kind: 'coil' | 'heater' | 'sensor', key, path,
+   * f, anchor, x, y, w, h}] where path is the height prop, f its value (or default) and
+   * anchor the dragged height (coil: top, the in port; heater and sensor: centre line).
+   * Coils and the heater also carry side ('left' | 'right') and edge, the x of the tank side
+   * they sit on; a coil also its index n and extent (turns × pitch). Parts with invalid
+   * geometry are left out.
+   */
+  function tankHandles(c) {
+    if (!isObj(c) || c.type !== 'tank' || !isNum(c.x) || !isNum(c.y)) return [];
+    const p = isObj(c.props) ? c.props : {}, body = tankBody(c), T = HC.tankDefaults;
+    if (!body) return [];
+    const out = [];
+    const sideOk = (v) => v == null || v === 'left' || v === 'right';
+    const coils = Array.isArray(p.coils) ? p.coils : [];
+    coils.forEach((k, n) => {
+      if (!isObj(k) || !sideOk(k.side) || [k.y, k.turns, k.pitch].some((v) => v != null && !isNum(v))) return;
+      const def = T.coil(body.h, coils.length, n);
+      const f = isNum(k.y) ? k.y : def.y, turns = k.turns || def.turns, pitch = k.pitch || def.pitch;
+      const right = k.side === 'right', top = body.y + body.h * f, extent = turns * pitch;
+      // the coil path runs from 6 px outside its side to 18 px inside the opposite side
+      const x0 = right ? body.x + 18 : body.x - 6, x1 = right ? body.x + body.w + 6 : body.x + body.w - 18;
+      out.push({ kind: 'coil', key: `coil${n + 1}`, n, path: ['coils', n, 'y'], f, anchor: top, side: right ? 'right' : 'left', extent,
+        edge: right ? body.x + body.w : body.x, x: x0, y: top - 5, w: x1 - x0, h: extent + 10 });
+    });
+    const r = p.heater;
+    if (isObj(r) && sideOk(r.side) && (r.y == null || isNum(r.y))) {
+      const f = isNum(r.y) ? r.y : T.heaterY, y = body.y + body.h * f, right = r.side === 'right';
+      const len = Math.min(body.w * 0.6, 90), ring = 16 + 15; // flange ring centre 16 px outside, radius ~15
+      const x0 = right ? body.x + body.w - len : body.x - ring, x1 = right ? body.x + body.w + ring : body.x + len;
+      out.push({ kind: 'heater', key: 'heater', path: ['heater', 'y'], f, anchor: y, side: right ? 'right' : 'left',
+        edge: right ? body.x + body.w : body.x, x: x0, y: y - 15, w: x1 - x0, h: 30 });
+    }
+    for (const s of sensorHandles(c)) out.push({ kind: 'sensor', path: ['sensorPos', s.key], anchor: s.y + s.h / 2, ...s });
+    return out;
   }
 
   // ------------------------------------------------------------------ routes
@@ -436,6 +503,7 @@
   class Editor {
     constructor(layout, opts) {
       this.grid = 10;
+      this.precision = PRECISION; // decimal places of off-grid fractions written by drags and steps
       this.version = 0;
       this.load(layout || blankLayout(), opts);
     }
@@ -508,6 +576,11 @@
     /** Key of a current-drawing component in slot owner sets (see deriveSlots). */
     ownerKey(id) { return Lib.ownerKey(this.doc, this.drawingId, id); }
     snap(v) { return Math.round(v / this.grid) * this.grid; }
+    /**
+     * Decimal places for a fraction a drag writes: exact (undefined = 12) when it snapped to a
+     * grid line, so pipes stay on the grid; the precision when it lands off the grid.
+     */
+    fracDigits(snap = true) { return snap && this.grid > 1 ? undefined : this.precision; }
 
     // ---- tabs and drawings
     /** [{id, title, icon, drawing, home}]; a plain layout lists itself as tab "main" (implicit). */
@@ -915,11 +988,11 @@
       return null;
     }
 
-    /** Legacy reference on the nearest side, retaining enough digits for existing grid routing. */
+    /** Legacy reference on the nearest side, retaining enough digits for grid routing. */
     tankSideRef(c, point, edge = tankEdge(c, point)) {
       if (!edge) return null;
       const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
-      return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span)}`;
+      return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span, this.fracDigits())}`;
     }
 
     /** Topmost component under a point. The UI can supply painted-shape hits from the SVG. */
@@ -1191,10 +1264,10 @@
      * from: the value to step from (e.g. typed but not yet applied); default the current one.
      * Returns the new value, or undefined when the prop is not steppable.
      */
-    stepProp(id, path, dir, { pixel = false, from, grid = this.grid } = {}) {
+    stepProp(id, path, dir, { pixel = false, from, grid = this.grid, precision = this.precision } = {}) {
       const spec = positionSpec(this.component(id), path);
       if (!spec) return undefined;
-      const v = stepValue(from !== undefined ? from : this.getProp(id, path), dir, spec, { grid, pixel });
+      const v = stepValue(from !== undefined ? from : this.getProp(id, path), dir, spec, { grid, pixel, precision });
       if (Array.isArray(path) ? path[0] === 'sensorPos' : String(path).startsWith('sensorPos.')) {
         this.setSensorFraction(id, String(Array.isArray(path) ? path[1] : String(path).split('.')[1]), v);
       } else this.setProp(id, path, v);
@@ -1225,11 +1298,42 @@
      */
     dragSensor(id, key, y, { snap = true } = {}) {
       const c = this.component(id), body = c && c.type === 'tank' ? tankBody(c) : null;
-      if (!body || !isNum(y)) return null;
+      if (!body || !isNum(y) || !Object.hasOwn(HC.tankDefaults.sensorPos, key)) return null;
       const at = clampToGrid(snap ? this.snap(y) : y, body.y, body.y + body.h, snap ? this.grid : 0);
-      const f = Number(fraction((at - body.y) / body.h));
+      const f = roundFraction((at - body.y) / body.h, this.fracDigits(snap));
       if (this.getProp(id, ['sensorPos', key]) !== f) this.setSensorFraction(id, key, f);
       return f;
+    }
+
+    /**
+     * Drag a tank part (a handle key of tankHandles: 'top' | 'mid' | 'bottom' sensor,
+     * 'coil1'…, 'heater'). y is the new height of the part's anchor in drawing coordinates
+     * (sensor and heating rod: their centre line; coil: its top, the in port). It snaps
+     * to the grid unless snap is false and stays inside the tank body (a coil with all its
+     * turns). x, when given, is the new position of a coil's or heating rod's side edge (its
+     * tankHandles edge plus the pointer's horizontal movement): left or right of the body's
+     * centre picks the side, so only a sideways drag across the centre switches sides.
+     * Returns {f, side} as stored, or null. An off-grid height (snap off) is rounded to the
+     * precision.
+     */
+    dragTankPart(id, key, y, { snap = true, x } = {}) {
+      const c = this.component(id), h = tankHandles(c).find((q) => q.key === key);
+      if (!h || !isNum(y)) return null;
+      if (h.kind === 'sensor') {
+        const f = this.dragSensor(id, key, y, { snap });
+        return f == null ? null : { f };
+      }
+      const body = tankBody(c), lo = body.y, hi = body.y + body.h - (h.extent || 0);
+      const at = clampToGrid(snap ? this.snap(y) : y, lo, Math.max(lo, hi), snap ? this.grid : 0);
+      const f = roundFraction((at - body.y) / body.h, this.fracDigits(snap));
+      const side = isNum(x) ? (x < body.x + body.w / 2 ? 'left' : 'right') : h.side;
+      const base = h.kind === 'coil' ? ['coils', h.n] : ['heater'];
+      const cur = this.getProp(id, base);
+      if (!isObj(cur)) return null;
+      const next = { ...cur, y: f };
+      if (side !== h.side) next.side = side;
+      if (next.y !== cur.y || next.side !== cur.side) this.setProp(id, base, next);
+      return { f, side };
     }
 
     /** A legacy or named tank connection, with the position stepper's coordinate span. */
@@ -1298,15 +1402,15 @@
       });
     }
 
-    dragTankPort(ref, point, { snap = true, precision = 3 } = {}) {
+    dragTankPort(ref, point, { snap = true } = {}) {
       const p = this.tankPort(ref), c = p && this.component(p.id), edge = c && tankEdge(c, point);
       if (!edge) return null;
       const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
-      const at = snap ? Number(fraction((this.snap(point[axis]) - origin) / span)) : edge.at;
-      return this.editTankPort(ref, { side: edge.side, at }, { precision: snap ? undefined : precision });
+      const at = roundFraction(snap ? (this.snap(point[axis]) - origin) / span : edge.at, this.fracDigits(snap));
+      return this.editTankPort(ref, { side: edge.side, at });
     }
 
-    stepTankPort(ref, dir, { pixel = false, from, grid = this.grid, precision = 3 } = {}) {
+    stepTankPort(ref, dir, { pixel = false, from, grid = this.grid } = {}) {
       const p = this.tankPort(ref);
       if (!p) return null;
       const onGrid = !pixel && grid > 0;
@@ -1315,9 +1419,9 @@
         // A stored rounded fraction can sit slightly off the grid line it was snapped to.
         const { origin, span } = p.spec, line = Math.round((origin + span * f) / grid) * grid;
         const exact = (line - origin) / span;
-        if (exact >= 0 && exact <= 1 && +exact.toFixed(precision) === f) f = exact;
+        if (exact >= 0 && exact <= 1 && roundFraction(exact, this.precision) === f) f = exact;
       }
-      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel }) }, { precision: onGrid ? undefined : precision });
+      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel, precision: this.precision }) });
     }
 
     removeTankPort(ref) {
@@ -1619,6 +1723,6 @@
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
     TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
-    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, slugify,
+    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,6 +4,7 @@
 window.HPDesignerUI = { mount(root, embedded) {
   'use strict';
   const HC = window.HC, Lib = window.HeatingPanelLib, D = window.HPDesigner;
+  const PRECISIONS = [1, 2, 3, 4, 5, 6];
   const DEMO = window.HP_DEMO_LAYOUT || D.blankLayout();
   const $ = (id) => root.getElementById(id);
   const surface = root.body || $('app');
@@ -11,6 +12,8 @@ window.HPDesignerUI = { mount(root, embedded) {
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view', LS_CURRENT = 'hp-designer-current';
+  // In Home Assistant only the precision is kept between sessions (per browser).
+  const LS_HA_VIEW = 'hp-panel-designer-view', VIEW_KEY = embedded ? LS_HA_VIEW : LS_VIEW;
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -26,7 +29,11 @@ window.HPDesignerUI = { mount(root, embedded) {
   let clipboard = null; // components copied with Ctrl+C, for pasting into this or another drawing
   const test = new D.TestValues();
   // pxSteps: position steppers move by 1 px instead of one grid unit
-  const view = Object.assign({ zoom: 1, grid: 10, snap: true }, !embedded && safeParse(store.get(LS_VIEW)), { mode: 'edit', pxSteps: false });
+  // precision: decimal places of fractional positions (tank heights, tank side ends)
+  let viewSaved = store.get(VIEW_KEY); // the view settings as last read or written, written again only when they change
+  const view = Object.assign({ zoom: 1, grid: 10, snap: true, precision: D.PRECISION },
+    embedded ? pick1(safeParse(viewSaved), 'precision') : safeParse(viewSaved), { mode: 'edit', pxSteps: false });
+  if (!PRECISIONS.includes(view.precision)) view.precision = D.PRECISION;
   let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
@@ -34,7 +41,16 @@ window.HPDesignerUI = { mount(root, embedded) {
   applyGrid();
 
   function safeParse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-  function applyGrid() { ed.grid = view.snap ? view.grid : 1; }
+  function saveView() {
+    const s = JSON.stringify(embedded ? { precision: view.precision } : { zoom: view.zoom, grid: view.grid, snap: view.snap, precision: view.precision });
+    if (s !== viewSaved && store.set(VIEW_KEY, s)) viewSaved = s;
+  }
+  function pick1(o, key) { return isObj(o) && Object.hasOwn(o, key) ? { [key]: o[key] } : null; }
+  function applyGrid() { ed.grid = view.snap ? view.grid : 1; ed.precision = view.precision; }
+  /** A fraction as shown in fields and hints: rounded to the precision, not clamped. */
+  const fmtFrac = (f) => D.fracText(f, view.precision);
+  /** A port reference as shown: a tank side fraction rounded to the precision. */
+  const fmtRef = (ref) => D.refText(ref, view.precision);
   const dim = (v, d) => (isNum(v) && v > 0 ? v : d);
   const px = (n) => n / view.zoom; // screen pixels -> drawing units
 
@@ -84,7 +100,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     renderViews();
     if (!gesture) { renderSide(); renderIssues(); }
     if (embedded) embedded.onDraw();
-    else store.set(LS_VIEW, JSON.stringify({ zoom: view.zoom, grid: view.grid, snap: view.snap }));
+    saveView();
   }
 
   function scene(W, H) {
@@ -124,7 +140,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       const pad = px(5);
       s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
     }
-    if (edit) s += sensorLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
+    if (edit) s += tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
@@ -208,11 +224,25 @@ window.HPDesignerUI = { mount(root, embedded) {
     return s;
   }
 
-  /** Drag handles over the sensor indicators of the one selected tank. */
-  function sensorLayer() {
+  /** What dragging a tank part does, for its tooltip and the hint line. */
+  function tankPartTip(s) {
+    return s.kind === 'sensor' ? `Drag to move the ${s.key} sensor up or down`
+      : `Drag to move ${s.kind === 'coil' ? `coil ${s.n + 1}` : 'the heating rod'} up or down, or across the tank to the other side`;
+  }
+  /** The selected tank and its handle with this key, or null. */
+  function tankPartAt(key) {
     const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
-    const active = gesture && gesture.type === 'sensor' ? gesture.key : null;
-    return D.sensorHandles(c).map((s) => `<rect data-h="sensor" data-k="${s.key}" class="h-sensor${s.key === active ? ' on' : ''}" x="${s.x - px(3)}" y="${s.y - px(3)}" width="${s.w + px(6)}" height="${s.h + px(6)}" rx="${px(6) + s.h / 2}" stroke-width="${px(1.5)}"><title>Drag to move the ${s.key} sensor</title></rect>`).join('');
+    const s = D.tankHandles(c).find((q) => q.key === key);
+    return s ? { c, s } : null;
+  }
+  /** Drag handles over the coils, heating rod and sensor indicators of the one selected tank. */
+  function tankLayer() {
+    const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
+    const active = gesture && gesture.type === 'tank' ? gesture.key : null;
+    return D.tankHandles(c).map((s) => {
+      const rx = s.kind === 'sensor' ? px(6) + s.h / 2 : px(6);
+      return `<rect data-h="tank" data-k="${s.key}" class="h-sensor${s.kind === 'sensor' ? '' : ' h-part'}${s.key === active ? ' on' : ''}" x="${s.x - px(3)}" y="${s.y - px(3)}" width="${s.w + px(6)}" height="${s.h + px(6)}" rx="${rx}" stroke-width="${px(1.5)}"><title>${esc(tankPartTip(s))}</title></rect>`;
+    }).join('');
   }
 
   /** Connect handle of the one selected junction: drag it (mouse or touch) to start a pipe there. */
@@ -259,9 +289,8 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (!selectedTankPort()) $('props').parentElement.scrollTop = 0;
     ed.sel = [`tp:${ref}`];
   }
-  const portPrecision = () => view.precision ?? 3;
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
-  const editsInGesture = (g) => ['move', 'via', 'seg', 'sensor', 'tank-port'].includes(g.type);
+  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port'].includes(g.type);
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -352,9 +381,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       schedule();
       return;
     }
-    if (handle && handle.dataset.h === 'sensor') {
-      const c = ed.component(ed.sel[0].slice(2)), s = D.sensorHandles(c).find((q) => q.key === handle.dataset.k);
-      if (s) gesture = { type: 'sensor', id: c.id, key: s.key, y0: s.y + s.h / 2, start: p, started: false };
+    const part = handle?.dataset.h === 'tank' ? tankPartAt(handle.dataset.k) : null;
+    // A coil or heating rod's fixed routing ports still take priority over its drag handle.
+    if (part && (part.s.kind === 'sensor' || pick(p, ev.target, ev.altKey)?.kind !== 'port')) {
+      const { c, s } = part;
+      gesture = { type: 'tank', id: c.id, key: s.key, kind: s.kind, y0: s.anchor, x0: s.edge, start: p, started: false };
       schedule();
       return;
     }
@@ -440,14 +471,17 @@ window.HPDesignerUI = { mount(root, embedded) {
         ed.insertVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
         g.started = true;
       } else ed.moveVia(g.i, g.k, [ed.snap(p[0]), ed.snap(p[1])]);
-    } else if (g.type === 'sensor') {
+    } else if (g.type === 'tank') {
       if (!g.started) {
-        if (Math.abs(p[1] - g.start[1]) < px(3)) return;
+        if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(3)) return;
         ed.beginGesture();
         g.started = true;
       }
-      const f = ed.dragSensor(g.id, g.key, g.y0 + p[1] - g.start[1], { snap: view.snap });
-      if (f != null) hint(`${g.key} sensor at ${f.toFixed(3)} of the tank height`);
+      const r = ed.dragTankPart(g.id, g.key, g.y0 + p[1] - g.start[1], { snap: view.snap, x: g.kind === 'sensor' ? undefined : g.x0 + p[0] - g.start[0] });
+      if (r) {
+        const what = g.kind === 'sensor' ? `${g.key} sensor` : g.kind === 'coil' ? `Coil ${g.key.slice(4)}` : 'Heating rod';
+        hint(`${what} at ${fmtFrac(r.f)} of the tank height${r.side ? `, ${r.side} side` : ''}`);
+      }
     } else if (g.type === 'tank-port') {
       const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
       if (!g.started) {
@@ -455,10 +489,10 @@ window.HPDesignerUI = { mount(root, embedded) {
         ed.beginGesture();
         g.started = true;
       }
-      g.ref = ed.dragTankPort(g.ref, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap, precision: portPrecision() }) || g.ref;
+      g.ref = ed.dragTankPort(g.ref, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap }) || g.ref;
       selectTankPort(g.ref);
       const port = ed.tankPort(g.ref);
-      if (port) hint(`${port.side} · ${port.at.toFixed(portPrecision())}`);
+      if (port) hint(`${port.side} · ${fmtFrac(port.at)}`);
     } else if (g.type === 'connect' || g.type === 'end') {
       if (g.selectOnClick && !g.started) {
         if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
@@ -518,8 +552,8 @@ window.HPDesignerUI = { mount(root, embedded) {
     const k = hover && hover.kind;
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' || k === 'tank-port' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'tank-port' ? 'Click for port properties; drag to move, or Alt+drag to wire.'
-      : k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
-      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.sensorHandles(hover.c).length ? '; select it to drag its sensors up or down' : ''}; Shift+click adds to the selection.`
+      : k === 'port' ? `${fmtRef(hover.ref)}: drag to another port, a tank side or a pipe to connect.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.tankHandles(hover.c).length ? '; select it to drag its sensors, coils and heating rod' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
     if ((k === 'port' ? hover.ref : null) !== prev) schedule();
@@ -657,8 +691,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       input = `<select id="${id}" data-k="${k}">${kind === 'tab' ? '<option value="">(none)</option>' : ''}${list.map(([v, label]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}${missing ? `<option value="${esc(value)}" selected>${esc(value)} (missing)</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'ports') {
-      input = `<input type="text" id="${id}" data-k="${k}" list="dl-ports" value="${esc(value == null ? '' : value)}" autocomplete="off">`;
-      handlers.set(k, (el) => commit(el.value.trim() === '' ? undefined : el.value.trim()));
+      const raw = value == null ? '' : String(value), shown = fmtRef(raw);
+      input = `<input type="text" id="${id}" data-k="${k}" list="dl-ports" value="${esc(shown)}" autocomplete="off"${shown !== raw ? ` title="Stored: ${esc(raw)}"` : ''}>`;
+      handlers.set(k, (el) => {
+        const s = el.value.trim();
+        if (s === shown) return; // only the display was rounded
+        commit(s === '' ? undefined : D.typedRef(s, raw, view.precision));
+      });
     } else if (value && typeof value === 'object') { // expressions get room to read
       input = `<textarea id="${id}" data-k="${k}" rows="${Math.min(6, 1 + Math.ceil(JSON.stringify(value).length / 34))}" spellcheck="false">${esc(JSON.stringify(value))}</textarea>`;
       handlers.set(k, (el) => commit(parseBinding(el.value)));
@@ -673,22 +712,25 @@ window.HPDesignerUI = { mount(root, embedded) {
    * the field has focus) call step(from, dir, pixel): one grid unit, or 1 px in pixel mode or
    * with Alt held. from is the typed number, or undefined to step the stored value.
    */
-  function stepper(label, value, commit, step, { def, note = '', noteTip = '', display = value } = {}) {
+  function stepper(label, value, commit, step, { def, note = '', noteTip = '', frac = false } = {}) {
     const k = `f${fieldNo++}`, id = `in-${k}`;
+    // A fraction shows rounded to the precision; the stored value stays as it is until edited.
+    const shown = isNum(value) ? (frac ? fmtFrac(value) : String(value)) : '';
     const typed = (el) => { const s = el.value.trim(); return s === '' ? undefined : Number(s.replace(',', '.')); };
     handlers.set(k, (el) => {
       const n = typed(el);
       if (n !== undefined && !isFinite(n)) throw new Error(`"${el.value.trim()}" is not a number.`);
+      if (el.value.trim() === shown) return; // only the display was rounded
       commit(n);
     });
     steps.set(k, (el, dir, alt) => {
       const n = typed(el);
-      step(isNum(n) && n !== display ? n : undefined, dir, view.pxSteps || alt);
+      step(isNum(n) && !(isNum(value) && (n === value || el.value.trim() === shown)) ? n : undefined, dir, view.pxSteps || alt);
     });
     const tip = view.pxSteps ? 'Steps by 1 px (switch to grid steps above)' : `Steps by one grid unit (${view.grid}); hold Alt for 1 px`;
     const ph = value !== undefined && !isNum(value) ? fmtValue(value) : isNum(def) ? `${def} (default)` : '';
     return `<div class="f"><label for="${id}" title="${esc(label)}">${esc(label)}</label><span class="stepper" title="${esc(tip)}">`
-      + `<input type="text" inputmode="decimal" id="${id}" data-k="${k}" data-step="${k}" value="${isNum(display) ? display : ''}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false">`
+      + `<input type="text" inputmode="decimal" id="${id}" data-k="${k}" data-step="${k}" value="${esc(shown)}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"${shown !== '' && shown !== String(value) ? ` title="Stored: ${value}"` : ''}>`
       + `<button type="button" data-step="${k}" data-dir="-1" tabindex="-1" aria-label="Step down">−</button><button type="button" data-step="${k}" data-dir="1" tabindex="-1" aria-label="Step up">+</button>`
       + `${note ? `<span class="unit" title="${esc(noteTip)}">${esc(note)}</span>` : ''}</span></div>`;
   }
@@ -698,7 +740,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     const commit = path[0] === 'sensorPos' ? (v) => ed.setSensorFraction(id, path[1], v) : (v) => ed.setProp(id, path, v);
     if (!spec) return field(label, 'num', value, commit);
     return stepper(label, value, commit, (from, dir, pixel) => ed.stepProp(id, path, dir, { pixel, from, grid: view.grid }),
-      { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body' });
+      { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body', frac: spec.kind === 'frac' });
   }
   /** A fraction field's distance from the start of its span, in drawing units. */
   function offsetNote(spec, v) {
@@ -729,7 +771,7 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   function renderSide() {
     const focus = root.activeElement?.closest?.('#props') ? root.activeElement.id : null;
-    const key = `${view.mode}|${view.grid}|${view.pxSteps}|${ed.version}|${ed.sel.join()}|${testRev}`;
+    const key = `${view.mode}|${view.grid}|${view.pxSteps}|${view.precision}|${ed.version}|${ed.sel.join()}|${testRev}`;
     if (key === sideKey) return;
     sideKey = key;
     handlers.clear(); actions.clear(); steps.clear(); fieldNo = 0;
@@ -893,7 +935,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
         const tank = c.type === 'tank' && ed.tankPort(p.ref);
-        if (tank) return action(tank.label || `${tank.side} @ ${+tank.at.toFixed(portPrecision())}`, () => selectTankPort(p.ref));
+        if (tank) return action(tank.label || `${tank.side} @ ${fmtFrac(tank.at)}`, () => selectTankPort(p.ref));
         return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
       }).join('')}</div>`;
       if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => selectTankPort(ed.addTankPort(id)))}</div><p class="help">Click a nozzle for its properties or drag it to move. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe.</p>`;
@@ -904,18 +946,20 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
   }
 
   function tankPortPanel(p) {
-    const precision = portPrecision(), set = (key) => (v) => selectTankPort(ed.editTankPort(p.ref, { [key]: v }, { precision }));
+    let ref = p.ref;
+    function select(next) { if (next) { ref = next; selectTankPort(ref); } }
+    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }));
     const back = () => { ed.sel = [`c:${p.id}`]; };
     const horizontal = p.side === 'top' || p.side === 'bottom';
     const connected = ed.connections().get(p.ref) || 0;
-    return `<h3>Tank port<small>${esc(p.name)}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(p.ref)) back(); }, 'danger') : ''}</div>`
+    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
       + stepMode()
       + field('Side', 'enum', p.side, (v) => { if (v) set('side')(v); else sideKey = ''; }, HC.TANK_SIDES)
       + stepper('Position', p.at, (v) => {
         if (!isNum(v) || v < 0 || v > 1) throw new Error('Position must be a fraction from 0 to 1.');
         set('at')(v);
-      }, (from, dir, pixel) => selectTankPort(ed.stepTankPort(p.ref, dir, { pixel, from, grid: view.grid, precision })),
-      { display: +p.at.toFixed(precision), note: offsetNote(p.spec, p.at), noteTip: horizontal ? 'From the left end of the side' : 'From the top of the side' })
+      }, (from, dir, pixel) => select(ed.stepTankPort(ref, dir, { pixel, from, grid: view.grid })),
+      { frac: true, note: offsetNote(p.spec, p.at), noteTip: horizontal ? 'From the left end of the side' : 'From the top of the side' })
       + field('Label', 'text', p.label, set('label')) + field('Flow arrow', 'enum', p.direction, set('direction'), ['in', 'out'])
       + `<p class="help">Position is a fraction measured from the ${horizontal ? 'left' : 'top'}. The arrow is visual only. Drag the + handle to start a pipe.${connected ? ` Connected to ${connected} ${connected === 1 ? 'pipe' : 'pipes'}.` : ''}</p>`;
   }
@@ -988,6 +1032,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         h += kind === 'num' ? propStepper(c, path, key) : field(key, kind, heater[key], (v) => ed.setProp(id, path, v), opt);
       }
     }
+    const parts = D.tankHandles(c).filter((s) => s.kind !== 'sensor').length;
+    if (parts) h += `<p class="help">Drag a coil or the heating rod on the drawing to move it up or down; drag it sideways across the middle of the tank to switch sides. Heights show ${view.precision} decimal place${view.precision === 1 ? '' : 's'} (<b>Precision</b> in the toolbar). On the grid they keep their exact fraction; off the grid they are stored rounded to ${view.precision} place${view.precision === 1 ? '' : 's'}; typed values stay as typed.</p>`;
     return h;
   }
 
@@ -1004,12 +1050,11 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const sides = ['from', 'to'].map((end) => [end, ed.tankPort(p[end])]).filter(([, s]) => s);
       if (sides.length) h += stepMode();
       for (const [end, s] of sides) {
-        const precision = portPrecision();
         h += stepper(`${end} position`, s.at, (v) => {
           if (!isNum(v) || v < 0 || v > 1) throw new Error('A tank side position is a fraction from 0 to 1.');
-          ed.editTankPort(s.ref, { at: v }, { precision });
-        }, (from, dir, pixel) => ed.stepTankPort(s.ref, dir, { pixel, from, grid: view.grid, precision }),
-        { display: +s.at.toFixed(precision), note: offsetNote(s.spec, s.at), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+          ed.editTankPort(p[end], { at: v });
+        }, (from, dir, pixel) => ed.stepTankPort(p[end], dir, { pixel, from, grid: view.grid }),
+        { frac: true, note: offsetNote(s.spec, s.at), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
         h += `<div class="acts">${action(`Edit ${end} tank port`, () => selectTankPort(p[end]))}</div>`;
       }
     }
@@ -1189,6 +1234,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     $('m-test').classList.toggle('on', view.mode === 'test');
     $('grid').value = String(view.grid);
     $('snap').checked = view.snap;
+    $('precision').value = String(view.precision);
   }
   function setMode(m) {
     if (view.mode === m) return;
@@ -1385,6 +1431,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('b-redo').onclick = () => { ed.redo(); schedule(); };
   $('grid').onchange = (ev) => { view.grid = +ev.target.value; applyGrid(); schedule(); };
   $('snap').onchange = (ev) => { view.snap = ev.target.checked; applyGrid(); schedule(); };
+  $('precision').onchange = (ev) => { const n = +ev.target.value; if (PRECISIONS.includes(n)) view.precision = n; applyGrid(); schedule(); };
   $('z-in').onclick = () => setZoom(view.zoom * 1.25);
   $('z-out').onclick = () => setZoom(view.zoom / 1.25);
   $('z-fit').onclick = zoomFit;
