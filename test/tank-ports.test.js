@@ -35,14 +35,42 @@ const endAt = (ed, i, ref) => {
   assert.deepEqual(end, ed.resolveRef(ref).point);
 };
 
-test('tank hit testing leaves empty corners and gutters available for pipes', () => {
+test('tank selection follows the painted outline, leaving the gutter free for pipes', () => {
   const ed = new Editor(drawing());
-  assert.equal(ed.componentAt([305, 95]).id, 'buffer');
-  assert.equal(ed.componentAt([235, 95]), null, 'rounded corner is outside the tank');
-  assert.equal(ed.tankSideAt([235, 95], 6), null, 'no phantom port at the square corner');
-  assert.equal(ed.componentAt([388, 230]), null, 'inside the old viewBox, outside the body');
+  const at = (p, painted) => ed.componentAt(p, 0, (c) => (['tank', 'vessel', 'hx', 'radiator'].includes(c.type) ? c.id === painted : undefined));
+  assert.equal(at([305, 95], 'buffer').id, 'buffer');
+  assert.equal(at([214, 216], 'buffer').id, 'buffer', 'a painted detail outside the body (heater flange) selects the tank');
+  assert.equal(at([235, 95], null), null, 'rounded corner is outside the painted tank');
+  assert.equal(at([388, 230], null), null, 'inside the old viewBox, outside the painted shapes');
   assert.equal(ed.pipeAt([388, 230], 4).i, 3);
+  assert.equal(at([100, 180], null).id, 'j1', 'parts without traced outlines keep their box');
+  assert.equal(ed.tankSideAt([235, 95], 6), null, 'no phantom port at the square corner');
   assert.equal(ed.tankSideAt([378, 200], 6).ref, 'buffer.right@0.366666666667');
+});
+
+test('a tank edge hit reuses the nozzle already at the snapped point', () => {
+  const ed = new Editor({
+    version: 1, width: 650, height: 480,
+    components: [
+      { id: 'buf', type: 'tank', x: 200, y: 100, props: { ports: { p1: { side: 'left', at: 130 / 300 } } } },
+      { id: 'j', type: 'junction', x: 100, y: 240 },
+      { id: 'k', type: 'junction', x: 100, y: 300 },
+    ],
+    pipes: [{ from: 'k.port', to: 'buf.left@0.66' }],
+  });
+  ed.grid = 20;
+  assert.deepEqual(ed.resolveRef('buf.port.p1').point, [230, 240]);
+  const hit = ed.tankSideAt([233, 247], 6);
+  assert.equal(hit.ref, 'buf.port.p1', 'a press beside the nozzle graphic starts from that nozzle');
+  assert.equal(ed.portAt([233, 247], 3).ref, 'buf.port.p1', 'a drop near the nozzle connects to it');
+  assert.equal(ed.portAt([233, 247], 3, 'buf.port.p1'), null, 'no pipe from a nozzle to itself');
+  const i = ed.connect('j.port', hit.ref);
+  assert.equal(ed.pipes[i].to, 'buf.port.p1');
+  ed.dragTankPort('buf.port.p1', [231, 360]);
+  endAt(ed, i, 'buf.port.p1');
+  ed.grid = 10;
+  assert.equal(ed.tankSideAt([233, 312], 6).ref, 'buf.left@0.66', 'a connected legacy nozzle is reused as well');
+  assert.equal(ed.tankSideAt([233, 250], 6).ref, 'buf.left@0.466666666667', 'a free grid position gives a new connection');
 });
 
 test('import preserves legacy nozzles; annotating one retains its position and every attachment', () => {

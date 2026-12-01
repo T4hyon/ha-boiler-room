@@ -211,11 +211,11 @@
     const b = HC.tankBody(c.props || {});
     return b && { ...b, x: b.x + c.x, y: b.y + c.y };
   }
-  function inTank(point, b, pad = 0) {
-    if (!pointIn(point, b, pad)) return false;
+  function inTank(point, b) {
+    if (!pointIn(point, b)) return false;
     const dx = Math.max(b.x + b.rx - point[0], point[0] - (b.x + b.w - b.rx), 0);
     const dy = Math.max(b.y + b.ry - point[1], point[1] - (b.y + b.h - b.ry), 0);
-    return !b.rx || !b.ry || (dx / (b.rx + pad)) ** 2 + (dy / (b.ry + pad)) ** 2 <= 1 + 1e-9;
+    return !b.rx || !b.ry || (dx / b.rx) ** 2 + (dy / b.ry) ** 2 <= 1 + 1e-9;
   }
   const sideSpan = (b, side) => side === 'left' || side === 'right' ? [b.y, b.h, 1] : [b.x, b.w, 0];
 
@@ -900,7 +900,7 @@
       return best || (discrete ? null : this.tankSideAt(point, radius, { exclude, interior: true }));
     }
 
-    /** Hit an unoccupied position on the rounded outline (or project an interior drop onto it). */
+    /** Hit the rounded outline (or project an interior drop onto it), reusing a nozzle at the snapped point. */
     tankSideAt(point, radius, { exclude, interior = false } = {}) {
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
@@ -909,8 +909,13 @@
         if (!b || !pointIn(point, b, radius)) continue;
         const edge = tankEdge(c, point);
         if (edge.d > radius && !(interior && inTank(point, b))) continue;
-        const ref = this.tankSideRef(c, point, edge);
-        if (ref && ref !== exclude) return { ref, point: this.resolveRef(ref).point, d: edge.d, c };
+        const ref = this.tankSideRef(c, point, edge), at = this.resolveRef(ref).point;
+        let hit = { ref, point: at }, gap = this.grid / 2;
+        for (const q of this.portsOf(c)) {
+          const d = Math.hypot(q.point[0] - at[0], q.point[1] - at[1]);
+          if (d < gap && HC.tankConnection(q.name, c.props?.ports)) { hit = q; gap = d; }
+        }
+        if (hit.ref !== exclude) return { ref: hit.ref, point: hit.point, d: edge.d, c };
       }
       return null;
     }
@@ -929,8 +934,7 @@
         const c = this.components[k];
         if (!isObj(c) || !isNum(c.x) || !isNum(c.y)) continue;
         if (c.type === 'housing') { if (!housing && pointIn(point, housingFrame(c), pad)) housing = c; continue; }
-        const hit = painted(c), tank = c.type === 'tank' ? tankBody(c) : null;
-        if (hit ?? (tank ? inTank(point, tank, pad) : pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0)))) return c;
+        if (painted(c) ?? pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
       }
       return housing;
     }
