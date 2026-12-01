@@ -292,7 +292,7 @@ coordinates in order, for example `"via": [[300, 195]]`.
 Tank fractions run from 0 to 1, measured from the top for left/right ports and from the
 left for top/bottom ports. Both named and inline fractional ports follow the rounded body.
 For named ports, choose a key starting with a letter, followed by letters, digits, `_` or `-`.
-`avg`, `all`, `any` and `tc` are reserved for binding expressions and cannot name a port.
+Ports are static: use literal values for `side`, `at`, `label` and `direction`, not entity bindings.
 A pipe can use `buffer.port.flow` even if you later change `props.ports.flow.side` or `.at`.
 The optional `label` and `direction` (`"in"` or `"out"`, relative to the tank) appear at the
 nozzle in both the editor and the panel. They do not control pipe flow or routing.

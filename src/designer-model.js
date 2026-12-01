@@ -149,7 +149,7 @@
   function symbolSize(c) {
     if (!c || c.type === 'junction') return [0, 0];
     if (!Lib.TYPES.includes(c.type) || typeof HC[c.type] !== 'function') return [80, 40];
-    const props = Lib.resolveBinding(isObj(c.props) ? c.props : {}, () => null);
+    const props = Lib.resolveProps(c, () => null);
     const key = c.type + JSON.stringify(props);
     let size = sizeCache.get(key);
     if (!size) {

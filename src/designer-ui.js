@@ -50,7 +50,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   }
   const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
-    let props = test.resolve(isObj(c.props) ? c.props : {});
+    let props = Lib.resolveProps(c, (k) => test.val(k));
     if (view.mode === 'edit' && c.type === 'tank' && isObj(props)) props = { ...props, ports: undefined }; // interactive nozzles have their own layer
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
@@ -164,8 +164,7 @@ window.HPDesignerUI = { mount(root, embedded) {
         if (tank) {
           const on = port.ref === selected?.ref;
           const [x, y] = port.point;
-          const label = test.resolve(tank.label);
-          s += `<g class="h-nozzle" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, { ...tank, label }, Math.max(1, px(0.75)))}<title>${esc(label || port.name)}: drag to move; select for properties and wiring</title></g>`;
+          s += `<g class="h-nozzle" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, tank, Math.max(1, px(0.75)))}<title>${esc(tank.label || port.name)}: drag to move; select for properties and wiring</title></g>`;
           if (on) {
             s += `<circle class="sel-nozzle" cx="${x}" cy="${y}" r="${px(8)}" stroke-width="${px(1.5)}"/>`;
             const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[port.dir];

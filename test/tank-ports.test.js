@@ -131,21 +131,25 @@ test('grid steps and snapped drags keep pipes straight; off-grid moves round to 
   straight();
 });
 
-test('binding expression names are not port ids and never break props resolution', () => {
-  const c = drawing().components[0];
+test('tank ports are static: expression-like keys keep every sibling nozzle in panel, slots and designer', () => {
   for (const id of ['avg', 'all', 'any', 'tc']) {
-    c.props.ports = { [id]: { side: 'left', at: 0.5 } };
-    assert.equal(HC.resolvePort(c, `port.${id}`), null, id);
-    const props = Lib.resolveBinding(c.props, () => null);
-    assert.doesNotThrow(() => HC.tank(props), id);
+    const c = drawing().components[0];
+    c.props.label = '$tank_name';
+    c.props.ports = { [id]: { side: 'left', at: 0.5, label: 'X1' }, flow: { side: 'right', at: 0.3, label: 'VL' }, ret: { side: 'right', at: 0.8, label: '$vl' } };
+    const ports = structuredClone(c.props.ports);
+    const props = Lib.resolveProps(c, (k) => (k === 'tank_name' ? 'Speicher' : 'resolved'));
+    assert.deepEqual(props.ports, ports, `${id}: ports are not bindings`);
+    assert.equal(props.label, 'Speicher', 'other props still resolve');
+    const art = HC.tank(props);
+    for (const label of ['X1', 'VL', '$vl']) assert.ok(art.includes(`>${label}</text>`), `${id}: nozzle ${label} is drawn`);
+    assert.ok(HC.resolvePort(c, `port.${id}`), `${id} is a valid port id`);
+    const slots = [...Lib.deriveSlots({ version: 1, components: [c], pipes: [] }).keys()];
+    assert.deepEqual(slots, ['tank_name'], `${id}: port labels are not slots`);
+    const ed = new Editor({ version: 1, width: 650, height: 480, components: [c], pipes: [{ from: 'buffer.port.flow', to: 'buffer.port.ret' }] });
+    assert.deepEqual(ed.portsOf(ed.component('buffer')).filter((p) => p.name.startsWith('port.')).map((p) => p.name), [`port.${id}`, 'port.flow', 'port.ret']);
+    assert.ok(globalThis.HPDesigner.bbox(c).w > 150, `${id}: the designer still sizes the symbol`);
+    assert.deepEqual(Lib.prepareDrawing(ed.layout()).errors, []);
   }
-  c.props.ports = { avg: { side: 'left', at: 0.5 }, flow: { side: 'right', at: 0.5, label: '$name' } };
-  assert.deepEqual(Lib.resolveBinding(c.props.ports, () => 'Vorlauf'), {
-    avg: { side: 'left', at: 0.5 }, flow: { side: 'right', at: 0.5, label: 'Vorlauf' },
-  });
-  assert.equal(Lib.resolveBinding({ avg: [10, '$t'] }, () => 20), 15, 'array expressions still resolve');
-  const ed = new Editor({ version: 1, width: 650, height: 480, components: [c], pipes: [] });
-  assert.deepEqual(ed.portsOf(ed.component('buffer')).filter((p) => p.name.startsWith('port.')).map((p) => p.name), ['port.flow']);
 });
 
 test('shared tank renderer shows named nozzles and optional escaped captions/arrows', () => {

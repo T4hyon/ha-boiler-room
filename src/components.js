@@ -271,7 +271,7 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
     return { x: TANK_X, y: TANK_Y, w, h, rx, ry: Math.min(rx, h / 2) };
   }
   const TANK_SIDES = ['left', 'right', 'top', 'bottom'];
-  const TANK_PORT_ID = /^(?!(?:avg|all|any|tc)$)[a-zA-Z][a-zA-Z0-9_-]*$/;
+  const TANK_PORT_ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
   const LEGACY_TANK_PORT = /^(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/;
 
   /** A water connection (not a coil or heater). Legacy refs have no separate definition. */
