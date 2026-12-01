@@ -390,8 +390,8 @@ Layout validation reports **errors** for dotted component ids, unknown port refe
 missing `from`/`to` endpoints, unroutable pipes, and junctions with fewer than two attached
 ends. It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
 `valve3` `B`. Optional ports are marked in `HC.ports`: power wires (`heatpump.power`,
-`pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, coils, heater) depend on
-the tank's geometry and are never required. The panel shows warnings in a yellow banner.
+`pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, named ports, coils, heater)
+depend on the tank's geometry and are never required. The panel shows warnings in a yellow banner.
 
 ## Layout designer
 
