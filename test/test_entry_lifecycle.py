@@ -437,8 +437,13 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((mgr.project_path.parent / "escape.json").exists())
 
     def break_project(self) -> Path:
-        """Delete the home tab's drawing file and add an unreadable and an invalid draft."""
-        library = self.hass.data[DOMAIN].project_path.parent / "drawings"
+        """Make the demo a real project, delete the home tab's drawing file and add an
+        unreadable and an invalid draft."""
+        mgr = self.hass.data[DOMAIN]
+        panel = json.loads(mgr.project_path.read_text())
+        del panel["demo"]
+        mgr.project_path.write_text(json.dumps(panel))
+        library = mgr.project_path.parent / "drawings"
         (library / "home.json").unlink()
         (library / "bad.json").write_text("{ not json")
         (library / "old.json").write_text(json.dumps({"version": 2, "width": 10, "height": 10, "components": []}))
@@ -475,7 +480,15 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((library / "bad.json").read_text(), "{ not json")
         self.assertIn("home", mgr.layout["drawings"])
 
-        mgr.project_path.write_text("{ not json")
+        broken = b"{ not json,"
+        mgr.project_path.write_bytes(broken)
+        conn = FakeConnection()
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/import"](self.hass, conn, {"id": 1, "bundle": backup, "mode": "merge"})
+        self.assertIn("Cannot read panel.json", conn.errors[-1][2])
+        self.assertIn("use Replace", conn.errors[-1][2])
+        self.assertEqual(mgr.project_path.read_bytes(), broken)
+
         preview = await self.transfer("import", bundle=backup, mode="replace")
         self.assertEqual(preview["drawings"]["remove"], ["bad", "old"])
         self.assertEqual(preview["problems"], [])
@@ -483,6 +496,37 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(path.stem for path in library.glob("*.json")), sorted(backup["drawings"]))
         self.assertEqual(mgr.errors, [])
         self.assertEqual([tab["id"] for tab in mgr.layout["tabs"]], [tab["id"] for tab in backup["panel"]["tabs"]])
+        copies = [*mgr.project_path.parent.glob("panel.json.broken-*"), *library.glob("*.json.broken-*")]
+        self.assertEqual({path.name.split(".broken-")[0]: path.read_bytes() for path in copies},
+                         {"panel.json": broken, "bad.json": b"{ not json"})
+
+    async def test_merge_into_the_demo_keeps_only_drafts_it_does_not_show(self):
+        mgr = self.hass.data[DOMAIN]
+        library = mgr.project_path.parent / "drawings"
+        draft = {"version": 1, "width": 10, "height": 10, "components": []}
+        (library / "mine.json").write_text(json.dumps(draft))
+        bundle = {"format": "heating_panel.project", "panel": {
+            "version": 1, "home": "boiler", "header": {"clock": "$boiler_time"},
+            "tabs": [{"id": "boiler", "drawing": "boiler", "title": "Boiler"}],
+        }, "drawings": {"boiler": draft}}
+
+        preview = await self.transfer("import", bundle=bundle, mode="merge")
+        self.assertEqual(preview["tabs"], {"add": ["boiler"], "overwrite": [], "remove": ["heating", "home", "water"]})
+        self.assertEqual(preview["drawings"], {"add": ["boiler"], "overwrite": [], "remove": ["heating", "home", "water"]})
+        await self.transfer("import", bundle=bundle, mode="merge", token=preview["token"])
+        self.assertEqual(json.loads(mgr.project_path.read_text()), bundle["panel"])
+        self.assertEqual(sorted(path.stem for path in library.glob("*.json")), ["boiler", "mine"])
+        self.assertEqual([tab["id"] for tab in mgr.layout["tabs"]], ["boiler"])
+
+    async def test_transfer_names_the_symbolic_link_it_refuses(self):
+        library = self.hass.data[DOMAIN].project_path.parent / "drawings"
+        link = library / "linked.json"
+        link.symlink_to(library / "water.json")
+        conn = FakeConnection()
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/transfer_catalog"](self.hass, conn, {"id": 1})
+        self.assertIn(f"{link} is a symbolic link", conn.errors[-1][2])
+        self.assertIn("does not follow links", conn.errors[-1][2])
 
     async def test_options_reload_keeps_the_route_and_updates_open_panels(self):
         conn = FakeConnection()

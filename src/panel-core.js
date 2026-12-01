@@ -915,7 +915,8 @@ ${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || 
       const ws = (command, args = {}) => this._hass.callWS({ type: `heating_panel/${command}`, ...args });
       if (action === 'transfer-back') { this._transfer = null; return this._renderDialog(); }
       if (action === 'transfer') {
-        this._transfer = { tabs: new Set(), drawings: new Set(), mode: 'merge' };
+        const demo = this._cfg.project && this._cfg.layout?.demo === true;
+        this._transfer = { tabs: new Set(), drawings: new Set(), mode: demo ? 'replace' : 'merge' };
       }
       const t = this._transfer;
       if (!t) return;

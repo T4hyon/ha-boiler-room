@@ -67,8 +67,15 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
 - Problems in the current project, such as a tab whose drawing file is missing or a
   draft that is not valid JSON, do not block an import. A merge lists them in the
   preview and keeps them, except tabs with an invalid or duplicate ID, which it drops.
+  A merge is refused while `panel.json` (or a plain `layout.json`) cannot be read.
   **Replace** does not depend on the current files, so it also restores a damaged
-  project: it removes unreadable drafts not in the file.
+  project: it removes unreadable drafts not in the file. Before it overwrites or removes
+  a file that cannot be read, it keeps a copy next to it as `<name>.broken-<timestamp>`.
+- While the demo project created on first start is shown, the dialog suggests
+  **Replace**. A merge into the demo keeps none of its tabs, drawings, header or slot
+  labels, only drafts its tabs do not show.
+- Project transfer does not follow symbolic links. A linked `panel.json`, drawing file
+  or `drawings` folder is refused with its path; replace the link with the real file.
 
 ## Install (manual, for now)
 

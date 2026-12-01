@@ -213,23 +213,28 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
 
     None in drawings marks a current file that could not be read, and problems lists the
     read errors. A merge keeps the current project, so its preview reports the problems.
+    A merge into the demo project keeps nothing of it but drafts its tabs do not show.
     """
     replace = mode == "replace"
     old_tabs = _tabs_by_id(panel, [])
+    kept_panel, kept_drawings = ({}, {}) if replace else (panel, drawings)
+    if not replace and panel.get("demo") is True:
+        shown = {tab.get("drawing") for tab in old_tabs.values() if isinstance(tab.get("drawing"), str)}
+        kept_panel, kept_drawings = {}, {key: value for key, value in drawings.items() if key not in shown}
     next_tabs, next_panel, next_drawings = old_tabs, panel, drawings
     if bundle["format"] == PROJECT_FORMAT:
         incoming = bundle["panel"]
-        next_tabs = {} if replace else dict(old_tabs)
+        next_tabs = _tabs_by_id(kept_panel, [])
         next_tabs.update((tab["id"], tab) for tab in incoming["tabs"])
         if not next_tabs:
-            raise ProjectError("A project needs at least one tab. Import by merging, or choose a bundle with tabs.")
-        next_panel = {**incoming} if replace else {**incoming, **panel}
-        if not replace and "slots" in incoming:
-            next_panel["slots"] = {**_items(incoming["slots"]), **_items(panel.get("slots"))}
+            raise ProjectError("A project needs at least one tab, and this import would leave none. Choose a bundle with tabs.")
+        next_panel = {**incoming, **kept_panel}
+        if "slots" in incoming and "slots" in kept_panel:
+            next_panel["slots"] = {**_items(incoming["slots"]), **_items(kept_panel["slots"])}
         # An imported project is intentional, so it must take precedence over a legacy layout.json.
         next_panel.pop("demo", None)
         next_panel["tabs"] = list(next_tabs.values())
-        next_drawings = {**({} if replace else drawings), **bundle["drawings"]}
+        next_drawings = {**kept_drawings, **bundle["drawings"]}
         folded = {key.casefold() for key in drawings}
         if any(key not in drawings and key.casefold() in folded for key in bundle["drawings"]):
             raise ProjectError("Drawing IDs must not differ only by letter case from existing IDs.")
@@ -259,7 +264,7 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
                               for key in keys] for action, keys in changes.items()},
         "missing_entities": [{"slot": key, "entity_id": entity} for key, entity in sorted(bundle.get("bindings", {}).items())
                              if not entity_exists(entity)],
-        "problems": [] if replace else [*problems, *check_project(panel, drawings)[2]],
+        "problems": [] if replace else [*problems, *check_project(kept_panel, kept_drawings)[2]],
     }
     # Bind approval to the exact file, mode and current target, not just the list of IDs.
     try:

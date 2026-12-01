@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import shutil
+import time
 from pathlib import Path
 from stat import S_IMODE
 from tempfile import NamedTemporaryFile
@@ -77,14 +78,37 @@ def _replace_bytes(path: Path, data: bytes) -> None:
         staging.unlink(missing_ok=True)
 
 
-def _same_json(data: bytes | None, value: Any) -> bool:
+def _json_object(data: bytes) -> dict | None:
+    """The JSON object in a file's bytes, or None if they do not hold one."""
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _same_json(data: bytes | None, value: dict | None) -> bool:
     """Whether a file's bytes already hold value; None stands for no file on either side."""
     if data is None or value is None:
         return data is value
-    try:
-        return json.loads(data) == value
-    except (ValueError, RecursionError):
-        return False
+    return _json_object(data) == value
+
+
+def _refuse_link(path: Path) -> None:
+    if path.is_symlink():
+        raise ProjectError(
+            f"{path} is a symbolic link. Project transfer does not follow links, so it never reads "
+            "or changes files outside the project folder. Replace the link with the real file or folder."
+        )
+
+
+def _check_file(path: Path) -> None:
+    _refuse_link(path)
+    if path.exists() and not path.is_file():
+        raise ProjectError(
+            f"{path} is not a regular file. Project transfer reads and writes only regular JSON files; "
+            "rename or remove it."
+        )
 
 
 def _valid_settings(saved: Any) -> dict[str, bool]:
@@ -256,13 +280,13 @@ class PanelManager:
         """Read the current project as files, including unreferenced drawings.
 
         Files whose content cannot be read are reported in the returned problems. Such a
-        drawing stays listed as None; such a panel.json or plain layout file makes the panel None.
+        drawing stays listed as None; such a panel.json or plain layout file makes the panel
+        None, and its problem comes first.
         """
         problems: list[str] = []
 
         def read(path: Path) -> dict | None:
-            if path.is_symlink() or not path.is_file():
-                raise ProjectError(f"{path.name} must be a regular file for project transfer.")
+            _check_file(path)
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError, RecursionError) as err:
@@ -279,14 +303,13 @@ class PanelManager:
         plain = panel is not None and self.layout_path != self.project_path and self.layout_path.exists() and (
             not panel or panel.get("demo") is True
         )
+        drawing = read(self.layout_path) if plain else None
         if importing or not plain:
-            if folder.is_symlink():
-                raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
+            _refuse_link(folder)
             for path in sorted(folder.glob("*.json")):
                 if SAFE_ID.fullmatch(path.stem):
                     drawings[path.stem] = read(path)
         if plain:
-            drawing = read(self.layout_path)
             panel = None
             if drawing is not None:
                 key = "main"
@@ -330,6 +353,12 @@ class PanelManager:
             panel, drawings, problems = await self.hass.async_add_executor_job(
                 lambda: self._read_library(importing=True)
             ) if project else ({}, {}, [])
+            if panel is None and mode == "merge":
+                raise ProjectError(
+                    f"{problems[0]} Add / merge keeps the current project, so it cannot run while that "
+                    "file is unreadable. Fix the file, or use Replace, which keeps a copy of any "
+                    "unreadable file it overwrites or removes."
+                )
             # Keep registered entities that are not currently providing a state (e.g. unloaded).
             registry = entity_registry.async_get(self.hass)
 
@@ -359,10 +388,12 @@ class PanelManager:
             return preview
 
     def _write_import_files(self, panel: dict, drawings: dict) -> dict:
-        """Write panel.json and the drawings (None removes one); return what to restore."""
+        """Write panel.json and the drawings (None removes one); return what to restore.
+
+        An unreadable file is kept as <name>.broken-<timestamp> before it is replaced or removed.
+        """
         folder = self.project_path.parent / DRAWINGS_DIR
-        if folder.is_symlink():
-            raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
+        _refuse_link(folder)
         names = {path.name for path in folder.iterdir()} if folder.exists() else set()
         folded = {name.casefold() for name in names}
         changes = {}
@@ -374,16 +405,20 @@ class PanelManager:
         changes[self.project_path] = panel
         originals = {}
         for path, value in list(changes.items()):
-            if path.is_symlink() or (path.exists() and not path.is_file()):
-                raise ProjectError(f"{path.name} must be a regular file for project transfer.")
+            _check_file(path)
             data = path.read_bytes() if path.exists() else None
             if _same_json(data, value):
                 del changes[path]
             else:
                 originals[path] = data
+        stamp = time.strftime("%Y%m%d-%H%M%S")
         applied = {}
         try:
             for path, value in changes.items():
+                if originals[path] is not None and _json_object(originals[path]) is None:
+                    copy = path.with_name(f"{path.name}.broken-{stamp}")
+                    _replace_bytes(copy, originals[path])
+                    applied[copy] = None
                 if value is None:
                     path.unlink(missing_ok=True)
                 else:

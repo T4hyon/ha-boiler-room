@@ -88,6 +88,32 @@ test('transfer dialog lists parts left out of the download and current-project p
   assert.match(dialog.innerHTML, /data-action="apply-import"/);
 });
 
+test('the import dialog suggests Replace while the demo project is shown', async () => {
+  const messages = [];
+  const empty = { add: [], overwrite: [], remove: [] };
+  const open = (layout) => {
+    const panel = new HeatingPanel();
+    panel.hass = { user: { is_admin: true }, states: {}, callWS: async (msg) => {
+      messages.push(msg);
+      if (msg.type === 'heating_panel/transfer_catalog') return { tabs: [], drawings: [], problems: [] };
+      return { token: 't', tabs: empty, drawings: empty, panel: empty, bindings: empty, missing_entities: [], problems: [] };
+    } };
+    panel._setCfg({ project: true, layout });
+    return panel;
+  };
+  const drawing = { version: 1, width: 100, height: 100, components: [], pipes: [] };
+  const project = { version: 1, tabs: [{ id: 'home', drawing: 'home' }], drawings: { home: drawing } };
+  for (const [layout, mode] of [[{ ...project, demo: true }, 'replace'], [project, 'merge']]) {
+    const panel = open(layout);
+    const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
+    click('settings');
+    await click('transfer');
+    panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => '{}' }] });
+    await click('preview-import');
+    assert.equal(messages.at(-1).mode, mode);
+  }
+});
+
 test('layout style and pipe overrides render on the same path as the flow dots', () => {
   const panel = new HeatingPanel();
   panel.hass = { states: {} };
