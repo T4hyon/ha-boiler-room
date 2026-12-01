@@ -5,6 +5,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Designer: *Align to grid* lines up every part, port and bend of the open drawing with the
+  grid in one undoable step. The demo project is aligned to the default 10-unit grid.
+
 ### Fixed
 
 - Placing, moving, rotating or mirroring a part with Snap enabled puts each port on a grid

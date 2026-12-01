@@ -488,14 +488,16 @@ file ask first when the drawing has changes that you have not downloaded or copi
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
-     column from adding a jog. When parts move together (a housing with its contents, a
+     column from adding a jog. A part without ports, and the direction no port of a part crosses,
+     snaps its position to the grid. When parts move together (a housing with its contents, a
      multi-selection, an arrow-key nudge of several parts, a duplicate or a paste), they move as
      one by the step that lines up the part you grab (or the first one) with the grid. All parts
      and bends keep their places relative to each other and their fitted endpoints, so straight
-     runs inside the group stay straight. A housing without ports moves by whole grid steps.
-     Rotation and mirror fit the new ports too, and a full turn or a second mirror puts the part
-     back where it was. Existing drawings are not realigned on load; move a part on its own to
-     align it, or turn *Snap* off to keep a free position.
+     runs inside the group stay straight. Rotation and mirror fit the new ports too, and a full
+     turn or a second mirror puts the part back where it was. Existing drawings are not
+     realigned on load: *Align to grid* lines up every part, port and bend of the open drawing
+     with the grid in one step (undo reverts it), keeping lines that were straight straight.
+     Moving a part on its own also aligns it; turn *Snap* off to keep a free position.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay

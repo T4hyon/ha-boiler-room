@@ -23,15 +23,6 @@
     if (!p.via.length) delete p.via;
   }
   const shifted = (q, dx, dy) => (Array.isArray(q) ? [q[0] + dx, q[1] + dy, ...q.slice(2)] : q);
-  /** Shift a bend; a coordinate it shared with a pipe end ([before, after]) follows that end, so straight runs stay straight. */
-  function followEnds(q, ends, dx, dy) {
-    if (!Array.isArray(q)) return q;
-    return q.map((v, i) => {
-      if (i > 1) return v;
-      const end = ends.find(([before]) => before[i] === v);
-      return end ? end[1][i] : v + (i ? dy : dx);
-    });
-  }
   /** Axes (0 = x, 1 = y) across a port's direction; an undirected junction uses both. */
   const acrossAxes = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
 
@@ -1048,24 +1039,24 @@
 
     /**
      * Put the part at (x, y) with its ports on the grid. A move snaps each port from where it
-     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one,
-     * and keeps an axis that no port crosses (all of a portless part) where it was asked to go.
-     * 'place' snaps such an axis to the grid. 'refit' (after rotate or mirror) keeps the origin's
-     * nearest grid point instead, so a full rotation or a second mirror returns to the start.
-     * ports: false only places the origin and keeps the fitted endpoints (a part in a group).
+     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one;
+     * an axis that no port crosses (all of a portless part) snaps its origin. refit (after rotate
+     * or mirror) keeps the origin's nearest grid point instead, so a full rotation or a second
+     * mirror returns to the start. ports: false only places the origin and keeps the fitted
+     * endpoints (a part in a group).
      */
-    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, mode = 'move', ports: fit = true } = {}) {
+    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, refit = false, ports: fit = true } = {}) {
       const { ports, anchor } = this.portFit(c, tankRefs);
       const snap = (v) => Math.round(v / grid) * grid;
       const place = (v, a) => {
-        if (a === undefined) return mode === 'move' ? v : snap(v);
-        return mode === 'refit' ? snap(v) + Math.ceil(a / grid - 0.5) * grid - a : snap(v + a) - a;
+        if (a === undefined) return snap(v);
+        return refit ? snap(v) + Math.ceil(a / grid - 0.5) * grid - a : snap(v + a) - a;
       };
       c.x = place(x, anchor[0]);
       c.y = place(y, anchor[1]);
       if (!fit) return;
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
-      const [wanted, base] = mode === 'refit' ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
+      const [wanted, base] = refit ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
       for (const [k, p] of ports.entries()) {
         const key = HC.portKey(p);
         if (seen.has(key)) continue; // aliases of the same physical port
@@ -1104,7 +1095,7 @@
         const [w, h] = symbolSize(c);
         x -= w / 2; y -= h / 2;
       }
-      if (this.grid > 1) this.alignComponent(c, x, y, { mode: 'place' });
+      if (this.grid > 1) this.alignComponent(c, x, y);
       else { c.x = this.snap(x); c.y = this.snap(y); }
       if (keepInside) {
         const b = bbox(c), { width: W, height: H } = this.cur;
@@ -1138,13 +1129,12 @@
       const pipes = [];
       this.pipes.forEach((p, i) => {
         if (!isObj(p) || !Array.isArray(p.via)) return;
-        const refs = [p.from, p.to].filter((r) => typeof r === 'string' && moved.has(r.slice(0, r.indexOf('.'))));
-        const n = refs.length;
+        const n = [p.from, p.to].filter((r) => typeof r === 'string' && moved.has(r.slice(0, r.indexOf('.')))).length;
         const via = p.via.map((q) => ({
           q, drop: isAuto(q) && n === 1,
           move: Array.isArray(q) && (n === 2 || (!isAuto(q) && frames.some((f) => pointIn(q, f)))),
         }));
-        if (via.some((v) => v.move || v.drop)) pipes.push({ i, via, ends: refs.map((r) => [r, this.resolveRef(r)?.point]) });
+        if (via.some((v) => v.move || v.drop)) pipes.push({ i, via });
       });
       return { comps, pipes };
     }
@@ -1169,12 +1159,29 @@
         for (const s of plan.pipes) {
           const p = this.pipes[s.i];
           if (!isObj(p)) continue;
-          const ends = s.ends.map(([r, before]) => [before, this.resolveRef(r)?.point]).filter(([before, after]) => before && after);
-          const via = s.via.filter((v) => !(v.drop && (dx || dy))).map((v) => (v.move ? followEnds(v.q, ends, dx, dy) : v.q));
+          const via = s.via.filter((v) => !(v.drop && (dx || dy))).map((v) => (v.move ? shifted(v.q, dx, dy) : v.q));
           if (via.length) p.via = via; else delete p.via;
         }
       });
       return [dx, dy];
+    }
+
+    /**
+     * Line up the whole current drawing with the grid as one undo step: every part as if moved
+     * on its own, and every bend. Ports and bends on one line stay on one line.
+     */
+    alignAll({ grid = this.grid } = {}) {
+      if (!(grid > 1)) return;
+      const snap = (v) => Math.round(v / grid) * grid;
+      this.edit(() => {
+        for (const c of this.components) if (isObj(c) && isNum(c.x) && isNum(c.y)) this.alignComponent(c, c.x, c.y, { grid });
+        for (const p of this.pipes) {
+          if (!isObj(p)) continue;
+          for (const key of ['via', 'pts']) {
+            if (Array.isArray(p[key])) p[key] = p[key].map((q) => (Array.isArray(q) && isNum(q[0]) && isNum(q[1]) ? [snap(q[0]), snap(q[1]), ...q.slice(2)] : q));
+          }
+        }
+      });
     }
 
     /** Move components by a delta as one step (keyboard nudges, tests). */
@@ -1237,7 +1244,7 @@
     }
 
     _insert(src, srcPipes, { offset = 0, fresh = false } = {}) {
-      const map = new Map(), copies = [], pairs = new Map();
+      const map = new Map(), copies = [];
       let [dx, dy] = Array.isArray(offset) ? offset : [offset, offset];
       const used = this.slotNames(), freshNames = new Map();
       let fit = fresh && this.grid > 1;
@@ -1257,14 +1264,9 @@
             [dx, dy] = [copy.x - c.x, copy.y - c.y];
           }
           map.set(c.id, copy.id);
-          pairs.set(c.id, [c, copy]);
           copies.push(copy);
           d.components.push(copy);
         }
-        const end = (r) => {
-          const dot = r.indexOf('.'), [c, copy] = pairs.get(r.slice(0, dot)), name = r.slice(dot + 1);
-          return [HC.resolvePort(c, name)?.point, HC.resolvePort(copy, name)?.point];
-        };
         const origs = [...map.keys()].sort((a, b) => b.length - a.length);
         const slot = (s) => {
           if (!fresh) return s;
@@ -1285,8 +1287,7 @@
         for (const p of srcPipes) {
           if (!isObj(p) || !re(p.from) || !re(p.to)) continue;
           const copy = { ...renameSlots(clone(p), slot), from: re(p.from), to: re(p.to) };
-          const ends = [p.from, p.to].map(end).filter(([before, after]) => before && after);
-          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => followEnds(q, ends, dx, dy));
+          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => shifted(q, dx, dy));
           if (Array.isArray(copy.pts)) copy.pts = copy.pts.map((q) => shifted(q, dx, dy));
           if (!Array.isArray(d.pipes)) d.pipes = [];
           d.pipes.push(copy);
@@ -1333,7 +1334,7 @@
         const changed = o[last] !== value;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
-          if (this.grid > 1) this.alignComponent(c, c.x, c.y, { mode: 'refit' });
+          if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
         }
       });

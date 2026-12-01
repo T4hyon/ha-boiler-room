@@ -157,8 +157,8 @@ test('position specs cover tank coils, heater, sensors and sizes, not other prop
 test('stepping coil fields moves the coil ports along grid lines; Alt/pixel moves 1 unit', () => {
   const ed = new Editor(clone(demo), { tab: 'heating' });
   const port = (name) => ed.resolveRef(`dhw.${name}`).point[1];
-  // dhw: body from y 480, height 240, coil y 0.55 (612), pitch 15, 3 turns
-  assert.ok(!onGrid(port('coil1.in')));
+  // dhw: body from y 480, height 240, coil y 0.55 (612), pitch 15, 3 turns; the demo fits its inlet to 610
+  assert.ok(near(port('coil1.in'), 610));
   ed.stepProp('dhw', 'coils.0.y', 1);
   assert.ok(near(port('coil1.in'), 620));
   ed.stepProp('dhw', 'coils.0.pitch', 1);

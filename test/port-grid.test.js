@@ -255,11 +255,60 @@ test('a tight housing keeps its parts through snapped drags, nudges, copies and 
   ] });
   ed.grid = 20;
   ed.applyDrag(ed.dragPlan(['house']), 20, 20);
-  assert.deepEqual(['house', 'pump'].map((id) => [ed.component(id).x, ed.component(id).y]), [[120, 110], [130, 130]]);
-  assert.deepEqual(ed.applyDrag(ed.dragPlan(['pump', 'house']), 7, 3), [0, 10], 'the grabbed pump fits the grid');
+  assert.deepEqual(['house', 'pump'].map((id) => [ed.component(id).x, ed.component(id).y]), [[120, 120], [130, 140]]);
+  assert.deepEqual(ed.applyDrag(ed.dragPlan(['pump', 'house']), 7, 3), [10, 0], 'the grabbed pump fits the grid');
   assertAligned(ed, 'pump');
   assert.deepEqual(apart(ed, 'house', 'pump'), [10, 20]);
   assert.ok(holds(ed, 'house', 'pump'));
+});
+
+test('a snapped drag puts parts without ports, and axes no port crosses, on the grid', () => {
+  const dragged = ['badge', 'gauge', 'tile', 'housing', 'pump', 'vessel'].map((type) => {
+    const ed = new D.Editor({ ...D.blankLayout(), components: [{ id: type, type, x: 103, y: 57 }] });
+    ed.applyDrag(ed.dragPlan([type]), 20, 20);
+    return [type, ed.component(type).x, ed.component(type).y];
+  });
+  assert.deepEqual(dragged, [
+    ['badge', 120, 80], ['gauge', 120, 80], ['tile', 120, 80], ['housing', 120, 80], ['pump', 120, 80],
+    ['vessel', 128, 80], // its downward port lands on the grid line x = 170
+  ]);
+});
+
+test('Align to grid lines up a legacy drawing in one undo step and keeps straight runs straight', () => {
+  const original = { ...D.blankLayout(), components: [
+    { id: 'mains', type: 'watersource', x: 20, y: 80 },
+    { id: 'valve', type: 'valve2', x: 230, y: 90 },
+    { id: 'meter', type: 'meter', x: 390, y: 81 },
+    { id: 'boiler', type: 'boiler', x: 603, y: 207, props: { side: 'left' } },
+    { id: 'tee', type: 'junction', x: 503, y: 363 },
+    { id: 'gauge', type: 'gauge', x: 33, y: 407 },
+  ], pipes: [
+    { from: 'mains.out', to: 'valve.in', kind: 'water' },
+    { from: 'valve.out', to: 'meter.in', kind: 'water', via: [[350, 141], [350, 139]] },
+    { from: 'tee.port', to: 'boiler.return' },
+  ] };
+  const ed = new D.Editor(JSON.parse(JSON.stringify(original)));
+  ed.grid = 10;
+  assert.deepEqual(ed.route(2), [[503, 363], [603, 363]]);
+  ed.alignAll();
+  ed.components.forEach((c) => assertAligned(ed, c.id));
+  assert.deepEqual([ed.component('gauge').x, ed.component('gauge').y], [30, 410]);
+  assert.deepEqual(ed.route(0), [[174, 140], [230, 140]]);
+  assert.deepEqual(ed.pipes[1].via, [[350, 140], [350, 140]], 'bends land on the grid with their ports');
+  assert.deepEqual(ed.route(1), [[310, 140], [390, 140]]);
+  assert.deepEqual(ed.route(2), [[500, 360], [600, 360]], 'the tee stays in line with the fitted boiler return');
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), original, 'undo restores the drawing exactly');
+});
+
+test('the shipped demo is already aligned to the default grid', () => {
+  for (const tab of demo.tabs.map((t) => t.id)) {
+    const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab });
+    ed.components.forEach((c) => assertAligned(ed, c.id));
+    const before = ed.layout();
+    ed.alignAll();
+    assert.deepEqual(ed.layout(), before, `${tab} needs no realignment`);
+  }
 });
 
 test('with Snap off, stepping X in the properties moves only X and keeps the endpoints', () => {

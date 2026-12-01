@@ -284,7 +284,7 @@ test('demo has no layout errors and preserves the twelve pipe hops', () => {
   assert.equal(pipes.length, heating.pipes.length);
   // The cold-water inlet ends at a gate to the water tab, on the line it always took.
   const inlet = pipes.find(({ p }) => p.from === 'gate_mains.port');
-  assert.deepEqual(inlet.pts, [[250, 672], [236, 672], [236, 585]]);
+  assert.deepEqual(inlet.pts, [[250, 670], [240, 670], [240, 590]]);
   assert.equal(inlet.p.kind, 'water');
   assert.equal(routeWithHops(pipes.filter(({ p }) => p.kind !== 'water')).flatMap((d) => d.match(/ A/g) || []).length, 12);
   // The water tab feeds the fresh-water station through a gate back to the heating tab.

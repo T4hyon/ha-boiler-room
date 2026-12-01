@@ -1457,6 +1457,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('b-redo').onclick = () => { ed.redo(); schedule(); };
   $('grid').onchange = (ev) => { view.grid = +ev.target.value; applyGrid(); schedule(); };
   $('snap').onchange = (ev) => { view.snap = ev.target.checked; applyGrid(); schedule(); };
+  $('b-align').onclick = () => { ed.alignAll({ grid: view.grid }); schedule(); };
   $('precision').onchange = (ev) => { const n = +ev.target.value; if (PRECISIONS.includes(n)) view.precision = n; applyGrid(); schedule(); };
   $('z-in').onclick = () => setZoom(view.zoom * 1.25);
   $('z-out').onclick = () => setZoom(view.zoom / 1.25);

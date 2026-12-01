@@ -115,7 +115,7 @@
    "id": "tile_sources",
    "type": "tile",
    "x": 30,
-   "y": 196,
+   "y": 200,
    "props": {
     "tab": "heating",
     "title": "Heat sources",
@@ -146,7 +146,7 @@
    "id": "tile_solar",
    "type": "tile",
    "x": 360,
-   "y": 196,
+   "y": 200,
    "props": {
     "tab": "heating",
     "title": "Solar & PV",
@@ -172,7 +172,7 @@
    "id": "tile_pressure",
    "type": "tile",
    "x": 690,
-   "y": 196,
+   "y": 200,
    "props": {
     "tab": "heating",
     "title": "Pressure",
