@@ -189,15 +189,8 @@
   /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
-    const table = HC.ports[c.type], p = isObj(c.props) ? c.props : {};
-    let names;
-    if (typeof table === 'function') {
-      names = [];
-      (Array.isArray(p.coils) ? p.coils : []).forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
-      if (isObj(p.heater)) names.push('heater');
-      if (isObj(p.ports)) names.push(...Object.keys(p.ports).map((id) => `port.${id}`));
-    } else names = Object.keys(table);
-    return names.map((name) => {
+    const table = HC.ports[c.type];
+    return HC.portNames(c).map((name) => {
       const r = HC.resolvePort(c, name);
       if (!r) return null;
       const optional = typeof table === 'function' || table[name][3] === 'optional';
@@ -951,10 +944,10 @@
     }
 
     /** Include connected legacy tank nozzles, without changing their references. */
-    portsOf(c) {
+    portsOf(c, tankRefs) {
       const ports = portList(c);
       if (c?.type !== 'tank') return ports;
-      for (const name of this.tankSideRefs(c.id)) {
+      for (const name of tankRefs ?? this.tankSideRefs(c.id)) {
         const r = HC.resolvePort(c, name);
         if (r) ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
       }
@@ -1033,6 +1026,41 @@
     }
 
     // ---- components
+    /** Snap the main port axes by translation. Symbols with incompatible port spacings
+     * retain their native artwork; only the remaining endpoints need short joins. */
+    portFit(c, tankRefs) {
+      const ports = this.portsOf({ ...c, x: 0, y: 0, portAnchors: undefined }, tankRefs);
+      const horizontal = ports.find((p) => p.dir === 'left' || p.dir === 'right');
+      const vertical = ports.find((p) => p.dir === 'up' || p.dir === 'down');
+      // Tank controls work relative to the body: keep its origin on the grid.
+      const anchor = c.type === 'tank' ? [0, 0] : [(vertical || horizontal)?.point[0] ?? 0, (horizontal || vertical)?.point[1] ?? 0];
+      return { ports, anchor };
+    }
+
+    alignComponent(c, x, y, { grid = this.grid, tankRefs } = {}) {
+      const { ports, anchor } = this.portFit(c, tankRefs);
+      const snap = (v) => Math.round(v / grid) * grid;
+      c.x = snap(x + anchor[0]) - anchor[0];
+      c.y = snap(y + anchor[1]) - anchor[1];
+      const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
+      for (const p of ports) {
+        const key = HC.portKey(p);
+        if (seen.has(key)) continue; // aliases of the same physical port
+        seen.add(key);
+        const native = p.point.map((v, i) => v + origin[i]);
+        const point = native.map(snap);
+        // If two nearby nozzles fit the same endpoint, use the next free line along the edge.
+        const axis = p.dir === 'up' || p.dir === 'down' ? 0 : 1;
+        const lane = point[axis], toward = native[axis] < lane ? -1 : 1;
+        for (let n = 1; n <= 2 * ports.length && occupied.has(point.join(',')); n++) {
+          point[axis] = lane + Math.ceil(n / 2) * (n % 2 ? toward : -toward) * grid;
+        }
+        occupied.add(point.join(','));
+        if (!samePoint(native, point)) fitted[key] = point.map((v, i) => v - origin[i]);
+      }
+      if (Object.keys(fitted).length) c.portAnchors = fitted; else delete c.portAnchors;
+    }
+
     /** Add a part. center: (x, y) is its centre; keepInside: move it onto the drawing area (it is not drawn outside). */
     addComponent(part, x, y, { center = false, keepInside = false } = {}) {
       const [type, variant] = part.split(':');
@@ -1054,7 +1082,8 @@
         const [w, h] = symbolSize(c);
         x -= w / 2; y -= h / 2;
       }
-      c.x = this.snap(x); c.y = this.snap(y);
+      if (this.grid > 1) this.alignComponent(c, x, y);
+      else { c.x = this.snap(x); c.y = this.snap(y); }
       if (keepInside) {
         const b = bbox(c), { width: W, height: H } = this.cur;
         if (isNum(W)) c.x += fitShift(b.x, b.x + b.w, W, this.grid);
@@ -1075,7 +1104,7 @@
      * Start positions for dragging components: the ids, plus everything inside dragged
      * housings, plus bends of pipes that run between two moved components or (placed by
      * you) lie inside a moved housing. Auto bends of pipes with one moved end are dropped
-     * once the drag moves. The first entry is the anchor that snaps to the grid.
+     * once the drag moves. The first entry sets the shared translation for the rest.
      */
     dragPlan(ids) {
       const moved = new Map();
@@ -1097,13 +1126,18 @@
       return { comps, pipes };
     }
 
-    /** Apply a drag delta to a plan (inside a gesture); the anchor lands on the grid. */
+    /** Apply a drag delta to a plan (inside a gesture); fit each moved part's ports. */
     applyDrag(plan, dx, dy, snap = true) {
       const a = plan.comps[0];
       if (!a) return [0, 0];
-      if (snap) { dx = this.snap(a.x + dx) - a.x; dy = this.snap(a.y + dy) - a.y; }
       this.edit(() => {
-        for (const s of plan.comps) { const c = this.component(s.id); if (c) { c.x = s.x + dx; c.y = s.y + dy; } }
+        for (const s of plan.comps) {
+          const c = this.component(s.id);
+          if (!c) continue;
+          if (snap) this.alignComponent(c, s.x + dx, s.y + dy);
+          else { c.x = s.x + dx; c.y = s.y + dy; }
+          if (s === a && snap) { dx = c.x - s.x; dy = c.y - s.y; }
+        }
         for (const s of plan.pipes) {
           const p = this.pipes[s.i];
           if (!isObj(p)) continue;
@@ -1115,9 +1149,8 @@
     }
 
     /** Move components by a delta as one step (keyboard nudges, tests). */
-    moveBy(ids, dx, dy) {
-      const plan = this.dragPlan(ids);
-      this.edit(() => this.applyDrag(plan, dx, dy, false));
+    moveBy(ids, dx, dy, { snap = false } = {}) {
+      this.applyDrag(this.dragPlan(ids), dx, dy, snap);
     }
 
     deleteSelection() {
@@ -1178,6 +1211,7 @@
       const map = new Map(), copies = [];
       const [offX, offY] = Array.isArray(offset) ? offset : [offset, offset];
       const used = this.slotNames(), freshNames = new Map();
+      const tankRefs = fresh && this.grid > 1 ? HC.tankSideRefs(srcPipes) : null;
       this.edit((d) => {
         for (const c of src) {
           const copy = clone(c);
@@ -1188,6 +1222,7 @@
           copy.id = fresh || this.component(id) || !c.id || id.includes('.') ? this.uniqueId(id.replace(/_\d+$/, ''), free) : id;
           if (isNum(copy.x)) copy.x += offX;
           if (isNum(copy.y)) copy.y += offY;
+          if (tankRefs && isNum(copy.x) && isNum(copy.y)) this.alignComponent(copy, copy.x, copy.y, { tankRefs: tankRefs.get(c.id) ?? [] });
           map.set(c.id, copy.id);
           copies.push(copy);
           d.components.push(copy);
@@ -1226,19 +1261,16 @@
       const c = this.component(id);
       if (!canRotate(c)) return false;
       const dirs = ['right', 'down', 'left', 'up'];
-      this.edit(() => { c.props = isObj(c.props) ? c.props : {}; c.props.dir = dirs[(Math.max(0, dirs.indexOf(c.props.dir)) + 1) % 4]; });
+      const dir = c.props?.dir;
+      this.setProp(id, 'dir', dirs[(Math.max(0, dirs.indexOf(dir)) + 1) % 4]);
       return true;
     }
 
     mirror(id) {
       const c = this.component(id);
       if (!canMirror(c)) return false;
-      this.edit(() => {
-        c.props = isObj(c.props) ? c.props : {};
-        if (c.type === 'boiler') c.props.side = c.props.side === 'left' ? 'right' : 'left';
-        else if (c.props.mirror) delete c.props.mirror;
-        else c.props.mirror = true;
-      });
+      if (c.type === 'boiler') this.setProp(id, 'side', c.props?.side === 'left' ? 'right' : 'left');
+      else this.setProp(id, 'mirror', c.props?.mirror ? undefined : true);
       return true;
     }
 
@@ -1247,6 +1279,10 @@
       const c = this.component(id);
       if (!c) return;
       const keys = Array.isArray(path) ? path : String(path).split('.');
+      const [key] = keys;
+      const portShape = keys.length === 1 && c.type !== 'tank' && (
+        ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+      );
       this.edit(() => {
         if (!isObj(c.props)) c.props = {};
         let o = c.props;
@@ -1255,7 +1291,12 @@
           o = o[k];
         }
         const last = keys.at(-1);
+        const changed = o[last] !== value;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
+        if (portShape && changed && isNum(c.x) && isNum(c.y)) {
+          if (this.grid > 1) this.alignComponent(c, c.x, c.y);
+          else delete c.portAnchors;
+        }
       });
     }
     getProp(id, path) {
@@ -1284,9 +1325,16 @@
     stepField(id, key, dir, { pixel = false, from, grid = this.grid } = {}) {
       const c = this.component(id);
       if (!c || (key !== 'x' && key !== 'y')) return undefined;
-      const v = stepValue(from !== undefined ? from : c[key], dir, { kind: 'coord', def: 0 }, { grid, pixel });
-      this.setField(id, key, v);
-      return v;
+      const start = isNum(from) ? from : c[key];
+      if (pixel || !(grid > 0) || !isNum(c.x) || !isNum(c.y)) {
+        const v = stepValue(start, dir, { kind: 'coord', def: 0 }, { grid, pixel });
+        this.setField(id, key, v);
+        return v;
+      }
+      const offset = this.portFit(c).anchor[key === 'x' ? 0 : 1];
+      const v = gridStep(start + offset, dir, grid) - offset;
+      this.edit(() => this.alignComponent(c, key === 'x' ? v : c.x, key === 'y' ? v : c.y, { grid }));
+      return c[key];
     }
 
     /** Set a tank sensor height (fraction of the body; undefined = default). Drops an empty sensorPos. */
@@ -1604,6 +1652,7 @@
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
+  const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
   const CONTROL = {
     pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
     tap: ['flow'], meter: ['flow'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
@@ -1639,7 +1688,15 @@
       for (const [k, x] of Object.entries(v)) walk(x, k);
     };
     for (const D of Lib.isProject(L) ? Object.values(Lib.drawingsOf(L)).filter(isObj) : [L]) {
-      for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) walk(c.props, null);
+      for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) {
+        walk(c.props, null);
+        if (c.type === 'meter') for (const [prop, value] of Object.entries(METER_VOLUMES)) {
+          for (const key of slotsIn(c.props?.[prop])) {
+            const u = get(key);
+            u.volume = Math.max(u.volume ?? 0, value);
+          }
+        }
+      }
       for (const p of Array.isArray(D.pipes) ? D.pipes : []) if (isObj(p)) ['t', 'active', 'speed', 'pv'].forEach((k) => walk(p[k], k));
     }
     walk(L.header, null);
@@ -1669,6 +1726,7 @@
       }
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
+    if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
     if (kind in FREE) return [FREE[kind], 0];
     if (kind === 'temperature') return [20, 45, 65];
     return null;
@@ -1816,7 +1874,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       artCache.set(key, m);
     }
     if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
-    return HC.place(m, c.x, c.y);
+    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y);
   }
 
   function draw() {
@@ -3240,7 +3298,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (ev.key.startsWith('Arrow') && comps.length) {
       const step = ev.shiftKey ? 1 : view.grid;
       const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
-      ed.moveBy(comps, dx, dy);
+      ed.moveBy(comps, dx, dy, { snap: view.snap && !ev.shiftKey });
     } else handled = false;
     if (handled) { ev.preventDefault(); schedule(); }
   });

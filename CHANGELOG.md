@@ -22,6 +22,10 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 - Every designer symbol now selects and outlines its painted shape and visible ports,
   leaving pipes in the surrounding space clickable. Small symbols retain a grab area.
+- Placing, moving, rotating or mirroring parts with Snap enabled aligns their ports to the
+  grid, so collinear connections stay straight. Existing drawings stay put on load.
+- The designer previews a water meter's daily and monthly volumes separately from its
+  cumulative register, just like the simulator bindings and live panel.
 
 ## [0.5.0] - 2026-12-01
 

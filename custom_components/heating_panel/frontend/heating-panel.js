@@ -1043,9 +1043,9 @@ ${rowSvg}`);
     return table && typeof table === 'object' ? Object.keys(table).filter((name) => table[name][3] !== 'optional') : [];
   }
 
-  /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
-  function resolvePort({ type, x, y, props = {} }, name) {
-    if (!num(x) || !num(y) || !Object.hasOwn(ports, type)) return null;
+  /** Native port geometry, shared by the grid fitter and the symbol artwork. */
+  function localPort({ type, props = {} }, name) {
+    if (!Object.hasOwn(ports, type)) return null;
     const table = ports[type], p = props || {};
     const local = typeof table === 'function' ? table(name, p) : Object.hasOwn(table, name) ? table[name] : null;
     if (!local) return null;
@@ -1092,8 +1092,51 @@ ${rowSvg}`);
     }
     // Stabilise fractional tank ports intended to land on the same routing grid line.
     if (type === 'tank') [px, py] = [+px.toFixed(9), +py.toFixed(9)];
+    return [px, py].every(num) ? { point: [px, py], dir } : null;
+  }
+
+  // Key the adjustment by native geometry so equivalent tank refs share one endpoint,
+  // and a nozzle moved independently can use its new, exact geometry immediately.
+  const portKey = ({ point, dir }) => `${dir}:${point.join(',')}`;
+  function fittedPort(c, port) {
+    const p = c.portAnchors?.[portKey(port)];
+    return Array.isArray(p) && p.length === 2 && p.every(num) ? p : null;
+  }
+
+  /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
+  function resolvePort(c, name) {
+    const { x, y } = c;
+    if (!num(x) || !num(y)) return null;
+    const port = localPort(c, name);
+    if (!port) return null;
+    const fitted = fittedPort(c, port), [px, py] = fitted || port.point;
     const point = [x + px, y + py];
-    return point.every(num) ? { point, dir } : null;
+    return point.every(num) ? { point: fitted ? point.map((v) => +v.toFixed(9)) : point, dir: port.dir } : null;
+  }
+
+  function portNames(c) {
+    if (!Object.hasOwn(ports, c.type)) return [];
+    const table = ports[c.type], p = c.props || {};
+    if (typeof table !== 'function') return Object.keys(table);
+    const names = [];
+    if (Array.isArray(p.coils)) p.coils.forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
+    if (p.heater && typeof p.heater === 'object') names.push('heater');
+    if (p.ports && typeof p.ports === 'object') names.push(...Object.keys(p.ports).map((id) => `port.${id}`));
+    return names;
+  }
+
+  /** Short joins under the artwork; the actual pipe route starts at the fitted end. */
+  function portJoins(c, refs = []) {
+    if (!c.portAnchors || !num(c.x) || !num(c.y)) return '';
+    const connected = new Set(refs), joins = new Set();
+    const names = c.type === 'tank' ? [...portNames(c), ...connected] : portNames(c);
+    for (const name of names) {
+      const powerNozzle = c.type === 'pv' || (c.type === 'heatpump' && name === 'power');
+      if (powerNozzle && !connected.has(name)) continue;
+      const port = localPort(c, name), fitted = port && fittedPort(c, port);
+      if (fitted && !samePoint(port.point, fitted)) joins.add(`M${port.point.join(' ')}L${fitted.join(' ')}`);
+    }
+    return joins.size ? `<path transform="translate(${c.x} ${c.y})" d="${[...joins].join(' ')}" fill="none" stroke="#4a5361" stroke-width="7" stroke-linecap="round"/>` : '';
   }
 
   const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
@@ -1275,7 +1318,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2392,7 +2435,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
             const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.place(m, c.x, c.y);
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }

@@ -49,7 +49,8 @@ test('a palette click lands inside a short drawing, on the grid', () => {
   for (const part of ['pump', 'gate', 'tank', 'housing', 'junction']) {
     const id = ed.addComponent(part, 675, 530, { center: true, keepInside: true });
     const c = ed.components.find((x) => x.id === id);
-    assert.ok(onGrid(c.x) && onGrid(c.y), `${part} stays on the grid`);
+    const points = ed.portsOf(c).map((p) => p.point);
+    assert.ok((points.length ? points : [[c.x, c.y]]).every((p) => p.every((v) => onGrid(v))), `${part} stays on the grid`);
   }
   assert.deepEqual(outside(), []);
   // A new tab's drawing has the size of the one on screen.

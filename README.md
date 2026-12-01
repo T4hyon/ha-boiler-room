@@ -271,6 +271,10 @@ its outward axis. It prefers straight, L and Z routes; it adds a detour if the p
 away. It does not avoid symbols automatically. To steer a route, add absolute drawing
 coordinates in order, for example `"via": [[300, 195]]`.
 
+When a symbol's native port spacing is not a multiple of the grid, the designer saves the
+fitted endpoints in the component's optional `portAnchors` field. Keep this designer-generated
+field when sharing or transferring a drawing to preserve those pipe endpoints.
+
 | Component type | Port names |
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
@@ -482,7 +486,10 @@ file ask first when the drawing has changes that you have not downloaded or copi
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
-   - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
+   - With *Snap* on, placing or moving a part aligns its ports to the grid (5, 10 or 20
+     units). That keeps directly connected ports on the same row or column from adding a
+     jog. Rotation and mirror fit the new ports to the grid too. Existing drawings are not
+     realigned on load; move a part to align it, or turn *Snap* off to keep a free position.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay
