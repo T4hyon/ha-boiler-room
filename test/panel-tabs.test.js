@@ -267,10 +267,28 @@ test('the live panel draws a nozzle at every connected tank port, inline and nam
   const panel = open({ layout: structuredClone(layout) });
   assert.deepEqual(panel._errors, []);
   const props = panel._props(panel._drawing.components[0]);
-  assert.deepEqual(props.connected, ['left@0.33', 'left@.330']);
+  assert.deepEqual(props.connected, ['left@0.33', 'left@.330', 'port.flow']);
   assert.deepEqual(props.ports, tank.props.ports, 'no port definitions are added');
   const nozzles = [...panel.$('card').innerHTML.matchAll(/<g transform="translate\(([-\d.e]+) ([-\d.e]+)\) scale\([\d.]+\)">\s*<g transform="rotate\(/g)].map((m) => [+m[1], +m[2]]);
   const at = (name) => window.HC.resolvePort({ ...tank, x: 0, y: 0 }, name).point;
   assert.deepEqual(nozzles, [at('port.flow'), at('left@0.33')]);
   assert.deepEqual(panel._drawing.pipes.map((p) => p.to), ['buf.left@0.33', 'b.port', 'c.port', 'b.port', 'a.port'], 'references stay as written');
+});
+
+test('the live panel marks PV and heat pump power ports only where a wire attaches', () => {
+  const layout = {
+    version: 1, width: 600, height: 400,
+    components: [
+      { id: 'sun', type: 'pv', x: 0, y: 0 },
+      { id: 'hp', type: 'heatpump', x: 300, y: 100 },
+      { id: 'rod', type: 'regulator', x: 60, y: 260 },
+    ],
+    pipes: [{ from: 'sun.out', to: 'rod.left', kind: 'wire' }],
+  };
+  const panel = open({ layout });
+  assert.deepEqual(panel._errors, []);
+  const card = panel.$('card').innerHTML;
+  assert.deepEqual([...card.matchAll(/data-power-nozzle="([^"]+)"/g)].map((m) => m[1]), ['out'], 'the free PV aux output and heat pump input stay unmarked');
+  const [x, y] = window.HC.resolvePort(layout.components[0], 'out').point;
+  assert.ok(card.includes(`data-power-nozzle="out"><g transform="translate(${x} ${y}) scale(0.65)"`), 'the nozzle sits on the wired port');
 });

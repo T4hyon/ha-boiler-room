@@ -35,15 +35,11 @@ const endAt = (ed, i, ref) => {
   assert.deepEqual(end, ed.resolveRef(ref).point);
 };
 
-test('tank selection follows the painted outline, leaving the gutter free for pipes', () => {
+test('tank side wiring follows the rounded body and leaves the gutter free for pipes', () => {
   const ed = new Editor(drawing());
-  const at = (p, painted) => ed.componentAt(p, 0, (c) => (['tank', 'vessel', 'hx', 'radiator'].includes(c.type) ? c.id === painted : undefined));
-  assert.equal(at([305, 95], 'buffer').id, 'buffer');
-  assert.equal(at([214, 216], 'buffer').id, 'buffer', 'a painted detail outside the body (heater flange) selects the tank');
-  assert.equal(at([235, 95], null), null, 'rounded corner is outside the painted tank');
-  assert.equal(at([388, 230], null), null, 'inside the old viewBox, outside the painted shapes');
+  // The actual pointer hits against the SVG are covered by dev/designer-outline.axi.js.
+  assert.equal(ed.tankSideAt([388, 230], 6), null, 'no tank edge in the gutter');
   assert.equal(ed.pipeAt([388, 230], 4).i, 3);
-  assert.equal(at([100, 180], null).id, 'j1', 'parts without traced outlines keep their box');
   assert.equal(ed.tankSideAt([235, 95], 6), null, 'no phantom port at the square corner');
   assert.equal(ed.tankSideAt([378, 200], 6).ref, 'buffer.right@0.366666666667');
 });

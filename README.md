@@ -298,8 +298,11 @@ The optional `label` and `direction` (`"in"` or `"out"`, relative to the tank) a
 nozzle in both the editor and the panel. They do not control pipe flow or routing.
 Existing references like `buffer.left@0.33` remain valid in layout version 1. Editing such a
 nozzle in the designer gives it a name and updates the pipes that share that connection.
-The panel draws a nozzle at every named port and at every inline side connection a pipe uses,
-one per position, the same as the designer.
+The panel draws a nozzle at every named tank port and at every inline side connection a pipe
+uses, one per position. Other symbols keep their existing stubs or connector artwork. The
+power ports of the PV panel (`out`, `aux`) and the heat pump (`power`) have no stub. The panel
+and the designer's test mode draw a subtle nozzle only where a wire attaches; the editor marks
+every port, connected or free.
 Coil ports still follow the configured side and height in `props.coils` (first coil = `coil1`;
 `in` is the start, `out` the end). Use literal values, not entity bindings, for geometry that
 determines a port. `HC.ports` and `HC.resolvePort` in `src/components.js` define the attachment points.
@@ -479,10 +482,12 @@ file ask first when the drawing has changes that you have not downloaded or copi
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
    - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
-     Tanks, expansion vessels, radiators and heat exchangers are selected by their visible
-     shapes, so pipes next to them can still be clicked.
-   - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
-     the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
+     Click a part’s painted shape to select it. The outline follows the body and its visible
+     ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
+   - Connect by dragging from a port marker to another port. Connected and free ports stay
+     visible; required open ports are amber, and the marker highlights on hover or when
+     reached by a pipe end. Fixed ports move with their component, not independently.
+     Drop on the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
      add a junction (tee) there; the two halves keep the pipe's route until you move one of
      their ends. To start a pipe from a junction or an existing tank nozzle, select it and
      drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag it. To make a new
@@ -517,7 +522,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Coils and heating rod: with the tank selected, drag a coil (by its turns) or the heating
      rod up or down on the drawing, the same way as a sensor. A coil keeps all its turns
      inside the tank. Drag it sideways across the middle of the tank to move it to the other
-     side; a straight up or down drag keeps its side. Grab the port dot or the tank edge
+     side; a straight up or down drag keeps its side. Grab the port marker or the tank edge
      instead to start a pipe there. The fields in the side panel update when you release it.
    - *Precision* in the toolbar (1–6, default 3) sets the decimal places used to show
      fractions (tank heights and tank port positions) in fields, pipe ends such as
@@ -572,6 +577,10 @@ open dist/preview.html         # panel in a mock HA shell, with simulator, setup
 open dist/designer.html        # standalone layout designer
 docker compose -f dev/docker-compose.yml up -d # real HA at http://localhost:8123
 ```
+
+To regression-test painted selection and port dragging in Chrome, open the built
+`dist/designer.html` or `dist/preview.html` in an isolated `chrome-devtools-axi` session
+and run `chrome-devtools-axi run < dev/designer-outline.axi.js`. It loads a test drawing.
 
 For a real-HA smoke test:
 

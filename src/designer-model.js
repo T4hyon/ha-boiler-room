@@ -938,10 +938,15 @@
       return n;
     }
 
+    /** Port names that pipe references use on component id. */
+    pipeRefs(id) {
+      if (this._pipeRefs?.version !== this.version) this._pipeRefs = { version: this.version, byId: HC.pipeRefs(this.pipes) };
+      return [...(this._pipeRefs.byId.get(id) || [])];
+    }
+
     /** Inline side connections ("left@0.33") that pipes attach to on tank id. */
     tankSideRefs(id) {
-      if (this._legacyPorts?.version !== this.version) this._legacyPorts = { version: this.version, byTank: HC.tankSideRefs(this.pipes) };
-      return [...(this._legacyPorts.byTank.get(id) || [])];
+      return this.pipeRefs(id).filter((name) => HC.tankConnection(name));
     }
 
     /** Include connected legacy tank nozzles, without changing their references. */
@@ -995,14 +1000,14 @@
       return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span, this.fracDigits())}`;
     }
 
-    /** Topmost component under a point. The UI can supply painted-shape hits from the SVG. */
-    componentAt(point, pad = 0, painted = () => undefined) {
+    /** Topmost component whose box contains a point; the UI hit-tests painted shapes instead. */
+    componentAt(point, pad = 0) {
       let housing = null;
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
         if (!isObj(c) || !isNum(c.x) || !isNum(c.y)) continue;
         if (c.type === 'housing') { if (!housing && pointIn(point, housingFrame(c), pad)) housing = c; continue; }
-        if (painted(c) ?? pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
+        if (pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
       }
       return housing;
     }
