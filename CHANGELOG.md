@@ -7,9 +7,9 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Fixed
 
-- Placing, moving, rotating or mirroring parts with Snap enabled puts each port on a grid
-  line across its direction, so collinear connections stay straight. Bends on a port's line
-  follow it. Existing drawings stay put on load.
+- Placing, moving, rotating or mirroring a part with Snap enabled puts each port on a grid
+  line across its direction, so collinear connections stay straight. Parts moved or copied
+  together keep their relative positions. Existing drawings stay put on load.
 - The designer previews a water meter's daily and monthly volumes separately from its
   cumulative register, just like the simulator bindings and live panel.
 

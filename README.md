@@ -486,13 +486,16 @@ file ask first when the drawing has changes that you have not downloaded or copi
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
-   - With *Snap* on, placing or moving a part puts each port on a grid line across its pipe
-     direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
-     column from adding a jog. Bends that lay on a moved or copied port's line stay on it;
-     other bends move by whole grid steps, like parts without ports and housings, so a housing
-     keeps its contents. Rotation and mirror fit the new ports too, and a
-     full turn or a second mirror puts the part back where it was. Existing drawings are not
-     realigned on load; move a part to align it, or turn *Snap* off to keep a free position.
+   - With *Snap* on, placing or moving a single part puts each port on a grid line across its
+     pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
+     column from adding a jog. When parts move together (a housing with its contents, a
+     multi-selection, an arrow-key nudge of several parts, a duplicate or a paste), only the part
+     you grab (or the first one) is fitted this way; the others and their bends move by the same
+     step and keep their places relative to it, and bends on the fitted part's port lines stay
+     on them. A housing without ports moves by whole grid steps. Rotation and mirror fit the new
+     ports too, and a full turn or a second mirror puts the part back where it was. Existing
+     drawings are not realigned on load; move a part on its own to align it, or turn *Snap* off
+     to keep a free position.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay

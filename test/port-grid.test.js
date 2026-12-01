@@ -91,7 +91,7 @@ test('a full rotation or a second mirror returns a snapped part to where it star
   }
 });
 
-test('snapped group moves, nudges and copies keep straight runs and shift other bends by whole grid steps', () => {
+test('snapped group moves, nudges and copies move every part and bend by the lead part\'s step', () => {
   // A legacy meter (outlet at y = 158, off the grid) feeds an aligned pump (inlet at y = 240).
   // The first and last bends lie on those port lines; the two between are placed freely.
   const layout = () => ({ ...D.blankLayout(), components: [
@@ -100,31 +100,35 @@ test('snapped group moves, nudges and copies keep straight runs and shift other 
   ], pipes: [{ from: 'meter.out', to: 'pump.in', via: [[330, 158], [330, 200], [350, 200], [350, 240]] }] });
   // Both ends plus the four bends: a jog or detour would add points.
   const straight = (pts) => pts.length === 6;
+  const apart = (ed, a, b) => [ed.component(b).x - ed.component(a).x, ed.component(b).y - ed.component(a).y];
 
   let ed = new D.Editor(layout());
   assert.deepEqual(ed.route(0), [[290, 158], [330, 158], [330, 200], [350, 200], [350, 240], [400, 240]]);
   ed.beginGesture();
-  assert.deepEqual(ed.applyDrag(ed.dragPlan(['meter', 'pump']), 33, 27), [30, 30], 'the legacy meter, grabbed first, does not set the shared step');
+  assert.deepEqual(ed.applyDrag(ed.dragPlan(['meter', 'pump']), 33, 27), [30, 32], 'the grabbed legacy meter fits the grid and sets the step');
   ed.endGesture();
   assertAligned(ed, 'meter');
-  assert.deepEqual([ed.component('pump').x, ed.component('pump').y], [430, 230]);
-  assert.deepEqual(ed.pipes[0].via, [[360, 190], [360, 230], [380, 230], [380, 270]]);
-  assert.deepEqual(ed.route(0), [[320, 190], [360, 190], [360, 230], [380, 230], [380, 270], [430, 270]]);
+  assert.deepEqual(apart(ed, 'meter', 'pump'), [300, 100], 'the pump keeps its place relative to the meter');
+  assert.deepEqual(ed.pipes[0].via, [[360, 190], [360, 232], [380, 232], [380, 272]]);
+  assert.deepEqual(ed.route(0), [[320, 190], [360, 190], [360, 232], [380, 232], [380, 272], [430, 272]]);
 
   ed = new D.Editor(layout());
   ed.moveBy(['meter', 'pump'], 10, 0, { snap: true });
-  assert.deepEqual(ed.route(0), [[300, 160], [340, 160], [340, 200], [360, 200], [360, 240], [410, 240]], 'arrow-key nudge');
+  assert.deepEqual(apart(ed, 'meter', 'pump'), [300, 100]);
+  assert.deepEqual(ed.route(0), [[300, 160], [340, 160], [340, 202], [360, 202], [360, 242], [410, 242]], 'arrow-key nudge');
 
   ed = new D.Editor(layout());
   const [meter, pump] = ed.duplicate(['meter', 'pump']);
+  assert.deepEqual(apart(ed, meter, pump), [300, 100]);
   const copy = ed.pipes.find((p) => p.from === `${meter}.out` && p.to === `${pump}.in`);
-  assert.deepEqual(copy.via, [[350, 180], [350, 220], [370, 220], [370, 260]]);
+  assert.deepEqual(copy.via, [[350, 180], [350, 222], [370, 222], [370, 262]]);
   assert.ok(straight(ed.route(ed.pipes.indexOf(copy))), 'the copy has no detour');
 
   ed = new D.Editor(layout());
   ed.grid = 20;
-  ed.paste(ed.copy(['meter', 'pump']));
-  assert.deepEqual(ed.pipes[1].via, [[370, 200], [370, 240], [390, 240], [390, 280]], 'a fresh paste at grid 20');
+  const pasted = ed.paste(ed.copy(['meter', 'pump']));
+  assert.deepEqual(apart(ed, ...pasted), [300, 100], 'a fresh paste at grid 20 keeps the copies together');
+  assert.deepEqual(ed.pipes[1].via, [[370, 200], [370, 242], [390, 242], [390, 282]]);
   assert.ok(straight(ed.route(1)));
 });
 
@@ -194,6 +198,47 @@ test('snapped drags and copies of the demo Solar station keep its parts inside t
   }
 });
 
+test('a tight housing keeps its parts through snapped drags, nudges, copies and a change of grid', () => {
+  const holds = (ed, house, id) => ed.contents(ed.component(house)).some((c) => c.id === id);
+  const apart = (ed, a, b) => [ed.component(b).x - ed.component(a).x, ed.component(b).y - ed.component(a).y];
+  // The pump's top sits one unit inside the frame (y 103).
+  const layout = () => ({ ...D.blankLayout(), components: [
+    { id: 'house', type: 'housing', x: 100, y: 87, props: { w: 120, h: 100 } },
+    { id: 'pump', type: 'pump', x: 110, y: 104 },
+  ] });
+  for (const grid of [10, 20]) {
+    let ed = new D.Editor(layout());
+    ed.grid = grid;
+    ed.moveBy(['house'], 0, grid, { snap: true });
+    assert.deepEqual(apart(ed, 'house', 'pump'), [10, 17], `nudge on grid ${grid}`);
+    assert.ok(holds(ed, 'house', 'pump'));
+    ed.beginGesture();
+    ed.applyDrag(ed.dragPlan(['house']), 13, -27);
+    ed.endGesture();
+    assert.deepEqual(apart(ed, 'house', 'pump'), [10, 17], `drag on grid ${grid}`);
+    assert.ok(holds(ed, 'house', 'pump'));
+
+    ed = new D.Editor(layout());
+    ed.grid = grid;
+    const [house, pump] = ed.duplicate(['house', 'pump']);
+    assert.deepEqual(apart(ed, house, pump), [10, 17], `duplicate on grid ${grid}`);
+    assert.ok(holds(ed, house, pump));
+  }
+
+  // Drawn at grid 10, then moved at grid 20: first by the housing, then grabbed by the pump.
+  const ed = new D.Editor({ ...D.blankLayout(), components: [
+    { id: 'house', type: 'housing', x: 100, y: 90, props: { w: 120, h: 90 } },
+    { id: 'pump', type: 'pump', x: 110, y: 110 },
+  ] });
+  ed.grid = 20;
+  ed.applyDrag(ed.dragPlan(['house']), 20, 20);
+  assert.deepEqual(['house', 'pump'].map((id) => [ed.component(id).x, ed.component(id).y]), [[120, 110], [130, 130]]);
+  assert.deepEqual(ed.applyDrag(ed.dragPlan(['pump', 'house']), 7, 3), [0, 10], 'the grabbed pump fits the grid');
+  assertAligned(ed, 'pump');
+  assert.deepEqual(apart(ed, 'house', 'pump'), [10, 20]);
+  assert.ok(holds(ed, 'house', 'pump'));
+});
+
 test('with Snap off, stepping X in the properties moves only X and keeps the endpoints', () => {
   const ed = new D.Editor({ ...D.blankLayout(), components: [
     { id: 'pump', type: 'pump', x: 100, y: 123 },
@@ -205,14 +250,14 @@ test('with Snap off, stepping X in the properties moves only X and keeps the end
   assert.deepEqual(ed.components.map(({ x, y, portAnchors }) => [x, y, portAnchors]), [[110, 123, undefined], [110, 300, undefined]]);
 });
 
-test('previously off-grid mains, valve, well and meter runs become straight only after a snapped move', () => {
+test('snapped drags of single parts line up the screenshot runs, also from another row', () => {
   const original = {
     ...D.blankLayout(), components: [
       { id: 'mains', type: 'watersource', x: 20, y: 80 },
-      { id: 'valve', type: 'valve2', x: 230, y: 90 },
+      { id: 'valve', type: 'valve2', x: 230, y: 130 },
       { id: 'meter', type: 'meter', x: 390, y: 80 },
       { id: 'well', type: 'watersource', x: 80, y: 300, props: { kind: 'well' } },
-      { id: 'wellmeter', type: 'meter', x: 390, y: 260 },
+      { id: 'wellmeter', type: 'meter', x: 390, y: 300 },
     ], pipes: [
       { from: 'mains.out', to: 'valve.in', kind: 'water' },
       { from: 'valve.out', to: 'meter.in', kind: 'water' },
@@ -222,13 +267,17 @@ test('previously off-grid mains, valve, well and meter runs become straight only
   const ed = new D.Editor(original);
   assert.deepEqual(ed.layout(), original, 'loading a drawing does not adjust existing geometry');
   assert.ok(ed.pipes.every((_, i) => ed.route(i).length > 2), 'native offsets reproduce all three jogs');
-  const ids = original.components.map((c) => c.id);
-  ed.applyDrag(ed.dragPlan(ids), 10, 10);
-  ids.forEach((id) => assertAligned(ed, id));
-  const routes = [[[184, 150], [240, 150]], [[320, 150], [400, 150]], [[244, 330], [400, 330]]];
+  // The valve and the well meter start a row lower and are dragged up; the rest only nudge in place.
+  for (const [id, dx, dy] of [['mains', 3, -2], ['valve', 1, -38], ['meter', -4, 4], ['well', 2, 2], ['wellmeter', -1, -43]]) {
+    ed.beginGesture();
+    ed.applyDrag(ed.dragPlan([id]), dx, dy);
+    ed.endGesture();
+    assertAligned(ed, id);
+  }
+  const routes = [[[174, 140], [230, 140]], [[310, 140], [390, 140]], [[234, 320], [390, 320]]];
   assert.deepEqual(ed.pipes.map((_, i) => ed.route(i)), routes);
   assert.deepEqual(Lib.prepareDrawing(JSON.parse(ed.exportText())).pipes.map((p) => p.pts), routes);
-  assert.ok(ed.undo());
+  for (let i = 0; i < 5; i++) assert.ok(ed.undo());
   assert.deepEqual(ed.layout(), original);
 });
 
@@ -241,7 +290,8 @@ test('mixed tank geometry fits on move and remains editable and portable', () =>
     { id: 'tee', type: 'junction', x: 405, y: 200 },
   ], pipes: [{ from: 'tee.port', to: 'tank.left@0.21' }] });
   ed.grid = 20;
-  ed.moveBy(['tank', 'tee'], 22, 38, { snap: true });
+  ed.moveBy(['tank'], 22, 38, { snap: true });
+  ed.moveBy(['tee'], 22, 38, { snap: true });
   assert.equal(assertAligned(ed, 'tank').length, 8);
   assertAligned(ed, 'tee');
   const c = ed.component('tank');

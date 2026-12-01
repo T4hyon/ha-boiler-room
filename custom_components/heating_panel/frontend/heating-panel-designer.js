@@ -1125,7 +1125,7 @@
      * Start positions for dragging components: the ids, plus everything inside dragged
      * housings, plus bends of pipes that run between two moved components or (placed by
      * you) lie inside a moved housing. Auto bends of pipes with one moved end are dropped
-     * once the drag moves. Snapped drags share a whole-grid translation, then fit each part.
+     * once the drag moves. A snapped drag fits the first entry and moves the rest by its step.
      */
     dragPlan(ids) {
       const moved = new Map();
@@ -1148,24 +1148,28 @@
       return { comps, pipes };
     }
 
-    /** Apply a drag delta to a plan (inside a gesture); fit each moved part's ports. */
+    /** Apply a drag delta to a plan (inside a gesture); returns the step every part moved by. */
     applyDrag(plan, dx, dy, snap = true) {
-      if (!plan.comps.length) return [0, 0];
-      if (snap) { dx = this.snap(dx); dy = this.snap(dy); }
+      const [lead] = plan.comps;
+      if (!lead) return [0, 0];
       this.edit(() => {
-        let moved = false;
+        if (snap) {
+          [dx, dy] = [this.snap(dx), this.snap(dy)];
+          const c = this.component(lead.id);
+          if (c) {
+            this.alignComponent(c, lead.x + dx, lead.y + dy, { anchors: lead.portAnchors });
+            [dx, dy] = [c.x - lead.x, c.y - lead.y];
+          }
+        }
         for (const s of plan.comps) {
           const c = this.component(s.id);
-          if (!c) continue;
-          if (snap) this.alignComponent(c, s.x + dx, s.y + dy, { anchors: s.portAnchors });
-          else { c.x = s.x + dx; c.y = s.y + dy; }
-          moved ||= c.x !== s.x || c.y !== s.y;
+          if (c && !(snap && s === lead)) { c.x = s.x + dx; c.y = s.y + dy; }
         }
         for (const s of plan.pipes) {
           const p = this.pipes[s.i];
           if (!isObj(p)) continue;
           const ends = s.ends.map(([r, before]) => [before, this.resolveRef(r)?.point]).filter(([before, after]) => before && after);
-          const via = s.via.filter((v) => !(v.drop && moved)).map((v) => (v.move ? followEnds(v.q, ends, dx, dy) : v.q));
+          const via = s.via.filter((v) => !(v.drop && (dx || dy))).map((v) => (v.move ? followEnds(v.q, ends, dx, dy) : v.q));
           if (via.length) p.via = via; else delete p.via;
         }
       });
@@ -1233,9 +1237,9 @@
 
     _insert(src, srcPipes, { offset = 0, fresh = false } = {}) {
       const map = new Map(), copies = [], pairs = new Map();
-      const [offX, offY] = Array.isArray(offset) ? offset : [offset, offset];
+      let [dx, dy] = Array.isArray(offset) ? offset : [offset, offset];
       const used = this.slotNames(), freshNames = new Map();
-      const tankRefs = fresh && this.grid > 1 ? HC.tankSideRefs(srcPipes) : null;
+      let fit = fresh && this.grid > 1;
       this.edit((d) => {
         for (const c of src) {
           const copy = clone(c);
@@ -1244,9 +1248,13 @@
           const own = fresh ? [...slotsIn(c)].filter((k) => k === c.id || k.startsWith(`${c.id}_`)) : [];
           const free = (cand) => own.every((k) => !used.has(cand + k.slice(String(c.id).length)));
           copy.id = fresh || this.component(id) || !c.id || id.includes('.') ? this.uniqueId(id.replace(/_\d+$/, ''), free) : id;
-          if (isNum(copy.x)) copy.x += offX;
-          if (isNum(copy.y)) copy.y += offY;
-          if (tankRefs && isNum(copy.x) && isNum(copy.y)) this.alignComponent(copy, copy.x, copy.y, { tankRefs: tankRefs.get(c.id) ?? [] });
+          if (isNum(copy.x)) copy.x += dx;
+          if (isNum(copy.y)) copy.y += dy;
+          if (fit && isNum(copy.x) && isNum(copy.y)) {
+            fit = false;
+            this.alignComponent(copy, copy.x, copy.y, { tankRefs: HC.tankSideRefs(srcPipes).get(c.id) ?? [] });
+            [dx, dy] = [copy.x - c.x, copy.y - c.y];
+          }
           map.set(c.id, copy.id);
           pairs.set(c.id, [c, copy]);
           copies.push(copy);
@@ -1277,8 +1285,8 @@
           if (!isObj(p) || !re(p.from) || !re(p.to)) continue;
           const copy = { ...renameSlots(clone(p), slot), from: re(p.from), to: re(p.to) };
           const ends = [p.from, p.to].map(end).filter(([before, after]) => before && after);
-          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => followEnds(q, ends, offX, offY));
-          if (Array.isArray(copy.pts)) copy.pts = copy.pts.map((q) => shifted(q, offX, offY));
+          if (Array.isArray(copy.via)) copy.via = copy.via.map((q) => followEnds(q, ends, dx, dy));
+          if (Array.isArray(copy.pts)) copy.pts = copy.pts.map((q) => shifted(q, dx, dy));
           if (!Array.isArray(d.pipes)) d.pipes = [];
           d.pipes.push(copy);
         }
