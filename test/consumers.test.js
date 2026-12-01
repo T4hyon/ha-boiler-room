@@ -200,6 +200,49 @@ test('the designer test mode switches a consumer and has a value to cycle', () =
   assert.deepEqual(t.cands.get('wm_power'), [false, true]);
 });
 
+test('a consumer active slot compared with a threshold gets numeric test values, so a click lights the upstream pipe', () => {
+  const L = { version: 1, components: [
+    { id: 'wm', type: 'consumer', x: 0, y: 0, props: { kind: 'washer', active: '$wm_power' } },
+    { id: 'tee', type: 'junction', x: 0, y: 0 }, { id: 'riser', type: 'junction', x: 0, y: 0 },
+  ], pipes: [{ from: 'riser.port', to: 'tee.port', active: { $: 'wm_power', gt: 5 } }, { from: 'tee.port', to: 'wm.in' }] };
+  const t = new D.TestValues().sync(L);
+  assert.deepEqual(t.cands.get('wm_power'), [0, 100]);
+  const slots = t.controlSlots(L.components[0]);
+  assert.deepEqual(slots, ['wm_power']);
+  const lit = () => {
+    const feeds = Lib.consumerFeeds([{ c: L.components[0], p: Lib.resolveProps(L.components[0], (k) => t.val(k)) }]);
+    return L.pipes.map((p) => Lib.pipeOn(p, (x) => t.resolve(x), feeds));
+  };
+  assert.deepEqual(lit(), [false, false]);
+  t.press(slots);
+  assert.deepEqual(lit(), [true, true]);
+  t.press(slots);
+  assert.deepEqual(lit(), [false, false]);
+});
+
+test('a test-mode click on a demo appliance switches its power and intake flow together', () => {
+  const water = demo.drawings.water;
+  const t = new D.TestValues().sync(demo);
+  const washer = water.components.find((c) => c.id === 'washer');
+  const slots = t.controlSlots(washer);
+  assert.deepEqual(slots, ['washer_power', 'water_washer_flow']);
+  const state = () => {
+    const resolved = water.components.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => t.val(k)) }));
+    const feeds = Lib.consumerFeeds(resolved);
+    const on = (pred) => Lib.pipeOn(water.pipes.find(pred), (x) => t.resolve(x), feeds);
+    return [HC.consumerRunning(resolved.find(({ c }) => c.id === 'washer').p), on((p) => p.to === 'washer.in'), on((p) => p.to === 'tee_riser.port')];
+  };
+  assert.deepEqual(state(), [false, false, false]);
+  const [power, flow] = t.press(slots);
+  assert.equal(power, true);
+  assert.ok(flow > 0 && flow <= 20, `a plausible flow: ${flow} L/min`);
+  assert.deepEqual(state(), [true, true, true], 'symbol, feed pipe and riser switch together');
+  assert.deepEqual(t.press(slots), [false, 0]);
+  assert.deepEqual(state(), [false, false, false]);
+  t.set('water_washer_flow', 3);
+  assert.deepEqual(t.press(slots), [false, 0], 'any input on: the click switches both off');
+});
+
 test('the demo water tab has every consumer kind and a filter, all on the grid and valid', () => {
   const water = demo.drawings.water;
   const consumers = water.components.filter((c) => c.type === 'consumer');
@@ -246,11 +289,13 @@ test('in the demo, no water pipe flows while no water passes the filter, and app
   const bindings = require('../src/sim-bindings.json');
   const filterOut = water.pipes.findIndex((p) => p.from === 'water_filter.out');
   const washerIn = water.pipes.findIndex((p) => p.to === 'washer.in');
+  const fwsFeed = water.pipes.findIndex((p) => p.to === 'gate_fws.port');
+  const hotTrunk = water.pipes.findIndex((p) => p.from === 'gate_dhw.port');
   const consumers = water.components.filter((c) => c.type === 'consumer');
   assert.equal(consumers.find((c) => c.id === 'dishwasher').props.flow, '$water_dishwasher_flow');
   const sim = new HeatingSim();
   sim.minutes = 0;
-  let stray = 0, runningDry = 0;
+  let stray = 0, runningDry = 0, hotWithoutStation = 0, hotTicks = 0;
   for (let i = 0; i < 720; i++) {
     sim.tick();
     const e = sim.entities();
@@ -265,11 +310,31 @@ test('in the demo, no water pipe flows while no water passes the filter, and app
     const feeds = Lib.consumerFeeds(resolved);
     const on = water.pipes.map((p) => Lib.pipeOn(p, (x) => Lib.resolveBinding(x, val), feeds));
     if (!on[filterOut]) stray += on.filter(Boolean).length;
+    if (on[hotTrunk]) { hotTicks++; if (!on[fwsFeed]) hotWithoutStation++; }
     const washer = resolved.find(({ c }) => c.id === 'washer').p;
     if (HC.consumerRunning(washer) && !on[washerIn]) runningDry++;
   }
   assert.equal(stray, 0, 'pipes flow while the filter is idle');
   assert.ok(runningDry > 0, 'the washing machine runs between intakes without water in its feed pipe');
+  assert.ok(hotTicks > 0);
+  assert.equal(hotWithoutStation, 0, 'the fresh-water station feed runs while the hot line flows');
+});
+
+test('the simulator draws the hot share of shower, bathtub and washbasin through the fresh-water station', () => {
+  const random = Math.random;
+  Math.random = () => 0.99; // no random taps, flushes or washbasin use
+  try {
+    const sim = new HeatingSim();
+    sim.s.tap = 0;
+    sim.minutes = 418; // the shower runs 07:00–07:10
+    sim.tick();
+    assert.equal(sim.s.showerFlow, 9);
+    assert.ok(sim.s.fwFlow > 0 && sim.s.fwFlow < 9, `station flow ${sim.s.fwFlow}`);
+    assert.ok(sim.s.vfw > 0, 'the station pump runs');
+    assert.ok(Math.abs(sim.s.waterMainsFlow - 9) < 1e-9, `the shower counts once in the mains draw: ${sim.s.waterMainsFlow}`);
+  } finally {
+    Math.random = random;
+  }
 });
 
 test('designer period-total samples follow the prop a slot feeds, not its name', () => {

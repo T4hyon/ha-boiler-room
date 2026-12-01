@@ -379,11 +379,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
-      const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
-      if (slot) {
-        const value = test.cycle(slot);
+      const slots = c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      if (slots.length) {
+        const values = test.press(slots);
         testRev++;
-        flash(`${slot} → ${fmtValue(value)}`);
+        flash(slots.map((s, i) => `${s} → ${fmtValue(values[i])}`).join(', '));
         schedule();
         return;
       }
@@ -568,9 +568,9 @@ window.HPDesignerUI = { mount(root, embedded) {
   function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
       const c = componentAt(targetEl) || smallComponentAt(targetEl);
-      const target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
-      svg.style.cursor = slot || target ? 'pointer' : 'grab';
-      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
+      const target = linkTarget(c), slots = !target && c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      svg.style.cursor = slots.length || target ? 'pointer' : 'grab';
+      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slots.length ? `Click to switch ${slots.map((s) => `"${s}" (now ${fmtValue(test.val(s))})`).join(' and ')}.` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover?.ref;
@@ -1139,7 +1139,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). A click on a consumer switches its <code>active</code> and <code>flow</code> together. These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }

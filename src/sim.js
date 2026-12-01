@@ -5,6 +5,8 @@
  */
 (function (root) {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /** Share of a shower, bathtub or washbasin draw that is hot water from the fresh-water station. */
+  const HOT_SHARE = 0.6;
 
   class HeatingSim {
     constructor() {
@@ -89,11 +91,13 @@
       if (Math.random() < 0.04) { s.dt -= 1.2; s.db -= 3; }
       s.db = Math.min(s.db, s.dt);
 
-      // fresh-water station: random tapping; primary pump follows the tap flow
+      // fresh-water station: random tapping plus the hot share of the consumers; primary pump follows the flow
       if (s.tap > 0) s.tap--; else if (Math.random() < 0.05) s.tap = 2 + Math.floor(Math.random() * 5);
       const supplied = a.mainsOpen !== a.wellOpen;
-      if (s.tap > 0 && supplied) {
-        s.fwFlow = 6 + Math.random() * 6;
+      const [consumers, hotDraw] = this.consumers(supplied);
+      const tapping = s.tap > 0 && supplied;
+      if (tapping || hotDraw > 0) {
+        s.fwFlow = (tapping ? 6 + Math.random() * 6 : 0) + hotDraw;
         s.fwHot = Math.min(s.bt - 3, 50); s.fwRet = s.fwCold + 9;
         s.bt -= 0.025 * s.fwFlow; s.bb += (s.fwRet - s.bb) * 0.03;
         s.vfw = clamp(35 + s.fwFlow * 5, 30, 100);
@@ -110,7 +114,6 @@
 
       // Only a single selected source supplies the toy circuit; this is not a hardware interlock.
       s.waterColdFlow = supplied && this.minutes % 18 < 4 ? 4.2 : 0;
-      const consumers = this.consumers(supplied);
       const demand = s.waterColdFlow + s.fwFlow + consumers;
       s.waterMainsFlow = supplied && a.mainsOpen ? demand : 0;
       s.waterWellFlow = supplied && a.wellOpen ? demand : 0;
@@ -129,7 +132,10 @@
       s.ps = 2.9 + (s.col - 20) * 0.012 + (a.psol ? 0.15 : 0) + (Math.random() - 0.5) * 0.02;
     }
 
-    /** Water consumers: fixed daily cycles and random short draws. Returns their total flow (L/min). */
+    /**
+     * Water consumers: fixed daily cycles and random short draws. Returns [cold, hot] flow (L/min):
+     * the hot share (HOT_SHARE) of shower, bathtub and washbasin comes from the fresh-water station.
+     */
     consumers(supplied) {
       const s = this.s, m = this.minutes;
       const within = (start, length) => m >= start && m < start + length;
@@ -150,7 +156,8 @@
       s.washerFlow = supplied && wash >= 0 && wash % 40 < 4 ? 8 : 0;
       if (!m) s.washerToday = 0;
       s.washerToday += s.washerFlow * .002;
-      return s.toiletFlow + s.basinFlow + s.showerFlow + s.bathFlow + s.gardenFlow + s.dishFlow + s.washerFlow;
+      const hot = HOT_SHARE * (s.showerFlow + s.bathFlow + s.basinFlow);
+      return [s.toiletFlow + s.basinFlow + s.showerFlow + s.bathFlow + s.gardenFlow + s.dishFlow + s.washerFlow - hot, hot];
     }
 
     /** state as HA-style entity map */

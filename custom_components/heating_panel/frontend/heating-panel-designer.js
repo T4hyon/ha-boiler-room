@@ -1687,7 +1687,7 @@
   // Fake slot values, so pumps and valves can be switched and the pipes show flow through
   // their existing "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
-  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
+  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
   const CONTROL = {
@@ -1752,7 +1752,7 @@
     const keys = u ? [...u.keys] : [];
     if (keys.length && keys.every((k) => k === 'true' || k === 'false')) return [false, true];
     if (u && (keys.length || u.eqs.size || u.enums.size)) return [...new Set([...keys, ...u.eqs, ...u.enums])];
-    if (kind === 'binary' || kind === 'running') return [false, true];
+    if (kind === 'binary') return [false, true];
     if (u && (u.gt.size || u.lt.size)) {
       // One value per distinct outcome of the comparisons, preferring 0 and a full value.
       const gt = [...u.gt], lt = [...u.lt];
@@ -1771,6 +1771,7 @@
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
+    if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
     if (kind === 'temperature') return [20, 45, 65];
     return null;
@@ -1794,6 +1795,11 @@
     if (/month/.test(s)) return 4.28;
     if (/year/.test(s)) return 52.6;
     return FREE.waterVolume;
+  }
+  /** A slot's off and on values among its candidates: false or the lowest number, and true or the highest. */
+  function offOn(c) {
+    const nums = c.filter(isNum);
+    return [c.includes(false) ? false : nums.length ? Math.min(...nums) : c[0], c.includes(true) ? true : nums.length ? Math.max(...nums) : c[c.length - 1]];
   }
   class TestValues {
     constructor() { this.values = new Map(); this.cands = new Map(); this.slots = new Map(); }
@@ -1822,6 +1828,24 @@
       const next = c[(k + 1) % c.length];
       this.values.set(key, next);
       return next;
+    }
+    /** Slots a click on this component switches: a consumer's active and flow together, else its controlSlot. */
+    controlSlots(c, owner = isObj(c) ? c.id : null) {
+      if (isObj(c) && c.type === 'consumer') {
+        const props = isObj(c.props) ? c.props : {};
+        const slots = CONTROL.consumer.map((k) => firstSlot(props[k])).filter((s) => typeof s === 'string' && !!this.cands.get(s));
+        if (slots.length) return [...new Set(slots)];
+      }
+      const slot = this.controlSlot(c, owner);
+      return slot ? [slot] : [];
+    }
+    /** Switch the slots of one click: a single slot cycles; several switch on together, or off when any is on. Returns their new values. */
+    press(slots) {
+      if (slots.length === 1) return [this.cycle(slots[0])];
+      const ends = slots.map((s) => offOn(this.cands.get(s)));
+      const on = slots.every((s, i) => this.val(s) === ends[i][0]);
+      slots.forEach((s, i) => this.values.set(s, ends[i][on ? 1 : 0]));
+      return slots.map((s) => this.val(s));
     }
     /** The slot a click on this component switches (one with values to cycle through). owner: its key in slot owners. */
     controlSlot(c, owner = isObj(c) ? c.id : null) {
@@ -2227,11 +2251,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
-      const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
-      if (slot) {
-        const value = test.cycle(slot);
+      const slots = c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      if (slots.length) {
+        const values = test.press(slots);
         testRev++;
-        flash(`${slot} → ${fmtValue(value)}`);
+        flash(slots.map((s, i) => `${s} → ${fmtValue(values[i])}`).join(', '));
         schedule();
         return;
       }
@@ -2416,9 +2440,9 @@ window.HPDesignerUI = { mount(root, embedded) {
   function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
       const c = componentAt(targetEl) || smallComponentAt(targetEl);
-      const target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
-      svg.style.cursor = slot || target ? 'pointer' : 'grab';
-      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
+      const target = linkTarget(c), slots = !target && c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      svg.style.cursor = slots.length || target ? 'pointer' : 'grab';
+      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slots.length ? `Click to switch ${slots.map((s) => `"${s}" (now ${fmtValue(test.val(s))})`).join(' and ')}.` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover?.ref;
@@ -2987,7 +3011,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). A click on a consumer switches its <code>active</code> and <code>flow</code> together. These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }

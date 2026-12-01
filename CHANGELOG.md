@@ -23,7 +23,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 - Palette search also finds the water parts by German name (e.g. *WC*, *Geschirrspüler*,
   *Waschmaschine*, *Dusche*, *Badewanne*, *Waschbecken*, *Außenhahn*, *Rückspülfilter*).
 - The demo's *Water* tab and simulator include one of each consumer with simulated
-  running cycles, a backwash filter and a hot-water line.
+  running cycles, a backwash filter and a hot-water line. The simulator draws the hot
+  share of shower, bathtub and washbasin through the fresh-water station.
+- Designer test mode: a click on a water consumer switches its `active` and `flow`
+  together, so the symbol and its feed pipe change at once. A consumer's `active` slot
+  that the layout compares with `gt`/`lt` (e.g. a power threshold) gets numeric test values.
 
 ### Fixed
 

@@ -1686,7 +1686,7 @@
   // Fake slot values, so pumps and valves can be switched and the pipes show flow through
   // their existing "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
-  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
+  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
   const CONTROL = {
@@ -1751,7 +1751,7 @@
     const keys = u ? [...u.keys] : [];
     if (keys.length && keys.every((k) => k === 'true' || k === 'false')) return [false, true];
     if (u && (keys.length || u.eqs.size || u.enums.size)) return [...new Set([...keys, ...u.eqs, ...u.enums])];
-    if (kind === 'binary' || kind === 'running') return [false, true];
+    if (kind === 'binary') return [false, true];
     if (u && (u.gt.size || u.lt.size)) {
       // One value per distinct outcome of the comparisons, preferring 0 and a full value.
       const gt = [...u.gt], lt = [...u.lt];
@@ -1770,6 +1770,7 @@
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
+    if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
     if (kind === 'temperature') return [20, 45, 65];
     return null;
@@ -1793,6 +1794,11 @@
     if (/month/.test(s)) return 4.28;
     if (/year/.test(s)) return 52.6;
     return FREE.waterVolume;
+  }
+  /** A slot's off and on values among its candidates: false or the lowest number, and true or the highest. */
+  function offOn(c) {
+    const nums = c.filter(isNum);
+    return [c.includes(false) ? false : nums.length ? Math.min(...nums) : c[0], c.includes(true) ? true : nums.length ? Math.max(...nums) : c[c.length - 1]];
   }
   class TestValues {
     constructor() { this.values = new Map(); this.cands = new Map(); this.slots = new Map(); }
@@ -1821,6 +1827,24 @@
       const next = c[(k + 1) % c.length];
       this.values.set(key, next);
       return next;
+    }
+    /** Slots a click on this component switches: a consumer's active and flow together, else its controlSlot. */
+    controlSlots(c, owner = isObj(c) ? c.id : null) {
+      if (isObj(c) && c.type === 'consumer') {
+        const props = isObj(c.props) ? c.props : {};
+        const slots = CONTROL.consumer.map((k) => firstSlot(props[k])).filter((s) => typeof s === 'string' && !!this.cands.get(s));
+        if (slots.length) return [...new Set(slots)];
+      }
+      const slot = this.controlSlot(c, owner);
+      return slot ? [slot] : [];
+    }
+    /** Switch the slots of one click: a single slot cycles; several switch on together, or off when any is on. Returns their new values. */
+    press(slots) {
+      if (slots.length === 1) return [this.cycle(slots[0])];
+      const ends = slots.map((s) => offOn(this.cands.get(s)));
+      const on = slots.every((s, i) => this.val(s) === ends[i][0]);
+      slots.forEach((s, i) => this.values.set(s, ends[i][on ? 1 : 0]));
+      return slots.map((s) => this.val(s));
     }
     /** The slot a click on this component switches (one with values to cycle through). owner: its key in slot owners. */
     controlSlot(c, owner = isObj(c) ? c.id : null) {

@@ -10,6 +10,10 @@ import random
 from typing import Callable
 
 
+# Share of a shower, bathtub or washbasin draw that is hot water from the fresh-water station.
+HOT_SHARE = 0.6
+
+
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
@@ -133,14 +137,16 @@ class HeatingSim:
             s["db"] -= 3
         s["db"] = min(s["db"], s["dt"])
 
-        # fresh-water station: random tapping; primary pump follows the tap flow
+        # fresh-water station: random tapping plus the hot share of the consumers; primary pump follows the flow
         if s["tap"] > 0:
             s["tap"] -= 1
         elif random.random() < 0.05:
             s["tap"] = 2 + random.randrange(5)
         supplied = a["mainsOpen"] != a["wellOpen"]
-        if s["tap"] > 0 and supplied:
-            s["fwFlow"] = 6 + random.random() * 6
+        consumers, hot_draw = self.consumers(supplied)
+        tapping = s["tap"] > 0 and supplied
+        if tapping or hot_draw > 0:
+            s["fwFlow"] = (6 + random.random() * 6 if tapping else 0.0) + hot_draw
             s["fwHot"] = min(s["bt"] - 3, 50)
             s["fwRet"] = s["fwCold"] + 9
             s["bt"] -= 0.025 * s["fwFlow"]
@@ -161,7 +167,6 @@ class HeatingSim:
 
         # Only a single selected source supplies the toy circuit; this is not a hardware interlock.
         s["waterColdFlow"] = 4.2 if supplied and self.minutes % 18 < 4 else 0.0
-        consumers = self.consumers(supplied)
         demand = s["waterColdFlow"] + s["fwFlow"] + consumers
         s["waterMainsFlow"] = demand if supplied and a["mainsOpen"] else 0.0
         s["waterWellFlow"] = demand if supplied and a["wellOpen"] else 0.0
@@ -182,8 +187,11 @@ class HeatingSim:
         s["ph"] = 1.35 + ((s["bt"] + s["bm"] + s["bb"]) / 3 - 30) * 0.012 + (random.random() - 0.5) * 0.02
         s["ps"] = 2.9 + (s["col"] - 20) * 0.012 + (0.15 if a["psol"] else 0) + (random.random() - 0.5) * 0.02
 
-    def consumers(self, supplied: bool) -> float:
-        """Water consumers: fixed daily cycles and random short draws. Returns their total flow (L/min)."""
+    def consumers(self, supplied: bool) -> tuple[float, float]:
+        """Water consumers: fixed daily cycles and random short draws. Returns (cold, hot) flow (L/min).
+
+        The hot share (HOT_SHARE) of shower, bathtub and washbasin comes from the fresh-water station.
+        """
         s, m = self.s, self.minutes
 
         def within(start: int, length: int) -> bool:
@@ -213,8 +221,9 @@ class HeatingSim:
         if not m:
             s["washerToday"] = 0.0
         s["washerToday"] += s["washerFlow"] * 0.002
+        hot = HOT_SHARE * (s["showerFlow"] + s["bathFlow"] + s["basinFlow"])
         return (s["toiletFlow"] + s["basinFlow"] + s["showerFlow"] + s["bathFlow"] + s["gardenFlow"]
-                + s["dishFlow"] + s["washerFlow"])
+                + s["dishFlow"] + s["washerFlow"] - hot), hot
 
     @property
     def sim_time(self) -> str:
