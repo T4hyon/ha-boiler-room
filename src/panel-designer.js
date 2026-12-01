@@ -114,6 +114,12 @@
       el.hidden = !message;
     }
 
+    show({ layout, revision, warnings }) {
+      this.ui.load(layout);
+      this.revision = revision;
+      this.setNotice(warnings.join(' '));
+    }
+
     async request(status, msg, receive) {
       if (!this.panel || this.busy) return;
       const hass = this.panel.hass;
@@ -146,7 +152,9 @@
           this.conflictRevision = result.revision;
           return;
         }
-        this.revision = result.revision;
+        // A plain layout saved as a project comes back with the whole drawing library.
+        if (result.layout) this.show(result);
+        else this.revision = result.revision;
         this.editor.markExported();
         this.dirtyVersion = null;
         this.saved = true;
@@ -154,9 +162,8 @@
     }
 
     reload() {
-      return this.request('Reloading…', { type: 'heating_panel/editor_load' }, ({ layout, revision }) => {
-        this.ui.load(layout);
-        this.revision = revision;
+      return this.request('Reloading…', { type: 'heating_panel/editor_load' }, (view) => {
+        this.show(view);
         this.saved = false;
       });
     }
@@ -171,7 +178,8 @@
       const session = draft || new Session(panel, result);
       try { session.attach(panel); } catch (err) { session.detach(!!draft); throw err; }
       drafts.delete(key);
-      if (draft && !draft.busy && !draft.conflictRevision) session.setNotice('Your unsaved layout was restored.');
+      if (!draft) session.setNotice(result.warnings.join(' '));
+      else if (!draft.busy && !draft.conflictRevision) session.setNotice('Your unsaved layout was restored.');
     },
   };
 })(window);

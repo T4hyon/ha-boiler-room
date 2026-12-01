@@ -46,9 +46,9 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 | `sim.js` | Toy simulator for the preview. **Must mirror `custom_components/heating_panel/sim.py`.** |
 | `states.js` | Gallery catalogue (component × state). |
 | `demo-project.json`, `sim-bindings.json` | Demo project (one bundle) and simulator bindings; the build ships them as `default_project/` and `sim_bindings.json`. |
-| `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js`, `dist/preview.html`, `dist/gallery.html`, `dist/designer.html`, `dist/svg/*`. |
+| `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js` (panel), `frontend/heating-panel-designer.js` (designer, imported when an admin opens it), `dist/preview.html`, `dist/gallery.html`, `dist/designer.html`, `dist/svg/*`. |
 
-`frontend/heating-panel.js`, `default_project/` and `sim_bindings.json` in the integration
+`frontend/heating-panel.js`, `frontend/heating-panel-designer.js`, `default_project/` and `sim_bindings.json` in the integration
 are **generated**. Edit `src/`, then rebuild.
 
 ## Design decisions (and why)

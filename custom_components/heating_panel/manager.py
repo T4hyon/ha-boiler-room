@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import shutil
 import time
 from hashlib import sha256
@@ -57,6 +58,9 @@ _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 PROJECT_FILE = "panel.json"
 DRAWINGS_DIR = "drawings"
+BACKUP_DIR = ".backup"
+BACKUPS_KEPT = 10
+BACKUP_NAME = re.compile(r"\d{8}-\d{6}-\w+")
 
 
 def _json_error(name: str, err: json.JSONDecodeError) -> str:
@@ -308,8 +312,21 @@ class PanelManager:
         panel = files[self.project_path]
         return self.layout_path != self.project_path and (panel is None or (_json_object(panel) or {}).get("demo") is True)
 
-    def _editor_load(self) -> dict:
-        files = self._editor_files()
+    def _editor_drawings(self, files: dict[Path, bytes | None]) -> dict[Path, dict | None] | None:
+        """The drawing files the editor shows, parsed (None: not a readable JSON object).
+
+        None when the editor shows the plain layout file instead of the project.
+        """
+        if files[self.layout_path] is not None and self._editor_can_write_plain(files):
+            return None
+        return {
+            path: _json_object(data)
+            for path, data in files.items()
+            if path.parent != self.project_path.parent and data is not None
+        }
+
+    def _editor_view(self, files: dict[Path, bytes | None]) -> dict:
+        """The document the editor opens for these files; unreadable drawings become warnings."""
 
         def read(path: Path) -> dict:
             data = files[path]
@@ -318,16 +335,23 @@ class PanelManager:
                 raise ProjectError(f"{path.name} must contain a readable JSON object.")
             return value
 
-        if files[self.layout_path] is not None and self._editor_can_write_plain(files):
+        drawings = self._editor_drawings(files)
+        warnings = []
+        if drawings is None:
             layout = read(self.layout_path)
         else:
             layout = read(self.project_path)
-            layout["drawings"] = {path.stem: read(path) for path in files if path.parent != self.project_path.parent}
-        return {"layout": layout, "revision": self._editor_revision(files)}
+            layout["drawings"] = {path.stem: value for path, value in drawings.items() if value is not None}
+            warnings = [
+                f"{DRAWINGS_DIR}/{path.name} is not a readable JSON object. The editor leaves it out, "
+                "and saving keeps the file unchanged."
+                for path, value in drawings.items() if value is None
+            ]
+        return {"layout": layout, "revision": self._editor_revision(files), "warnings": warnings}
 
     async def async_editor_load(self) -> dict:
         async with self._write_lock:
-            return await self.hass.async_add_executor_job(self._editor_load)
+            return await self.hass.async_add_executor_job(lambda: self._editor_view(self._editor_files()))
 
     async def async_editor_save(self, layout: dict, revision: str) -> dict:
         async with self._write_lock:
@@ -346,6 +370,9 @@ class PanelManager:
             return {"conflict": True, "revision": current}
 
         can_write_plain = self._editor_can_write_plain(files)
+        shown = self._editor_drawings(files)
+        # Only drawings the editor loaded may be replaced or removed.
+        loaded = {path for path, value in (shown or {}).items() if value is not None}
         folder = self.project_path.parent / DRAWINGS_DIR
         updates: dict[Path, dict | None] = {}
         if "tabs" in layout:
@@ -365,11 +392,15 @@ class PanelManager:
                 name = f"{key}.json"
                 if name not in names and name.casefold() in folded:
                     raise ProjectError(f"Drawing file {name} has a name that differs only in case from another file.")
+                if files.get(folder / name) is not None and folder / name not in loaded:
+                    raise ProjectError(
+                        f"{DRAWINGS_DIR}/{name} already exists, but the editor did not load it. "
+                        "Change this drawing's id (file) and save again; the existing file stays unchanged."
+                    )
                 updates[folder / name] = drawing
             # Only publish the new index once its drawings are in place.
             updates[self.project_path] = panel
-            if not can_write_plain or files[self.layout_path] is None:
-                updates.update({path: None for path in files if path.parent == folder and path not in updates})
+            updates.update({path: None for path in loaded if path not in updates})
         else:
             if not can_write_plain:
                 raise ProjectError("The panel now shows a project instead of a plain layout. Reload the editor before saving.")
@@ -390,7 +421,7 @@ class PanelManager:
         if not changes:
             return {"revision": current}
 
-        backup_root = self.project_path.parent / ".backup"
+        backup_root = self.project_path.parent / BACKUP_DIR
         _refuse_link(backup_root)
         backup_root.mkdir(exist_ok=True)
         backup = Path(mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=backup_root))
@@ -421,10 +452,28 @@ class PanelManager:
         except OSError:
             self._restore_files(applied)
             raise
+        self._prune_backups(backup_root)
         # Use the bytes we wrote rather than accepting a later edit as the new baseline.
         saved = {**files, **changes}
         saved = {path: data for path, data in saved.items() if data is not None or path.parent != folder}
+        if shown is None and "tabs" in layout:
+            # A plain layout became a project: the editor now gets the whole drawing library.
+            return self._editor_view(saved)
         return {"revision": self._editor_revision(saved)}
+
+    @staticmethod
+    def _prune_backups(root: Path) -> None:
+        """Keep the newest BACKUPS_KEPT editor backups."""
+        try:
+            backups = sorted(
+                path for path in root.iterdir()
+                if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+            )
+        except OSError as err:
+            _LOGGER.warning("Cannot remove old backups in %s: %s", root, err)
+            return
+        for path in backups[:-BACKUPS_KEPT]:
+            shutil.rmtree(path, ignore_errors=True)
 
     # ---------------------------------------------------------------- transfer
     def _read_library(self, *, importing: bool = False) -> tuple[dict | None, dict, list[str]]:

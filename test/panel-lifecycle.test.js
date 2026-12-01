@@ -54,6 +54,31 @@ test('Edit layout is admin-only and independent of read-only device mode', async
   }
 });
 
+test('the designer module is imported only when an admin opens Edit layout', async () => {
+  const panel = new HeatingPanel();
+  const designer = 'globalThis.HPPanelDesigner = { open: async (target) => globalThis.designerOpened.push(target) };';
+  globalThis.designerOpened = [];
+  try {
+    panel.panel = { config: { designer_url: `data:text/javascript,${encodeURIComponent(designer)}` } };
+    const edit = () => panel._onClick({ composedPath: () => [{ dataset: { action: 'edit-layout' } }] });
+    panel.hass = { user: { is_admin: false }, states: {} };
+    panel._setCfg(config([]));
+    panel._renderToolbar();
+    assert.doesNotMatch(panel.$('tb').innerHTML, /Edit layout/);
+    await edit();
+    assert.equal(globalThis.HPPanelDesigner, undefined);
+
+    panel.hass = { user: { is_admin: true }, states: {} };
+    panel._renderToolbar();
+    assert.match(panel.$('tb').innerHTML, /Edit layout/);
+    await edit();
+    assert.deepEqual(globalThis.designerOpened, [panel]);
+  } finally {
+    delete globalThis.HPPanelDesigner;
+    delete globalThis.designerOpened;
+  }
+});
+
 test('admin import previews conflicts and missing links before sending the apply token', async () => {
   const panel = new HeatingPanel();
   const messages = [];

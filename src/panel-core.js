@@ -587,7 +587,7 @@ aside[hidden]{display:none}
     set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this._connect(); this._schedule(); }
     get hass() { return this._hass; }
     set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
-    set panel(p) { this._panel = p; }
+    set panel(p) { this._panel = p; this._schedule(); }
     /** HA passes the panel route: prefix "/heating", path "/<tab id>" (empty for the home tab). */
     set route(r) {
       this._route = r;
@@ -728,11 +728,15 @@ aside[hidden]{display:none}
       }
     }
 
+    /** The designer is a module of its own (HA registers its URL with the panel), loaded when an admin opens it. */
+    get _canDesign() { return this._isAdmin && !!(root.HPPanelDesigner || this._panel?.config?.designer_url); }
+
     async _openDesigner() {
-      if (!this._isAdmin || !root.HPPanelDesigner || this._openingDesigner || this._designerSession) return;
+      if (!this._canDesign || this._openingDesigner || this._designerSession) return;
       this._openingDesigner = true;
       this._renderToolbar();
       try {
+        if (!root.HPPanelDesigner) await import(this._panel.config.designer_url);
         await root.HPPanelDesigner.open(this);
       } catch (err) {
         if (this.isConnected) alertInPanel(this, `Could not open the layout editor: ${err.message || err.code || err}`);
@@ -1008,7 +1012,7 @@ ${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || 
       const clock = H.clock ? this._r(H.clock) : null, auto = H.auto ? this._r(H.auto) : null;
       // The clock ticks on its own, so the buttons are not replaced (and clicks not lost) every minute.
       const showClock = clock != null && !this._setup;
-      const sig = JSON.stringify([this._cfg.title, showClock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin, this._openingDesigner]);
+      const sig = JSON.stringify([this._cfg.title, showClock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin, this._canDesign, this._openingDesigner]);
       this._once('tb', sig, () => {
         this.$('tb').innerHTML = `
 ${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg viewBox="0 0 24 24"><path d="${ICON.menu}"/></svg></button>` : ''}
@@ -1016,7 +1020,7 @@ ${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg 
 ${showClock ? '<span class="clock" id="clock"></span>' : ''}
 ${this._readOnly && !this._setup ? `<span class="ro" title="Read-only: the panel shows values but switches nothing"><svg viewBox="0 0 24 24"><path d="${ICON.lock}"/></svg>Read-only</span>` : ''}
 ${auto != null && !this._setup && !this._readOnly ? `<button class="pill ${auto ? 'on' : ''}" data-action="auto"><i></i>Auto</button>` : ''}
-${this._isAdmin && root.HPPanelDesigner ? `<button class="pill" data-action="edit-layout"${this._openingDesigner ? ' disabled' : ''}>${this._openingDesigner ? 'Opening…' : 'Edit layout'}</button>` : ''}
+${this._canDesign ? `<button class="pill" data-action="edit-layout"${this._openingDesigner ? ' disabled' : ''}>${this._openingDesigner ? 'Opening…' : 'Edit layout'}</button>` : ''}
 ${this._isAdmin && !this._setup ? `<button class="icon-btn" data-action="settings" title="Panel settings" aria-label="Panel settings"><svg viewBox="0 0 24 24"><path d="${ICON.settings}"/></svg></button>` : ''}
 ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done">Done</button>'
     : `<button class="icon-btn" data-action="setup" title="Setup: assign entities"><svg viewBox="0 0 24 24"><path d="${ICON.setup}"/></svg></button>`) : ''}`;

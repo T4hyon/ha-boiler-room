@@ -377,8 +377,12 @@ supports projects (`panel.json` + `drawings/`) and plain layouts (`layout.json`)
 3. Click **Save** to replace the files and update all open panels. A plain layout stays a
    single file unless you add a tab; saving the demo project makes it your own project.
    The previous files are copied to `.backup/<timestamp>/` next to `panel.json` (normally
-   `/config/heating_panel/.backup/`). To restore a backup manually, copy those files back,
+   `/config/heating_panel/.backup/`). After each successful save, the editor keeps the newest
+   10 of these backups and removes older ones. To restore a backup manually, copy those files back,
    remove any layout or drawing files that weren't in the backup, and reload the layout.
+   Saving never replaces or removes a drawing file the editor did not load: a drawing file
+   that is not valid JSON is left out with a warning and stays as it is. When a plain layout
+   becomes a project, the drawings already in `drawings/` are kept and open as drafts.
 4. If the files changed after you opened the editor, **Reload from disk** discards your edits
    and opens that version. **Overwrite disk** saves your edits over it, with a backup. If the
    files change again before you overwrite, the editor asks again. Navigation settings
@@ -533,7 +537,7 @@ The diagram still rebuilds its SVG when displayed values change; performance on 
 has not been tested.
 
 ```
-custom_components/heating_panel/   integration (Python) + frontend/heating-panel.js (generated)
+custom_components/heating_panel/   integration (Python) + frontend/*.js (generated: the panel, and the designer it loads for admins)
 src/components.js                  SVG component library: state → SVG
 src/panel-core.js                  <heating-panel> web component: tabs, slots, setup mode, motion engine
 src/designer-model.js              designer editing model (no DOM; shared with the tests)
