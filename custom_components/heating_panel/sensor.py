@@ -40,7 +40,16 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ("mains_flow", "Mains water flow", "waterMainsFlow"),
         ("well_flow", "Well water flow", "waterWellFlow"),
         ("cold_flow", "Cold tap flow", "waterColdFlow"),
+        ("toilet_flow", "Toilet flow", "toiletFlow"),
+        ("basin_flow", "Washbasin flow", "basinFlow"),
+        ("shower_flow", "Shower flow", "showerFlow"),
+        ("bath_flow", "Bathtub flow", "bathFlow"),
+        ("garden_flow", "Garden tap flow", "gardenFlow"),
+        ("washer_flow", "Washing machine water flow", "washerFlow"),
     )]
+    ents += [WaterSensor(sim, "washer_today", "Washing machine water today", "washerToday", "L", 0, 1000)]
+    ents += [PowerSensor(sim, "dishwasher_power", "Dishwasher power", "dishPower"),
+             PowerSensor(sim, "washer_power", "Washing machine power", "washerPower")]
     async_add_entities(ents)
 
 
@@ -164,6 +173,20 @@ class WaterReadingSensor(WaterSensor):
 
     def __init__(self, sim):
         super().__init__(sim, "reading", "Mains water reading", "waterReading", "m³", 3)
+
+
+class PowerSensor(SimEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self, sim, key, name, field):
+        super().__init__(sim, "sensor", key, name)
+        self._field = field
+
+    @property
+    def native_value(self):
+        return round(self.sim.s[self._field])
 
 
 class RodSensor(SimEntity, SensorEntity):

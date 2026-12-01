@@ -12,7 +12,9 @@
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
         out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
         rod: 0, hpPv: 0, tap: 4, fwCirc: 22, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0,
-        waterReading: 128.437, waterToday: .148, waterMainsFlow: 0, waterWellFlow: 0, waterColdFlow: 0 };
+        waterReading: 128.437, waterToday: .148, waterMainsFlow: 0, waterWellFlow: 0, waterColdFlow: 0,
+        toilet: 0, basin: 0, toiletFlow: 0, basinFlow: 0, showerFlow: 0, bathFlow: 0, gardenFlow: 0,
+        dishPower: 0, dishFlow: 0, washerPower: 0, washerFlow: 0, washerToday: 0 };
       this.a = { auto: true, psol: false, pboil: false, burner: false, hp: false, vhp: 'buffer', mix: 50, phc: true, pcirc: false, mainsOpen: true, wellOpen: false };
     }
 
@@ -108,7 +110,8 @@
 
       // Only a single selected source supplies the toy circuit; this is not a hardware interlock.
       s.waterColdFlow = supplied && this.minutes % 18 < 4 ? 4.2 : 0;
-      const demand = s.waterColdFlow + s.fwFlow;
+      const consumers = this.consumers(supplied);
+      const demand = s.waterColdFlow + s.fwFlow + consumers;
       s.waterMainsFlow = supplied && a.mainsOpen ? demand : 0;
       s.waterWellFlow = supplied && a.wellOpen ? demand : 0;
       if (!this.minutes) s.waterToday = 0;
@@ -126,6 +129,30 @@
       s.ps = 2.9 + (s.col - 20) * 0.012 + (a.psol ? 0.15 : 0) + (Math.random() - 0.5) * 0.02;
     }
 
+    /** Water consumers: fixed daily cycles and random short draws. Returns their total flow (L/min). */
+    consumers(supplied) {
+      const s = this.s, m = this.minutes;
+      const within = (start, length) => m >= start && m < start + length;
+      if (s.toilet > 0) s.toilet--; else if (Math.random() < 0.04) s.toilet = 1;
+      if (s.basin > 0) s.basin--; else if (m >= 360 && m < 1380 && Math.random() < 0.06) s.basin = 1;
+      s.toiletFlow = supplied && s.toilet > 0 ? 6 : 0;
+      s.basinFlow = supplied && s.basin > 0 ? 4.5 : 0;
+      s.showerFlow = supplied && (within(420, 10) || within(1290, 10)) ? 9 : 0;
+      s.bathFlow = supplied && within(1140, 14) ? 12 : 0;
+      s.gardenFlow = supplied && within(1080, 30) ? 14 : 0;
+      // Dishwasher 13:00 and 20:00, 90 min: heating phases draw 2 kW, water intake at the start of every 30 min.
+      const dish = within(780, 90) ? m - 780 : within(1200, 90) ? m - 1200 : -1;
+      s.dishPower = dish < 0 ? 0 : dish < 20 || (dish >= 50 && dish < 66) ? 2000 : 120;
+      s.dishFlow = supplied && dish >= 0 && dish % 30 < 2 ? 2.5 : 0;
+      // Washing machine 10:00 and 17:00, 116 min: heating, washing, spin; intake at the start of every 40 min.
+      const wash = within(600, 116) ? m - 600 : within(1020, 116) ? m - 1020 : -1;
+      s.washerPower = wash < 0 ? 0 : wash < 20 ? 2000 : wash >= 106 ? 500 : 300;
+      s.washerFlow = supplied && wash >= 0 && wash % 40 < 4 ? 8 : 0;
+      if (!m) s.washerToday = 0;
+      s.washerToday += s.washerFlow * .002;
+      return s.toiletFlow + s.basinFlow + s.showerFlow + s.bathFlow + s.gardenFlow + s.dishFlow + s.washerFlow;
+    }
+
     /** state as HA-style entity map */
     entities() {
       const s = this.s, a = this.a, r = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -138,6 +165,12 @@
         water('reading', 'Mains water reading', s.waterReading, 'm³', 3), water('today', 'Mains water today', s.waterToday * 1000, 'L', 0),
         water('mains_flow', 'Mains water flow', s.waterMainsFlow, 'L/min', 1), water('well_flow', 'Well water flow', s.waterWellFlow, 'L/min', 1),
         water('cold_flow', 'Cold tap flow', s.waterColdFlow, 'L/min', 1),
+        water('toilet_flow', 'Toilet flow', s.toiletFlow, 'L/min', 1), water('basin_flow', 'Washbasin flow', s.basinFlow, 'L/min', 1),
+        water('shower_flow', 'Shower flow', s.showerFlow, 'L/min', 1), water('bath_flow', 'Bathtub flow', s.bathFlow, 'L/min', 1),
+        water('garden_flow', 'Garden tap flow', s.gardenFlow, 'L/min', 1), water('washer_flow', 'Washing machine water flow', s.washerFlow, 'L/min', 1),
+        water('washer_today', 'Washing machine water today', s.washerToday * 1000, 'L', 0),
+        ['sensor.heating_dishwasher_power', { state: String(Math.round(s.dishPower)), attributes: { friendly_name: 'Dishwasher power', unit_of_measurement: 'W', device_class: 'power' } }],
+        ['sensor.heating_washer_power', { state: String(Math.round(s.washerPower)), attributes: { friendly_name: 'Washing machine power', unit_of_measurement: 'W', device_class: 'power' } }],
         sw('water_mains', 'Mains shut-off', a.mainsOpen), sw('water_well', 'Well shut-off', a.wellOpen),
         t('collector', 'Collector', s.col), t('buffer_top', 'Buffer top', s.bt), t('buffer_mid', 'Buffer middle', s.bm),
         t('buffer_bottom', 'Buffer bottom', s.bb), t('dhw_top', 'DHW top', s.dt), t('dhw_bottom', 'DHW bottom', s.db),

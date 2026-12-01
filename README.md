@@ -285,6 +285,8 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
+| `filter` | `in`, `out`, rotated by `props.dir` |
+| `consumer` | `in` (cold water); shower, bathtub and washbasin also have an optional `hot` inlet 20 units below (or, with inlets on top or bottom, right of) `in`. `props.dir` is the direction the water flows in: `right` (default) puts the inlets on the left, `down` on top, `left` on the right, `up` at the bottom; the symbol stays upright. Ports sit on multiples of 20 units |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
 | `heatpump` | `flow`, `return`, `power` (wire, optional) |
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
@@ -320,8 +322,8 @@ cross without meeting normally get a hop on the later pipe; shared endpoints do 
 
 ### Domestic water supply and metering
 
-In the designer, open **Water supply** for the three source presets, the check valve and
-water meter. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
+In the designer, open **Water supply** for the three source presets, the check valve,
+water filter, water meter and the water consumers. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
 (`#79c9f3`) instead of `t`, dims when idle, and still animates dots using `active` and `speed`.
 
 | Component | Props and slots |
@@ -331,6 +333,15 @@ water meter. Select **water** as the kind of a cold-water pipe: it uses fixed li
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
 | `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
+| `filter` | Inline water filter (e.g. a backwash filter). Optional `label`, `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
+| `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
+
+A consumer animates while it runs and shows *Running* or *Idle*. Chips appear only for the
+props you set: `flow`, `today` (in L) and `month` (in m³), in any unit the meter accepts.
+A pipe without its own `active` that ends at a consumer's `in` or `hot` port flows while
+the consumer runs, so the feeding pipe needs no expression; pipes further upstream still
+use `active`. For a power sensor, `{ "$": "washer_power", "gt": 5 }` ignores standby power.
+The hot inlet draws a short red stub only when a pipe is connected to it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
 `"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
@@ -367,8 +378,13 @@ or leave the rate blank; an absent rate is not a measured zero.
 The simulator has separate mains and well shut-offs and a **mains-only** meter. A
 non-return valve after the meter, on the mains branch upstream of the join, keeps well
 water from flowing back into the mains. Try it in the preview: close the
-mains shut-off before opening the well shut-off. The demo's *Water* tab shows both a cold tap and the
+mains shut-off before opening the well shut-off. The demo's *Water* tab shows a cold tap and the
 DHW cold feed (a gate leads on to the fresh-water station in the *Heating* tab), but the upstream meter cannot separate hot-water use from other mains draw.
+Behind a backwash filter it also feeds one of each water consumer. They follow simulated
+daily cycles: a shower at 07:00 and 21:30, the washing machine at 10:00 and 17:00 (bound by
+its power, with flow and today's water), the dishwasher at 13:00 and 20:00 (bound by its
+power), the garden tap at 18:00, the bathtub at 19:00, and random toilet flushes and washbasin
+use. Shower, bathtub and washbasin also take hot water through a gate from the *Heating* tab.
 This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
 make a physical connection safe; verify mains separation and backflow protection against
 local requirements with a qualified installer.
@@ -483,10 +499,12 @@ file ask first when the drawing has changes that you have not downloaded or copi
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
      *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
      exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
-     cistern, check valve, water meter), *Sensors & displays* (temperature badge,
+     cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
+     shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
-     e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
+     e.g. `dhw`, `gas`, `tee`, and German names of the water parts such as `WC`,
+     `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
      column from adding a jog. A part without ports, and the direction no port of a part crosses,
@@ -552,8 +570,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
      stored rounded to the precision. A value you type is stored as typed; change only the
      id or side of a pipe end and it keeps its exact fraction. Like zoom and
      grid, the setting belongs to the designer, not the layout file.
-5. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
-   Pipes show flow through their `active` expressions. Every input is listed with a test
+5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
+   to switch them. Pipes show flow through their `active` expressions; a pipe without one
+   that feeds a consumer flows while the consumer runs. Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.
 6. **Validation**: the list under the properties shows the same errors and warnings as the
    panel, plus parts outside the drawing area, for the drawing on screen and then for the
@@ -570,7 +589,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
    opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+valve, water filter, water meter, water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

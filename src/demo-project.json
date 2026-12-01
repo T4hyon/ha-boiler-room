@@ -1149,8 +1149,8 @@
   "water": {
    "version": 1,
    "title": "Water",
-   "width": 920,
-   "height": 430,
+   "width": 1120,
+   "height": 800,
    "components": [
     {
      "id": "house_water",
@@ -1158,7 +1158,7 @@
      "x": 30,
      "y": 100,
      "props": {
-      "w": 865,
+      "w": 880,
       "h": 275,
       "label": "Domestic cold water"
      }
@@ -1249,24 +1249,13 @@
     {
      "id": "tee_cold_feed",
      "type": "junction",
-     "x": 760,
+     "x": 840,
      "y": 230
-    },
-    {
-     "id": "cold_tap",
-     "type": "tap",
-     "label": "Cold tap",
-     "x": 810,
-     "y": 200,
-     "props": {
-      "flow": "$water_cold_flow",
-      "t": "$fw_cold"
-     }
     },
     {
      "id": "gate_fws",
      "type": "gate",
-     "x": 675,
+     "x": 755,
      "y": 20,
      "more": "fw_cold",
      "props": {
@@ -1276,6 +1265,198 @@
       "kind": "water",
       "dir": "up",
       "w": 170
+     }
+    },
+    {
+     "id": "water_filter",
+     "type": "filter",
+     "x": 720,
+     "y": 190,
+     "props": {
+      "label": "Backwash filter",
+      "active": {
+       "any": [
+        {
+         "$": "water_mains_flow",
+         "gt": 0
+        },
+        {
+         "$": "water_well_flow",
+         "gt": 0
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "tee_riser",
+     "type": "junction",
+     "x": 940,
+     "y": 420
+    },
+    {
+     "id": "tee_row_b",
+     "type": "junction",
+     "x": 940,
+     "y": 600
+    },
+    {
+     "id": "tee_a1",
+     "type": "junction",
+     "x": 100,
+     "y": 420
+    },
+    {
+     "id": "tee_a2",
+     "type": "junction",
+     "x": 320,
+     "y": 420
+    },
+    {
+     "id": "tee_a3",
+     "type": "junction",
+     "x": 540,
+     "y": 420
+    },
+    {
+     "id": "tee_a4",
+     "type": "junction",
+     "x": 760,
+     "y": 420
+    },
+    {
+     "id": "tee_b1",
+     "type": "junction",
+     "x": 100,
+     "y": 600
+    },
+    {
+     "id": "tee_b2",
+     "type": "junction",
+     "x": 320,
+     "y": 600
+    },
+    {
+     "id": "tee_b3",
+     "type": "junction",
+     "x": 540,
+     "y": 600
+    },
+    {
+     "id": "hot_a2",
+     "type": "junction",
+     "x": 340,
+     "y": 440
+    },
+    {
+     "id": "hot_a3",
+     "type": "junction",
+     "x": 560,
+     "y": 440
+    },
+    {
+     "id": "shower",
+     "type": "consumer",
+     "x": 40,
+     "y": 460,
+     "props": {
+      "kind": "shower",
+      "dir": "down",
+      "flow": "$water_shower_flow"
+     }
+    },
+    {
+     "id": "bathtub",
+     "type": "consumer",
+     "x": 260,
+     "y": 460,
+     "props": {
+      "kind": "bathtub",
+      "dir": "down",
+      "flow": "$water_bath_flow"
+     }
+    },
+    {
+     "id": "basin",
+     "type": "consumer",
+     "x": 480,
+     "y": 460,
+     "props": {
+      "kind": "basin",
+      "dir": "down",
+      "flow": "$water_basin_flow"
+     }
+    },
+    {
+     "id": "garden_tap",
+     "type": "consumer",
+     "x": 700,
+     "y": 460,
+     "props": {
+      "kind": "garden",
+      "dir": "down",
+      "flow": "$water_garden_flow"
+     }
+    },
+    {
+     "id": "toilet",
+     "type": "consumer",
+     "x": 40,
+     "y": 640,
+     "props": {
+      "kind": "toilet",
+      "dir": "down",
+      "flow": "$water_toilet_flow"
+     }
+    },
+    {
+     "id": "dishwasher",
+     "type": "consumer",
+     "x": 260,
+     "y": 640,
+     "props": {
+      "kind": "dishwasher",
+      "dir": "down",
+      "active": "$dishwasher_power"
+     }
+    },
+    {
+     "id": "washer",
+     "type": "consumer",
+     "x": 480,
+     "y": 640,
+     "props": {
+      "kind": "washer",
+      "dir": "down",
+      "active": "$washer_power",
+      "flow": "$water_washer_flow",
+      "today": "$water_washer_today"
+     }
+    },
+    {
+     "id": "cold_tap",
+     "type": "tap",
+     "label": "Cold tap",
+     "x": 850,
+     "y": 610,
+     "props": {
+      "flow": "$water_cold_flow",
+      "t": "$fw_cold",
+      "mirror": true
+     }
+    },
+    {
+     "id": "gate_dhw",
+     "type": "gate",
+     "x": 960,
+     "y": 418,
+     "more": "fw_hot",
+     "props": {
+      "tab": "heating",
+      "label": "Hot water",
+      "t": "$fw_hot",
+      "dir": "right",
+      "w": 150
      }
     }
    ],
@@ -1308,6 +1489,15 @@
      }
     },
     {
+     "from": "water_well.out",
+     "to": "water_well_valve.in",
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
      "from": "water_check.out",
      "to": "tee_water.port",
      "via": [
@@ -1319,15 +1509,6 @@
      "kind": "water",
      "active": {
       "$": "water_mains_flow",
-      "gt": 0
-     }
-    },
-    {
-     "from": "water_well.out",
-     "to": "water_well_valve.in",
-     "kind": "water",
-     "active": {
-      "$": "water_well_flow",
       "gt": 0
      }
     },
@@ -1348,6 +1529,23 @@
     },
     {
      "from": "tee_water.port",
+     "to": "water_filter.in",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_mains_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_well_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "water_filter.out",
      "to": "tee_cold_feed.port",
      "kind": "water",
      "active": {
@@ -1365,6 +1563,247 @@
     },
     {
      "from": "tee_cold_feed.port",
+     "to": "gate_fws.port",
+     "kind": "water",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_cold_feed.port",
+     "to": "tee_riser.port",
+     "via": [
+      [
+       940,
+       230
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_basin_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_garden_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_toilet_flow",
+        "gt": 0
+       },
+       {
+        "$": "washer_power",
+        "gt": 0
+       },
+       {
+        "$": "water_cold_flow",
+        "gt": 0
+       },
+       {
+        "$": "dishwasher_power",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_riser.port",
+     "to": "tee_a4.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_basin_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_garden_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_a4.port",
+     "to": "garden_tap.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_a4.port",
+     "to": "tee_a3.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_basin_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_a3.port",
+     "to": "basin.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_a3.port",
+     "to": "tee_a2.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_a2.port",
+     "to": "bathtub.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_a2.port",
+     "to": "tee_a1.port",
+     "kind": "water",
+     "active": {
+      "$": "water_shower_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_a1.port",
+     "to": "shower.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_riser.port",
+     "to": "tee_row_b.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_toilet_flow",
+        "gt": 0
+       },
+       {
+        "$": "washer_power",
+        "gt": 0
+       },
+       {
+        "$": "water_cold_flow",
+        "gt": 0
+       },
+       {
+        "$": "dishwasher_power",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_row_b.port",
+     "to": "tee_b3.port",
+     "via": [
+      [
+       740,
+       600
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_toilet_flow",
+        "gt": 0
+       },
+       {
+        "$": "washer_power",
+        "gt": 0
+       },
+       {
+        "$": "dishwasher_power",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_b3.port",
+     "to": "washer.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_b3.port",
+     "to": "tee_b2.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_toilet_flow",
+        "gt": 0
+       },
+       {
+        "$": "dishwasher_power",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_b2.port",
+     "to": "dishwasher.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_b2.port",
+     "to": "tee_b1.port",
+     "kind": "water",
+     "active": {
+      "$": "water_toilet_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_b1.port",
+     "to": "toilet.in",
+     "kind": "water"
+    },
+    {
+     "from": "tee_row_b.port",
      "to": "cold_tap.in",
      "kind": "water",
      "active": {
@@ -1373,13 +1812,63 @@
      }
     },
     {
-     "from": "tee_cold_feed.port",
-     "to": "gate_fws.port",
-     "kind": "water",
+     "from": "gate_dhw.port",
+     "to": "hot_a3.port",
+     "t": "$fw_hot",
      "active": {
-      "$": "fw_flow",
-      "gt": 0
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_basin_flow",
+        "gt": 0
+       }
+      ]
      }
+    },
+    {
+     "from": "hot_a3.port",
+     "to": "basin.hot",
+     "t": "$fw_hot"
+    },
+    {
+     "from": "hot_a3.port",
+     "to": "hot_a2.port",
+     "t": "$fw_hot",
+     "active": {
+      "any": [
+       {
+        "$": "water_shower_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_bath_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "hot_a2.port",
+     "to": "bathtub.hot",
+     "t": "$fw_hot"
+    },
+    {
+     "from": "hot_a2.port",
+     "to": "shower.hot",
+     "t": "$fw_hot",
+     "via": [
+      [
+       120,
+       440
+      ]
+     ]
     }
    ],
    "chips": [

@@ -130,10 +130,11 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) if (c.type === 'housing') s += symbol(c);
     const pipes = v.pipes || [];
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
+    const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.kind === 'water' || p.t === undefined ? null : test.resolve(p.t);
-      const on = !!test.resolve(p.active);
+      const on = Lib.pipeOn(p, (x) => test.resolve(x), feeds);
       const sp = p.speed === undefined ? 0.8 : test.resolve(p.speed);
       const pv = p.pv === undefined ? 1 : test.resolve(p.pv);
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
@@ -622,6 +623,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
     'watersource:cistern': () => HC.watersource({ kind: 'cistern', fill: 68 }),
     meter: () => HC.meter({ reading: 128.437, flow: 0 }),
+    // A consumer thumbnail shows only the stub and tile, not the text column.
+    ...Object.fromEntries(HC.CONSUMER_KINDS.map((kind) => [`consumer:${kind}`,
+      () => HC.consumer({ kind, label: '' }).replace('viewBox="0 0 200 120"', 'viewBox="0 15 105 90"')])),
   };
   const palButtons = new Map(D.PALETTE.map((type) => {
     let icon = '';
@@ -1135,7 +1139,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler or a tap to switch them. Pipes light up through their <code>active</code> expressions. These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while the consumer runs. These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }

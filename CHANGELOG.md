@@ -5,6 +5,23 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Water consumers for the *Water supply* palette: toilet, dishwasher, washing machine,
+  shower, bathtub, washbasin / sink and garden tap (`consumer` with `props.kind`). Each has
+  an inlet `in`; shower, bathtub and washbasin have an optional hot inlet `hot`. Optional
+  bindings: `active` (on/off or a number above 0, e.g. a power sensor) animates the symbol,
+  `flow` and the `today`/`month` totals show chips like the water meter, and `label` names it.
+  Rotate them like the check valve; the symbol stays upright and the ports stay on the grid.
+- A pipe without its own `active` expression that feeds a consumer flows while the
+  consumer runs, in the panel and in the designer's test mode.
+- Inline water filter (`filter`) with ports `in`/`out`, rotatable, with an optional label,
+  `active` flow binding and `status` dot.
+- Palette search also finds the water parts by German name (e.g. *WC*, *Geschirrspüler*,
+  *Waschmaschine*, *Dusche*, *Badewanne*, *Waschbecken*, *Außenhahn*, *Rückspülfilter*).
+- The demo's *Water* tab and simulator include one of each consumer with simulated
+  running cycles, a backwash filter and a hot-water line.
+
 ### Fixed
 
 - Placing, moving, rotating or mirroring a part with Snap enabled puts each port on a grid

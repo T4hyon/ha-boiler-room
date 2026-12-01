@@ -243,7 +243,7 @@ ${waterStub('M0 40H80', !!active)}
     const registerWidth = Math.min(100, (digits.length + 4) * 9 + 8);
     const rate = quality === 'stale' ? 'Stale' : quality === 'error' ? 'Read error' : quality === 'unavailable' ? 'Unavailable' : `${f(flow)} L/min`;
     const tagX = vertical ? 130 : 35, tagY = vertical ? 71 : 116;
-    const tag = (day, value, bx, by) => waterChip(bx, by, 92, `${day} · ${num(value) ? day === 'Today' ? `${f(value * 1000, 0)} L` : `${f(value, 2)} m³` : '–'}`);
+    const tag = (day, value, bx, by) => waterChip(bx, by, 92, volumeText(day, value));
     return svg(vertical ? '0 0 256 190' : '0 0 190 160', `
 <g transform="${inlineTransform(dir, x, y)}">
 ${waterStub(`M${x - 95} ${y}H${x + 95}`, live)}${sleeve(x - 55, y)}${sleeve(x + 55, y)}
@@ -262,6 +262,126 @@ ${[0, 90, 180, 270].map((a) => `<path d="M${x - 1} ${y + 19}l-3 -6 6 4Z" transfo
 ${waterChip(tagX, tagY, 120, rate, quality === 'error' ? '#ff9393' : quality === 'stale' ? '#ffd081' : live ? WATER : C.muted)}
 ${showToday ? tag('Today', today, vertical ? 130 : 1, vertical ? 95 : 140) : ''}
 ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : ''}`);
+  }
+
+  /** Period total for a chip: today in L, month in m³ (values in m³). */
+  const volumeText = (day, value) => `${day} · ${num(value) ? day === 'Today' ? `${f(value * 1000, 0)} L` : `${f(value, 2)} m³` : '–'}`;
+
+  // ---------- inline water filter ----------
+  /** Filter head with a mesh bowl, rotated by dir. active animates the pipe; status shows a dot (see statusColor). */
+  function filter({ dir, active, label = '', status } = {}) {
+    return svg('0 0 80 92', `<g transform="${inlineTransform(dir)}">
+${waterStub('M0 40H80', !!active)}
+<rect data-outline="body" x="22" y="30" width="36" height="18" rx="4" fill="#495361" stroke="#8896a7"/>
+<rect data-outline x="27" y="48" width="26" height="26" rx="7" fill="#254658" fill-opacity=".85" stroke="#8896a7"/>
+<path d="M31 54H49M31 60H49M31 66H49M35 50V72M40 50V72M45 50V72" stroke="${WATER}" stroke-opacity="${active ? .8 : .35}" stroke-width=".9"/>
+<path data-outline d="M36 74V79H44V74" fill="#495361" stroke="#8896a7"/>
+</g>
+${status !== undefined ? `<circle cx="70" cy="10" r="5" fill="${xml(statusColor(status))}" stroke="#10151c" stroke-width="1.5"${statusColor(status) === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
+${label ? `<text data-outline x="40" y="90" text-anchor="middle" class="hc-txt" font-size="10" fill="${C.muted}">${xml(clip(String(label), 16))}</text>` : ''}`);
+  }
+
+  // ---------- water consumers ----------
+  const CONSUMER_KINDS = ['toilet', 'dishwasher', 'washer', 'shower', 'bathtub', 'basin', 'garden'];
+  const CONSUMER_LABELS = { toilet: 'Toilet', dishwasher: 'Dishwasher', washer: 'Washing machine', shower: 'Shower', bathtub: 'Bathtub', basin: 'Washbasin', garden: 'Garden tap' };
+  /** Kinds that may take a second, hot-water inlet (port `hot`). */
+  const HOT_KINDS = ['shower', 'bathtub', 'basin'];
+  const CER = '#aeb9c7';
+  /** Running: active is on or a number above 0 (e.g. power in W), or water flows (flow > 0). */
+  const consumerRunning = ({ active, flow } = {}) => active === true || (num(active) && active > 0) || (num(flow) && flow > 0.05);
+  /**
+   * Geometry of a consumer: an 80×80 tile at (bx, 20) in a 200×120 symbol, text column at tx.
+   * dir is the flow direction into the tile: right = inlets on the left (default), down = on top.
+   * Ports are on multiples of 20, so they stay on the grid. The hot inlet sits 20 below (or right of) `in`.
+   */
+  function consumerFrame(dir = 'right') {
+    const bx = dir === 'left' ? 100 : 20, cx = bx + 40;
+    const ports = {
+      right: { in: [0, 60, 'left'], hot: [0, 80, 'left'] },
+      left: { in: [200, 60, 'right'], hot: [200, 80, 'right'] },
+      down: { in: [60, 0, 'up'], hot: [80, 0, 'up'] },
+      up: { in: [60, 120, 'down'], hot: [80, 120, 'down'] },
+    }[dir];
+    return { bx, cx, tx: dir === 'left' ? 0 : 108, ports };
+  }
+  /** Pipe stub from a port to the tile edge. */
+  function consumerStub([x, y, side]) {
+    return side === 'left' ? `M${x} ${y}H${x + 22}` : side === 'right' ? `M${x} ${y}H${x - 22}` : side === 'up' ? `M${x} ${y}V${y + 22}` : `M${x} ${y}V${y - 22}`;
+  }
+  const FALL = (x, y1, y2, d = .4) => `<path class="hc-flow" style="--d:${d}s" d="M${x} ${y1}V${y2}" stroke="${WATER}" stroke-width="2" stroke-dasharray="6 6" stroke-linecap="round"/>`;
+  const LED = (on) => `<circle cx="60" cy="14" r="2.6" fill="${on ? C.ok : '#5b6573'}"/>`;
+  const APPLIANCE = `<rect data-outline x="12" y="8" width="56" height="64" rx="4" fill="#c9d1db" stroke="#e6ebf1" stroke-opacity=".6"/>
+<path d="M12 20V12Q12 8 16 8H64Q68 8 68 12V20Z" fill="#3a424e"/><path d="M16 72V75M64 72V75" stroke="#6c7786" stroke-width="3"/>`;
+  // Icons in tile coordinates (80×80).
+  const CONSUMER_ICONS = {
+    toilet: (run) => `<rect data-outline x="24" y="10" width="32" height="24" rx="3" fill="${CER}"/>
+<rect x="35" y="15" width="10" height="5" rx="2" fill="${run ? WATER : '#6c7786'}"/>
+<rect data-outline x="16" y="36" width="48" height="7" rx="3.5" fill="${CER}"/>
+<path data-outline d="M19 43H61Q60 56 50 60L48 70H32L30 60Q20 56 19 43Z" fill="${CER}"/>
+${run ? `<path class="hc-flow" style="--d:.5s" d="M26 47Q40 57 54 47" fill="none" stroke="${WATER}" stroke-width="2.4" stroke-dasharray="5 7" stroke-linecap="round"/>` : ''}`,
+    dishwasher: (run) => `${APPLIANCE}${LED(run)}<rect x="20" y="11" width="16" height="6" rx="1.5" fill="#10151c"/>
+<rect x="28" y="24" width="24" height="3" rx="1.5" fill="#6c7786"/>
+<g class="hc-rot${run ? ' hc-spin' : ''}" style="--d:1.2s"><circle cx="40" cy="52" r="16" fill="none"/><rect x="24" y="50.5" width="32" height="3" rx="1.5" fill="#6c7786"/><circle cx="40" cy="52" r="3" fill="#5b6573"/></g>
+${run ? [28, 40, 52].map((x, i) => `<circle class="hc-rise" style="animation-delay:${-i * .8}s" cx="${x}" cy="${i === 1 ? 46 : 48}" r="1.8" fill="${WATER}"/>`).join('') : ''}`,
+    washer: (run) => `${APPLIANCE}${LED(run)}<circle cx="20" cy="14" r="3.5" fill="#6c7786"/><rect x="28" y="11" width="14" height="6" rx="1.5" fill="#10151c"/>
+<circle cx="40" cy="46" r="20" fill="#3a424e" stroke="#9aa6b5" stroke-width="2.5"/><circle cx="40" cy="46" r="15" fill="#121820"/>
+${run ? `<path d="M27.6 50A13 13 0 0 0 52.4 50Z" fill="${WATER}" fill-opacity=".45"/>` : ''}
+<g class="hc-rot${run ? ' hc-spin' : ''}" style="--d:.9s"><circle cx="40" cy="46" r="13" fill="none" stroke="#5b6573" stroke-dasharray="2 3"/>${[0, 120, 240].map((a) => `<rect x="38.5" y="33.5" width="3" height="5" rx="1" fill="#8b97a6" transform="rotate(${a} 40 46)"/>`).join('')}</g>`,
+    shower: (run) => `<path data-outline d="M18 70V14H50" fill="none" stroke="#9aa6b5" stroke-width="3" stroke-linejoin="round"/>
+<rect data-outline x="13" y="40" width="10" height="10" rx="2" fill="#6c7786" stroke="#9aa6b5"/>
+<path data-outline d="M44 16H66L61 23H49Z" fill="#9aa6b5"/>
+<rect data-outline x="10" y="68" width="60" height="5" rx="2" fill="${CER}"/>
+${run ? [50, 54, 58, 62].map((x) => FALL(x, 26, 64)).join('') : ''}`,
+    bathtub: (run) => `<path data-outline d="M8 40H72V46Q72 63 56 63H24Q8 63 8 46Z" fill="#1b222b" stroke="${CER}" stroke-width="3"/>
+${run ? `<path d="M10 47H70Q70 61 56 61H24Q10 61 10 47Z" fill="${WATER}" fill-opacity=".45"/>` : ''}
+<rect data-outline x="5" y="36" width="70" height="5" rx="2.5" fill="${CER}"/>
+<path d="M18 63V69M62 63V69" stroke="${CER}" stroke-width="3"/>
+<path data-outline d="M16 36V24H28V29" fill="none" stroke="#c3ccd8" stroke-width="3" stroke-linejoin="round"/>
+${run ? FALL(28, 32, 46) : ''}`,
+    basin: (run) => `<path data-outline d="M14 34H66Q64 52 40 54Q16 52 14 34Z" fill="#1b222b" stroke="${CER}" stroke-width="3"/>
+${run ? `<path d="M22 40H58Q54 49 40 50Q26 49 22 40Z" fill="${WATER}" fill-opacity=".45"/>` : ''}
+<rect data-outline x="11" y="31" width="58" height="5" rx="2.5" fill="${CER}"/>
+<rect data-outline x="35" y="54" width="10" height="18" rx="2" fill="${CER}"/>
+<path data-outline d="M40 31V20H50V24M35 17H45" fill="none" stroke="#c3ccd8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+${run ? FALL(50, 27, 42) : ''}`,
+    garden: (run) => `<rect data-outline x="8" y="8" width="14" height="64" fill="#6b5249"/>
+<path d="M8 20H22M8 34H22M8 48H22M8 62H22M15 8V20M15 34V48M15 62V72" stroke="#3d302b" stroke-width="1.2"/>
+<path d="M22 72H74" stroke="#3d6b3a" stroke-width="3"/>
+<path data-outline d="M22 32H36" stroke="#9aa6b5" stroke-width="5"/>
+<rect data-outline="body" x="34" y="26" width="12" height="12" rx="2" fill="#b08d57"/>
+<path data-outline d="M40 26V19M46 33H52Q56 33 56 38V42" fill="none" stroke="#b08d57" stroke-width="4" stroke-linecap="round"/>
+<circle data-outline cx="40" cy="16" r="5" fill="none" stroke="#b08d57" stroke-width="2.5"/>
+${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WATER}" fill-opacity=".45"/>` : ''}`,
+  };
+
+  /**
+   * Water consumer (toilet, dishwasher, washing machine, shower, bathtub, washbasin, garden tap).
+   * active: on/off or a number > 0 (e.g. power); flow in L/min; today/month in m³ (chips when the
+   * prop is set). Inlets follow dir; the symbol stays upright. Hot-capable kinds draw a hot
+   * stub when a pipe is connected to `hot` (always, when connected is not given).
+   */
+  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected } = {}) {
+    if (!CONSUMER_KINDS.includes(kind)) kind = 'toilet';
+    if (!DIRECTIONS.includes(dir)) dir = 'right';
+    const run = consumerRunning({ active, flow });
+    const { bx, tx, ports } = consumerFrame(dir);
+    if (label === undefined) label = CONSUMER_LABELS[kind];
+    const hot = HOT_KINDS.includes(kind) && (!Array.isArray(connected) || connected.includes('hot'));
+    const right = dir === 'left', ax = right ? 92 : tx + 2, anchor = right ? 'end' : 'start';
+    const chips = [];
+    if (flow !== undefined) chips.push([`${f(num(flow) ? flow : null)} L/min`, run ? WATER : C.muted]);
+    if (today !== undefined) chips.push([volumeText('Today', today), C.ink]);
+    if (month !== undefined) chips.push([volumeText('Month', month), C.ink]);
+    return svg('0 0 200 120', `
+${waterStub(consumerStub(ports.in), run)}
+${hot ? `<g opacity="${run ? 1 : IDLE}">${pipePath(consumerStub(ports.hot), { color: C.hot, flow: +run, outline: true })}</g>` : ''}
+<g transform="translate(${bx} 20)">
+<rect data-outline="body" width="80" height="80" rx="10" fill="#262d37" stroke="${run ? WATER : '#697787'}"/>
+<rect x="5" y="5" width="70" height="70" rx="7" fill="#161c24"/>
+${CONSUMER_ICONS[kind](run)}</g>
+${label ? `<text data-outline x="${ax}" y="32" text-anchor="${anchor}" class="hc-txt" font-size="10" font-weight="700" fill="${C.ink}">${xml(clip(String(label), 17))}</text>` : ''}
+<text x="${ax}" y="46" text-anchor="${anchor}" class="hc-txt" font-size="9.5" fill="${run ? C.ok : '#8f9bab'}">${run ? 'Running' : 'Idle'}</text>
+${chips.map(([text, color], i) => waterChip(tx, 54 + i * 22, 92, text, color)).join('')}`);
   }
 
   // ---------- storage tanks ----------
@@ -979,6 +1099,8 @@ ${rowSvg}`);
     checkvalve: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
     meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
     watersource: { out: [154, 61, 'right'] },
+    filter: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    consumer: { in: [0, 60, 'left'], hot: [0, 80, 'left', 'optional'] },
     tank: tankPort,
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
     boiler: { flow: [156, 112, 'right'], return: [156, 156, 'right'] },
@@ -1060,7 +1182,11 @@ ${rowSvg}`);
       if (p.w != null && !num(p.w)) return null;
       const [W, H] = gateSize(p.dir, p.w);
       [px, py, dir] = { right: [0, 22, 'left'], left: [W, 22, 'right'], down: [W / 2, 0, 'up'], up: [W / 2, H, 'down'] }[p.dir || 'right'];
-    } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
+    } else if (type === 'consumer') {
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
+      [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
+    } else if (['valve2', 'checkvalve', 'meter', 'filter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
       if (meter && meterVertical(p.dir)) {
@@ -1315,7 +1441,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, filter, consumer, consumerRunning, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
@@ -1338,7 +1464,7 @@ ${rowSvg}`);
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'gate', 'tile'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -1607,6 +1733,20 @@ ${rowSvg}`);
     }
     return x;
   }
+  /** Running state of each consumer, by id, from drawn components [{c, p}] (p = resolved props). */
+  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerRunning(p)]));
+  /**
+   * Whether a pipe flows: its active expression, or, without one, whether a consumer that
+   * one of its ends feeds (`in` or `hot`) is running.
+   */
+  function pipeOn(p, resolve, feeds) {
+    if (p.active !== undefined) return !!resolve(p.active);
+    return [p.from, p.to].some((ref) => {
+      if (typeof ref !== 'string') return false;
+      const dot = ref.indexOf('.'), name = ref.slice(dot + 1);
+      return dot > 0 && (name === 'in' || name === 'hot') && feeds.get(ref.slice(0, dot)) === true;
+    });
+  }
   /** A tank's ports are static geometry and labels, never bindings. */
   const staticProp = (c, key) => c.type === 'tank' && key === 'ports';
   /** Props of a component with bindings resolved, except static ones. */
@@ -1703,6 +1843,7 @@ ${rowSvg}`);
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
     state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
     waterVolume: { label: 'water volume sensor', test: (_id, st) => !!st.attributes.unit_of_measurement && waterValue(0, st.attributes.unit_of_measurement, 'waterVolume') !== null },
+    running: { label: 'on/off or numeric entity (e.g. power)', test: (id, st) => KINDS.binary.test(id, st) || KINDS.number.test(id, st) },
     waterRate: { label: 'water flow sensor', test: (_id, st) => waterValue(0, st.attributes.unit_of_measurement, 'waterRate') !== null && !!st.attributes.unit_of_measurement },
     any: { label: 'entity', test: () => true },
   };
@@ -1711,6 +1852,8 @@ ${rowSvg}`);
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
+    consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
+    filter: { status: 'any' },
   };
 
   /**
@@ -1754,7 +1897,7 @@ ${rowSvg}`);
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
@@ -2101,10 +2244,9 @@ aside[hidden]{display:none}
       return v;
     }
     _r(x) { return resolveBinding(x, (key) => this._val(key)); }
-    _meter(c, now) {
-      const raw = c.props || {};
-      const props = this._r(raw);
-      for (const key of ['reading', 'flow', 'today', 'month']) {
+    /** Water props (keys) of raw bound in any volume or rate unit, as m³ and L/min in props. */
+    _waterProps(raw, props, keys) {
+      for (const key of keys) {
         const kind = waterKind(key);
         const value = resolveBinding(raw[key], (name) => {
           const st = this._state(name);
@@ -2112,6 +2254,11 @@ aside[hidden]{display:none}
         });
         props[key] = waterValue(value, null, kind);
       }
+      return props;
+    }
+    _meter(c, now) {
+      const raw = c.props || {};
+      const props = this._waterProps(raw, this._r(raw), ['reading', 'flow', 'today', 'month']);
       const live = (prop) => {
         const st = this._state(bindingSlot(raw[prop]));
         return st && st.state !== 'unavailable' && st.state !== 'unknown' ? st : null;
@@ -2390,6 +2537,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _props(c, refs = HC.pipeRefs(this._drawing.pipes)) {
       const p = resolveProps(c, (key) => this._val(key));
       p.connected = [...(refs.get(c.id) || [])];
+      if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
@@ -2416,7 +2564,8 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       clearTimeout(this._meterTimer);
       if (this.isConnected && next < Infinity) this._meterTimer = setTimeout(() => this._schedule(), Math.min(next - now, 2147483647));
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
-      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.kind === 'water' || x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
+      const feeds = consumerFeeds(comps);
+      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.kind === 'water' || x.p.t === undefined ? null : this._r(x.p.t), on: pipeOn(x.p, (v) => this._r(v), feeds), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
@@ -2740,6 +2889,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps,
-    isProject, drawingsOf, waterValue, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+    isProject, drawingsOf, waterValue, pipeOn, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -106,6 +106,23 @@
       ['error', 'Read error', () => HC.meter({ reading: 128.437, quality: 'error' })],
       ['none', 'Unavailable', () => HC.meter()],
     ] },
+    { id: 'filter', title: 'Water filter', states: [
+      ['idle', 'Idle', () => HC.filter({ label: 'Backwash filter' })],
+      ['active', 'Water flowing', () => HC.filter({ active: true, label: 'Backwash filter' })],
+      ['due', 'Cleaning due (status warn)', () => HC.filter({ status: 'warn', label: 'Backwash filter' })],
+      ['down', 'Vertical (dir down)', () => HC.filter({ dir: 'down', active: true })],
+    ] },
+    { id: 'consumer', title: 'Water consumers', states: [
+      ['toilet', 'Toilet – idle', () => HC.consumer({ kind: 'toilet' })],
+      ['toilet-run', 'Toilet – flushing', () => HC.consumer({ kind: 'toilet', flow: 6, today: .042 })],
+      ['dishwasher', 'Dishwasher – running (power 1850 W)', () => HC.consumer({ kind: 'dishwasher', active: 1850 })],
+      ['washer', 'Washing machine – running with totals', () => HC.consumer({ kind: 'washer', active: true, flow: 8.5, today: .048, month: 1.35 })],
+      ['washer-idle', 'Washing machine – idle, inlet on the right', () => HC.consumer({ kind: 'washer', active: 0, dir: 'left' })],
+      ['shower', 'Shower – running, hot inlet', () => HC.consumer({ kind: 'shower', flow: 9 })],
+      ['bathtub', 'Bathtub – filling, inlets on top', () => HC.consumer({ kind: 'bathtub', active: true, dir: 'down' })],
+      ['basin', 'Washbasin – running, inlets below', () => HC.consumer({ kind: 'basin', flow: 4.5, dir: 'up' })],
+      ['garden', 'Garden tap – running', () => HC.consumer({ kind: 'garden', flow: 14 })],
+    ] },
     { id: 'junction', title: 'Junction (shared pipe endpoint)', states: [
       ['tee', 'Tee', () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 65">${HC.pipePath('M10 20H110 M60 20V55')}${HC.place(HC.junction(), 60, 20)}</svg>`],
     ] },

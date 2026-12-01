@@ -21,7 +21,9 @@ class HeatingSim:
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
                       vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
                       rod=0.0, hpPv=0.0, tap=4, fwCirc=22.0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0,
-                      waterReading=128.437, waterToday=0.148, waterMainsFlow=0.0, waterWellFlow=0.0, waterColdFlow=0.0)
+                      waterReading=128.437, waterToday=0.148, waterMainsFlow=0.0, waterWellFlow=0.0, waterColdFlow=0.0,
+                      toilet=0, basin=0, toiletFlow=0.0, basinFlow=0.0, showerFlow=0.0, bathFlow=0.0, gardenFlow=0.0,
+                      dishPower=0.0, dishFlow=0.0, washerPower=0.0, washerFlow=0.0, washerToday=0.0)
         self.a = dict(auto=True, psol=False, pboil=False, burner=False, hp=False, vhp="buffer", mix=50, phc=True, pcirc=False,
                       mainsOpen=True, wellOpen=False)
         self._listeners: list[Callable[[], None]] = []
@@ -159,7 +161,8 @@ class HeatingSim:
 
         # Only a single selected source supplies the toy circuit; this is not a hardware interlock.
         s["waterColdFlow"] = 4.2 if supplied and self.minutes % 18 < 4 else 0.0
-        demand = s["waterColdFlow"] + s["fwFlow"]
+        consumers = self.consumers(supplied)
+        demand = s["waterColdFlow"] + s["fwFlow"] + consumers
         s["waterMainsFlow"] = demand if supplied and a["mainsOpen"] else 0.0
         s["waterWellFlow"] = demand if supplied and a["wellOpen"] else 0.0
         if not self.minutes:
@@ -178,6 +181,40 @@ class HeatingSim:
         # pressures (bar): thermal expansion of the water + sensor noise
         s["ph"] = 1.35 + ((s["bt"] + s["bm"] + s["bb"]) / 3 - 30) * 0.012 + (random.random() - 0.5) * 0.02
         s["ps"] = 2.9 + (s["col"] - 20) * 0.012 + (0.15 if a["psol"] else 0) + (random.random() - 0.5) * 0.02
+
+    def consumers(self, supplied: bool) -> float:
+        """Water consumers: fixed daily cycles and random short draws. Returns their total flow (L/min)."""
+        s, m = self.s, self.minutes
+
+        def within(start: int, length: int) -> bool:
+            return start <= m < start + length
+
+        if s["toilet"] > 0:
+            s["toilet"] -= 1
+        elif random.random() < 0.04:
+            s["toilet"] = 1
+        if s["basin"] > 0:
+            s["basin"] -= 1
+        elif 360 <= m < 1380 and random.random() < 0.06:
+            s["basin"] = 1
+        s["toiletFlow"] = 6.0 if supplied and s["toilet"] > 0 else 0.0
+        s["basinFlow"] = 4.5 if supplied and s["basin"] > 0 else 0.0
+        s["showerFlow"] = 9.0 if supplied and (within(420, 10) or within(1290, 10)) else 0.0
+        s["bathFlow"] = 12.0 if supplied and within(1140, 14) else 0.0
+        s["gardenFlow"] = 14.0 if supplied and within(1080, 30) else 0.0
+        # Dishwasher 13:00 and 20:00, 90 min: heating phases draw 2 kW, water intake at the start of every 30 min.
+        dish = m - 780 if within(780, 90) else m - 1200 if within(1200, 90) else -1
+        s["dishPower"] = 0.0 if dish < 0 else 2000.0 if dish < 20 or 50 <= dish < 66 else 120.0
+        s["dishFlow"] = 2.5 if supplied and dish >= 0 and dish % 30 < 2 else 0.0
+        # Washing machine 10:00 and 17:00, 116 min: heating, washing, spin; intake at the start of every 40 min.
+        wash = m - 600 if within(600, 116) else m - 1020 if within(1020, 116) else -1
+        s["washerPower"] = 0.0 if wash < 0 else 2000.0 if wash < 20 else 500.0 if wash >= 106 else 300.0
+        s["washerFlow"] = 8.0 if supplied and wash >= 0 and wash % 40 < 4 else 0.0
+        if not m:
+            s["washerToday"] = 0.0
+        s["washerToday"] += s["washerFlow"] * 0.002
+        return (s["toiletFlow"] + s["basinFlow"] + s["showerFlow"] + s["bathFlow"] + s["gardenFlow"]
+                + s["dishFlow"] + s["washerFlow"])
 
     @property
     def sim_time(self) -> str:
