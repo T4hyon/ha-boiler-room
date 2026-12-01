@@ -7,9 +7,10 @@
   const keyFor = (panel) => panel.hass.user.id || panel.hass.user.name || 'admin';
 
   class Session {
-    constructor(panel, { layout, revision }) {
+    constructor(panel, { layout, revision, loaded }) {
       this.key = keyFor(panel);
       this.revision = revision;
+      this.loaded = loaded;
       this.editor = new root.HPDesigner.Editor(layout, { tab: panel._cur?.id });
       this.node = document.createElement('div');
       this.node.className = 'designer-surface';
@@ -114,9 +115,10 @@
       el.hidden = !message;
     }
 
-    show({ layout, revision, warnings }) {
+    show({ layout, revision, loaded, warnings }) {
       this.ui.load(layout);
       this.revision = revision;
+      this.loaded = loaded;
       this.setNotice(warnings.join(' '));
     }
 
@@ -147,14 +149,18 @@
     save(revision = this.revision) {
       this.shadow.activeElement?.blur(); // Apply a pending text edit before serializing.
       this.ui.cancelGesture();
-      return this.request('Saving…', { type: 'heating_panel/editor_save', layout: this.editor.layout(), revision }, (result) => {
+      const msg = { type: 'heating_panel/editor_save', layout: this.editor.layout(), revision, loaded: this.loaded };
+      return this.request('Saving…', msg, (result) => {
         if (result.conflict) {
           this.conflictRevision = result.revision;
           return;
         }
         // A plain layout saved as a project comes back with the whole drawing library.
         if (result.layout) this.show(result);
-        else this.revision = result.revision;
+        else {
+          this.revision = result.revision;
+          this.loaded = result.loaded;
+        }
         this.editor.markExported();
         this.dirtyVersion = null;
         this.saved = true;

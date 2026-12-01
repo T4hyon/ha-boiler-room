@@ -133,13 +133,13 @@ input[type=range]{width:100%;height:44px;accent-color:var(--primary-color)}
         case 'heating_panel/reload': this.load(); return null;
         case 'heating_panel/editor_load':
           if (!this.layout) throw new Error(this.errors.join(' '));
-          return { layout: this.layout, revision: String(this.revision), warnings: [] };
+          return { layout: this.layout, revision: String(this.revision), loaded: Object.keys(this.layout.drawings || {}), warnings: [] };
         case 'heating_panel/editor_save': {
           if (msg.revision !== String(this.revision)) return { conflict: true, revision: String(this.revision) };
           const layout = { ...msg.layout };
           if ('tabs' in layout) delete layout.demo;
           this.save(layout);
-          return { revision: String(this.revision) };
+          return { revision: String(this.revision), loaded: Object.keys(layout.drawings || {}) };
         }
         case 'recorder/statistics_during_period': {
           const id = 'sensor.heating_water_reading';

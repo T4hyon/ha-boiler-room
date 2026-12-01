@@ -381,11 +381,13 @@ supports projects (`panel.json` + `drawings/`) and plain layouts (`layout.json`)
    10 of these backups and removes older ones. To restore a backup manually, copy those files back,
    remove any layout or drawing files that weren't in the backup, and reload the layout.
    Saving never replaces or removes a drawing file the editor did not load: a drawing file
-   that is not valid JSON is left out with a warning and stays as it is. When a plain layout
-   becomes a project, the drawings already in `drawings/` are kept and open as drafts.
+   the editor cannot open (not valid JSON, or without a `components` list) is left out with
+   a warning and stays as it is. When a plain layout becomes a project, the drawings already
+   in `drawings/` are kept and open as drafts.
 4. If the files changed after you opened the editor, **Reload from disk** discards your edits
-   and opens that version. **Overwrite disk** saves your edits over it, with a backup. If the
-   files change again before you overwrite, the editor asks again. Navigation settings
+   and opens that version. **Overwrite disk** saves your edits over it, with a backup; drawings
+   added on disk in the meantime are kept. If the files change again before you overwrite,
+   the editor asks again. Navigation settings
    still belong to the panel's settings window and are kept as they are on disk.
 5. **Back to panel** asks before discarding unsaved changes. If you navigate elsewhere within
    HA, you can reopen **Edit layout** to resume the draft in that browser tab. Save before

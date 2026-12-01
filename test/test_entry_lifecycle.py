@@ -725,37 +725,67 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.transfer("editor_save", **reloaded), saved)
         self.assertEqual(list(backup.parent.iterdir()), [backup], "no backup for a no-op")
 
-    async def test_editor_conflict_includes_new_drafts_and_overwrite_needs_current_revision(self):
+    async def test_editor_conflict_includes_new_drafts_and_overwrite_keeps_drawings_it_did_not_load(self):
         loaded = await self.transfer("editor_load")
+        self.assertEqual(loaded["loaded"], ["heating", "home", "water"])
         loaded["layout"]["tabs"][0]["title"] = "Edited locally"
         conn = self.subscribe()
+        conn.allow_errors = True
         panel = self.folder() / "panel.json"
         old_panel = panel.read_bytes()
-        draft = self.folder() / "drawings" / "external.json"
+        garage = self.folder() / "drawings" / "garage.json"
         external = {"version": 1, "width": 100, "height": 80, "components": []}
-        draft.write_text(json.dumps(external), encoding="utf-8")
+        garage.write_text(json.dumps(external), encoding="utf-8")
         conflict = await self.transfer("editor_save", **loaded)
         self.assertTrue(conflict["conflict"])
         self.assertEqual(len(conn.events), 1)
         self.assertEqual(panel.read_bytes(), old_panel)
         self.assertFalse((self.folder() / ".backup").exists())
         reload = await self.transfer("editor_load")
-        self.assertEqual(reload["layout"]["drawings"]["external"], external)
+        self.assertEqual(reload["layout"]["drawings"]["garage"], external)
         self.assertEqual(reload["revision"], conflict["revision"])
 
         await self.hass.ws_commands["heating_panel/set_settings"](self.hass, conn, {"id": 2, "tabs": False})
         external_panel = panel.read_bytes()
-        again = await self.transfer("editor_save", layout=loaded["layout"], revision=conflict["revision"])
+        again = await self.transfer("editor_save", layout=loaded["layout"], revision=conflict["revision"], loaded=loaded["loaded"])
         self.assertTrue(again["conflict"])
         self.assertNotEqual(again["revision"], conflict["revision"])
-        saved = await self.transfer("editor_save", layout=loaded["layout"], revision=again["revision"])
+
+        clash = json.loads(json.dumps(loaded["layout"]))
+        clash["drawings"]["garage"] = clash["drawings"]["home"]
+        await self.hass.ws_commands["heating_panel/editor_save"](
+            self.hass, conn, {"id": 3, "layout": clash, "revision": again["revision"], "loaded": loaded["loaded"]}
+        )
+        self.assertIn("drawings/garage.json already exists, but the editor did not load it", conn.errors[-1][2])
+        self.assertEqual(json.loads(garage.read_bytes()), external)
+
+        saved = await self.transfer("editor_save", layout=loaded["layout"], revision=again["revision"], loaded=loaded["loaded"])
         self.assertNotIn("conflict", saved)
+        self.assertEqual(saved["loaded"], ["heating", "home", "water"])
         self.assertEqual(conn.events[-1]["layout"]["tabs"][0]["title"], "Edited locally")
         self.assertFalse(conn.events[-1]["settings"]["tabs"], "the editor does not own navigation settings")
-        self.assertFalse(draft.exists())
+        self.assertEqual(json.loads(garage.read_bytes()), external, "Overwrite keeps a drawing the editor did not load")
         backup, = (self.folder() / ".backup").iterdir()
         self.assertEqual((backup / "panel.json").read_bytes(), external_panel)
-        self.assertEqual(json.loads((backup / "drawings" / draft.name).read_bytes()), external)
+
+    async def test_editor_overwrite_of_a_plain_layout_keeps_a_project_saved_meanwhile(self):
+        layout = {"version": 1, "width": 100, "height": 80, "components": []}
+        await self.use_plain_layout(layout)
+        library = self.folder() / "drawings"
+        library.mkdir()
+        (library / "garage.json").write_text(json.dumps(layout), encoding="utf-8")
+        loaded = await self.transfer("editor_load")
+        self.assertEqual((loaded["layout"], loaded["loaded"]), (layout, []))
+
+        panel = self.folder() / "panel.json"
+        panel.write_text(json.dumps({"version": 1, "tabs": [{"id": "garage", "drawing": "garage"}]}), encoding="utf-8")
+        project = {"version": 1, "tabs": [{"id": "main", "drawing": "main"}], "drawings": {"main": layout}}
+        conflict = await self.transfer("editor_save", layout=project, revision=loaded["revision"], loaded=loaded["loaded"])
+        self.assertTrue(conflict["conflict"])
+        saved = await self.transfer("editor_save", layout=project, revision=conflict["revision"], loaded=loaded["loaded"])
+        self.assertEqual(saved["loaded"], ["main"])
+        self.assertEqual(sorted(p.name for p in library.iterdir()), ["garage.json", "main.json"])
+        self.assertEqual(json.loads(panel.read_bytes())["tabs"], project["tabs"])
 
     async def test_editor_saves_the_configured_plain_layout_and_can_add_tabs(self):
         layout = {"version": 1, "width": 100, "height": 80, "components": [], "header": {"clock": "$time"}}
@@ -773,7 +803,7 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         loaded = await self.transfer("editor_load")
         self.assertEqual(loaded["layout"], layout)
         edited = {**layout, "title": "Boiler room"}
-        saved = await self.transfer("editor_save", layout=edited, revision=loaded["revision"])
+        saved = await self.transfer("editor_save", layout=edited, revision=loaded["revision"], loaded=loaded["loaded"])
         self.assertEqual(json.loads(plain.read_bytes()), edited)
         self.assertEqual(conn.events[-1]["layout"], edited)
         self.assertFalse((self.folder() / "layout.json").exists())
@@ -787,9 +817,9 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         unseen = self.folder() / "drawings" / "main.json"
         unseen_bytes = b'{"version": 1, "components": []}'
         unseen.write_bytes(unseen_bytes)
-        conflict = await self.transfer("editor_save", layout=project, revision=saved["revision"])
+        conflict = await self.transfer("editor_save", layout=project, revision=saved["revision"], loaded=saved["loaded"])
         await self.hass.ws_commands["heating_panel/editor_save"](
-            self.hass, conn, {"id": 6, "layout": project, "revision": conflict["revision"]}
+            self.hass, conn, {"id": 6, "layout": project, "revision": conflict["revision"], "loaded": saved["loaded"]}
         )
         self.assertEqual(conn.errors[-1][:2], (6, "editor_failed"))
         self.assertIn("drawings/main.json already exists, but the editor did not load it", conn.errors[-1][2])
@@ -797,15 +827,16 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(json.loads(panel.read_bytes())["demo"])
 
         unseen.unlink()
-        promoted = await self.transfer("editor_save", layout=project, revision=saved["revision"])
+        promoted = await self.transfer("editor_save", layout=project, revision=saved["revision"], loaded=saved["loaded"])
         self.assertTrue(conn.events[-1]["project"])
         self.assertEqual(conn.events[-1]["ignored_layout_file"], "heating_panel/boiler.json")
         library = {"heating", "home", "main", "water"}
         self.assertEqual(set(promoted["layout"]["drawings"]), library, "promotion preserves other drawings")
+        self.assertEqual(set(promoted["loaded"]), library)
         self.assertEqual(promoted["warnings"], [])
         self.assertEqual(await self.transfer("editor_load"), promoted)
         promoted["layout"]["drawings"]["main"]["title"] = "Saved twice"
-        again = await self.transfer("editor_save", layout=promoted["layout"], revision=promoted["revision"])
+        again = await self.transfer("editor_save", **promoted)
         self.assertNotIn("layout", again)
         self.assertEqual({p.stem for p in (self.folder() / "drawings").glob("*.json")}, library)
         self.assertEqual(conn.events[-1]["layout"]["drawings"]["main"]["title"], "Saved twice")
@@ -814,25 +845,32 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         broken = self.folder() / "drawings" / "broken.json"
         broken_bytes = b'{"version": 1,'
         broken.write_bytes(broken_bytes)
+        stub = broken.with_name("stub.json")
+        stub_bytes = b'{"version": 1, "title": "Garage", "width": 800, "height": 600}'
+        stub.write_bytes(stub_bytes)
         draft = broken.with_name("draft.json")
         draft.write_bytes(broken.with_name("home.json").read_bytes())
         loaded = await self.transfer("editor_load")
         self.assertEqual(sorted(loaded["layout"]["drawings"]), ["draft", "heating", "home", "water"])
-        self.assertEqual(len(loaded["warnings"]), 1)
-        self.assertIn("drawings/broken.json is not a readable JSON object", loaded["warnings"][0])
+        self.assertEqual(loaded["loaded"], ["draft", "heating", "home", "water"])
+        self.assertEqual(len(loaded["warnings"]), 2)
+        self.assertIn("drawings/broken.json is not a drawing the editor can open", loaded["warnings"][0])
+        self.assertIn("drawings/stub.json is not a drawing the editor can open", loaded["warnings"][1])
 
         conn = self.subscribe()
         conn.allow_errors = True
         clash = json.loads(json.dumps(loaded["layout"]))
         clash["drawings"]["broken"] = clash["drawings"]["home"]
-        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 4, "layout": clash, "revision": loaded["revision"]})
+        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 4, **loaded, "layout": clash})
         self.assertIn("drawings/broken.json already exists, but the editor did not load it", conn.errors[-1][2])
 
         del loaded["layout"]["drawings"]["draft"]
-        await self.transfer("editor_save", layout=loaded["layout"], revision=loaded["revision"])
+        forged = {**loaded, "loaded": [*loaded["loaded"], "broken", "stub"]}
+        await self.transfer("editor_save", **forged)
         self.assertFalse(draft.exists())
         self.assertEqual(broken.read_bytes(), broken_bytes)
-        self.assertEqual(len((await self.transfer("editor_load"))["warnings"]), 1)
+        self.assertEqual(stub.read_bytes(), stub_bytes)
+        self.assertEqual(len((await self.transfer("editor_load"))["warnings"]), 2)
 
     async def test_editor_keeps_the_newest_ten_backups_after_a_successful_save(self):
         root = self.folder() / ".backup"

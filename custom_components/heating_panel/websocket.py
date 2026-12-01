@@ -129,11 +129,12 @@ async def ws_editor_load(hass, connection, msg):
     vol.Required("type"): "heating_panel/editor_save",
     vol.Required("layout"): dict,
     vol.Required("revision"): str,
+    vol.Required("loaded"): [str],
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_editor_save(hass, connection, msg):
-    await _editor(hass, connection, msg, "async_editor_save", msg["layout"], msg["revision"])
+    await _editor(hass, connection, msg, "async_editor_save", msg["layout"], msg["revision"], msg["loaded"])
 
 
 async def _transfer(hass, connection, msg, method, *args):
