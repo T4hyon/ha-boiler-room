@@ -1052,8 +1052,9 @@
      * and keeps an axis that no port crosses (all of a portless part) where it was asked to go.
      * 'place' snaps such an axis to the grid. 'refit' (after rotate or mirror) keeps the origin's
      * nearest grid point instead, so a full rotation or a second mirror returns to the start.
+     * ports: false only places the origin and keeps the fitted endpoints (a part in a group).
      */
-    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, mode = 'move' } = {}) {
+    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, mode = 'move', ports: fit = true } = {}) {
       const { ports, anchor } = this.portFit(c, tankRefs);
       const snap = (v) => Math.round(v / grid) * grid;
       const place = (v, a) => {
@@ -1062,6 +1063,7 @@
       };
       c.x = place(x, anchor[0]);
       c.y = place(y, anchor[1]);
+      if (!fit) return;
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
       const [wanted, base] = mode === 'refit' ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
       for (const [k, p] of ports.entries()) {
@@ -1124,7 +1126,7 @@
      * Start positions for dragging components: the ids, plus everything inside dragged
      * housings, plus bends of pipes that run between two moved components or (placed by
      * you) lie inside a moved housing. Auto bends of pipes with one moved end are dropped
-     * once the drag moves. A snapped drag fits the first entry and moves the rest by its step.
+     * once the drag moves. A snapped drag lines up the first entry and moves the rest by its step.
      */
     dragPlan(ids) {
       const moved = new Map();
@@ -1156,7 +1158,7 @@
           [dx, dy] = [this.snap(dx), this.snap(dy)];
           const c = this.component(lead.id);
           if (c) {
-            this.alignComponent(c, lead.x + dx, lead.y + dy, { anchors: lead.portAnchors });
+            this.alignComponent(c, lead.x + dx, lead.y + dy, { anchors: lead.portAnchors, ports: plan.comps.length === 1 });
             [dx, dy] = [c.x - lead.x, c.y - lead.y];
           }
         }
@@ -1251,7 +1253,7 @@
           if (isNum(copy.y)) copy.y += dy;
           if (fit && isNum(copy.x) && isNum(copy.y)) {
             fit = false;
-            this.alignComponent(copy, copy.x, copy.y, { tankRefs: HC.tankSideRefs(srcPipes).get(c.id) ?? [] });
+            this.alignComponent(copy, copy.x, copy.y, { tankRefs: HC.tankSideRefs(srcPipes).get(c.id) ?? [], ports: src.length === 1 });
             [dx, dy] = [copy.x - c.x, copy.y - c.y];
           }
           map.set(c.id, copy.id);

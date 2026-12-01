@@ -198,6 +198,29 @@ test('snapped drags and copies of the demo Solar station keep its parts inside t
   }
 });
 
+test('a group led by a part with uneven port spacing keeps its straight runs on drag and duplicate', () => {
+  for (const grid of [10, 20]) {
+    for (const lead of ['buffer', 'boiler', 'radiator']) {
+      const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab: 'heating' });
+      ed.grid = grid;
+      const before = ed.pipes.map((_, i) => ed.route(i)?.length);
+      const anchors = ed.components.map((c) => c.portAnchors);
+      ed.beginGesture();
+      ed.applyDrag(ed.dragPlan([lead, ...ed.components.map((c) => c.id)]), grid + 3, -4);
+      ed.endGesture();
+      ed.pipes.forEach((p, i) => assert.ok(ed.route(i)?.length <= before[i], `${p.from} -> ${p.to} gains a bend when ${lead} leads on grid ${grid}`));
+      assert.deepEqual(ed.components.map((c) => c.portAnchors), anchors, 'no part re-fits its endpoints');
+    }
+    const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab: 'heating' });
+    ed.grid = grid;
+    const original = ed.pipes.findIndex((p) => p.from === 'buffer.right@0.72' && p.to === 'boiler.return');
+    assert.equal(ed.route(original).length, 2);
+    const [buffer, boiler] = ed.duplicate(['buffer', 'boiler']);
+    const copy = ed.pipes.findIndex((p) => p.from === `${buffer}.right@0.72` && p.to === `${boiler}.return`);
+    assert.equal(ed.route(copy).length, 2, `the copied run stays straight on grid ${grid}`);
+  }
+});
+
 test('a tight housing keeps its parts through snapped drags, nudges, copies and a change of grid', () => {
   const holds = (ed, house, id) => ed.contents(ed.component(house)).some((c) => c.id === id);
   const apart = (ed, a, b) => [ed.component(b).x - ed.component(a).x, ed.component(b).y - ed.component(a).y];
@@ -310,17 +333,21 @@ test('mixed tank geometry fits on move and remains editable and portable', () =>
   assert.deepEqual(ed.portsOf(c).map((p) => p.point), points.map(([x, y]) => [x + 1, y + 2]), 'snap off translates every end exactly');
 });
 
-test('copies of legacy tanks fit close nozzles without merging their endpoints', () => {
+test('a legacy tank fits close nozzles without merging them, and its copies keep those endpoints', () => {
   const ed = new D.Editor({ ...D.blankLayout(), components: [
     { id: 'tank', type: 'tank', x: 343, y: 207, props: { ports: { fill: { side: 'left', at: 0.334 } } } },
     { id: 'tee', type: 'junction', x: 143, y: 306 },
   ], pipes: [{ from: 'tee.port', to: 'tank.left@0.33' }] });
   ed.grid = 20;
-  const [copy] = ed.duplicate(['tank', 'tee']);
-  const [named, inline] = assertAligned(ed, copy);
+  ed.moveBy(['tank'], 0, 0, { snap: true });
+  const [named, inline] = assertAligned(ed, 'tank');
   assert.notDeepEqual(named.point, inline.point);
-  assert.deepEqual(ed.resolveRef(`${copy}.left@.330`).point, inline.point, 'alias resolves to the same fitted endpoint');
-  assert.equal(ed.component('tank').portAnchors, undefined, 'the original is not moved');
+  assert.deepEqual(ed.resolveRef('tank.left@.330').point, inline.point, 'alias resolves to the same fitted endpoint');
+  const anchors = ed.component('tank').portAnchors;
+  const [copy] = ed.duplicate(['tank', 'tee']);
+  assertAligned(ed, copy);
+  assert.deepEqual(ed.component(copy).portAnchors, anchors, 'the copy keeps the fitted endpoints');
+  assert.equal(ed.component('tank').portAnchors, anchors, 'the original is untouched');
 });
 
 test('designer samples cumulative and calendar meter volumes separately', () => {
