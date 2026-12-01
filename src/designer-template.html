@@ -15,7 +15,7 @@ button.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-
 button.danger{color:#ff9a9a}
 select,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}
-.app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}
 header .brand{font-size:16px;font-weight:600;margin-right:6px}
 .grp{display:flex;align-items:center;gap:4px}
@@ -130,7 +130,11 @@ dialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}
 <div class="app" id="app">
  <header>
   <span class="brand">Heating panel designer</span>
-  <div class="grp">
+  <div class="grp" hidden id="ha-tools">
+   <button id="b-back">Back to panel</button>
+   <button id="b-save-ha" class="primary">Save</button>
+  </div>
+  <div class="grp" id="file-tools">
    <button id="b-new" title="Start an empty layout">New</button>
    <button id="b-open" title="Open a layout.json (a project with panel.json and drawings/: Open folder…)">Open…</button>
    <button id="b-folder" title="Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it" hidden>Open folder…</button>
@@ -138,7 +142,7 @@ dialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}
    <button id="b-demo" title="Load the demo system">Demo</button>
    <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
-  <div class="grp">
+  <div class="grp" id="export-tools">
    <button id="b-save" class="primary" title="Save panel.json and drawings/*.json (or layout.json) into the opened folder" hidden>Save</button>
    <button id="b-download" class="primary" title="Download layout.json, or for a project panel.json and one file per drawing">Download</button>
    <button id="b-copy" title="Copy layout.json, or for a project each of its files, to the clipboard">Copy</button>
@@ -164,7 +168,8 @@ dialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}
   <div class="stage" id="stage"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
   <aside class="side"><div id="props"></div><div id="issues"></div></aside>
  </div>
- <footer><span id="hint"></span><span id="pos"></span><span id="saved"></span></footer>
+ <footer><span id="hint"></span><span id="pos"></span><span id="saved" role="status"></span></footer>
+ <div id="ha-notice" role="status" hidden></div>
 </div>
 <div id="styles" hidden></div>
 <datalist id="dl-slots"></datalist><datalist id="dl-ports"></datalist>
@@ -191,6 +196,8 @@ dialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}
 
 <script>/*__LIB__*/</script>
 <script>window.HP_DEMO_LAYOUT = /*__DEMO_LAYOUT__*/null;</script>
-<script>/*__UI__*/</script>
+<script>/*__UI__*/
+HPDesignerUI.mount(document);
+</script>
 </body>
 </html>

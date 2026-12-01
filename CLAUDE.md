@@ -32,8 +32,9 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
   entity ids) and editing the drawing never loses entity assignments.
 - Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (initial snapshot and
   updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin),
-  `/set_settings` (admin; navigation settings in panel.json), `/transfer_catalog`, `/export`,
-  and `/import` (admin; portable projects and links). Service `heating_panel.reload`.
+  `/set_settings` (admin; navigation settings in panel.json), `/editor_load` and `/editor_save`
+  (admin; layout designer), `/transfer_catalog`, `/export`, and `/import` (admin; portable
+  projects and links). Service `heating_panel.reload`.
 - Config entry + options flow (`config_flow.py`), `single_config_entry`. No YAML config.
 
 ### Frontend files (`src/`)
@@ -121,7 +122,7 @@ See README.md for the full reference. Key points:
    flow**: a graph from ports/pipes; pumps give direction, valves open/close paths. The
    computed active pipes and directions replace most manual `active` expressions (keep them
    as an optional override). This also powers the designer's test mode.
-4. **Designer embedded in the panel**: save the project (`panel.json` + `drawings/`) or
+4. **Designer embedded in the panel** *(implemented)*: save the project (`panel.json` + `drawings/`) or
    layout file directly via websocket. Warn when the file changed underneath an open editor.
 5. **Automation (part 2)**: rules like "pump X on when sensor A > …, off when sensor B
    reaches …", hysteresis, minimum run times, interlocks, priorities, fallback on

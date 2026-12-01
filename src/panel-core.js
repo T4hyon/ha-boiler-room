@@ -460,6 +460,9 @@
 :host{display:flex;flex-direction:column;height:100%;background:var(--primary-background-color,#111418);color:var(--primary-text-color,#e6ebf1);
  font-family:var(--paper-font-body1_-_font-family,Roboto,'Segoe UI',Helvetica,Arial,sans-serif);--hp-accent:var(--primary-color,#03a9f4)}
 *{box-sizing:border-box}
+#panel-view{display:flex;flex-direction:column;flex:1;min-height:0}
+#designer{flex:1;min-height:0;min-width:0}
+#panel-view[hidden],#designer[hidden]{display:none}
 .toolbar{height:56px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;background:var(--app-header-background-color,#1c1f24);
  color:var(--app-header-text-color,#fff);border-bottom:1px solid var(--divider-color,rgba(255,255,255,.08))}
 .tabs{flex:none;display:flex;overflow-x:auto;scrollbar-width:none;padding:0 8px;background:var(--app-header-background-color,#1c1f24);border-bottom:1px solid var(--divider-color,rgba(255,255,255,.08))}
@@ -555,14 +558,16 @@ aside[hidden]{display:none}
       this._sig = {}; this._motion = new Map();
       this._views = []; this._req = null; this._trail = []; this._shown = null; this._settingsOpen = false;
       this.shadowRoot.innerHTML = `<style>${CSS}</style>
-<div class="toolbar" id="tb"></div><nav class="tabs" id="tabs" hidden></nav>
+<div id="panel-view"><div class="toolbar" id="tb"></div><nav class="tabs" id="tabs" hidden></nav>
 <div class="body"><div class="content" id="content"><div class="crumbs" id="crumbs" hidden></div><div id="banner"></div><div class="card" id="card"></div>
 <div class="chips" id="chips"></div><div class="note" id="note"></div><div class="pop" id="pop" hidden></div></div>
 <aside id="side" hidden></aside></div>
-<div class="dlg-wrap" id="dlg" hidden></div>`;
+<div class="dlg-wrap" id="dlg" hidden></div></div>
+<div id="designer" hidden></div>`;
       this.$ = (id) => this.shadowRoot.getElementById(id);
       this.shadowRoot.addEventListener('click', (e) => this._onClick(e));
       this.shadowRoot.addEventListener('keydown', (e) => {
+        if (this._designerSession) return;
         if (e.key === 'Escape' && this._settingsOpen) return this._closeSettings();
         if (e.key !== 'Enter' && e.key !== ' ') return;
         const comp = e.composedPath().find((n) => n.classList && n.classList.contains('link'));
@@ -613,6 +618,7 @@ aside[hidden]{display:none}
       try { await unsub(); } catch { /* The connection may already be closed. */ }
     }
     disconnectedCallback() {
+      this._designerSession?.detach(true);
       this._connectToken = null;
       if (this._unsub) this._unsubscribe(this._unsub);
       this._unsub = null;
@@ -722,6 +728,20 @@ aside[hidden]{display:none}
       }
     }
 
+    async _openDesigner() {
+      if (!this._isAdmin || !root.HPPanelDesigner || this._openingDesigner || this._designerSession) return;
+      this._openingDesigner = true;
+      this._renderToolbar();
+      try {
+        await root.HPPanelDesigner.open(this);
+      } catch (err) {
+        if (this.isConnected) alertInPanel(this, `Could not open the layout editor: ${err.message || err.code || err}`);
+      } finally {
+        this._openingDesigner = false;
+        if (this.isConnected) this._renderToolbar();
+      }
+    }
+
     get _bindings() { return (this._cfg && this._cfg.bindings) || {}; }
     get _isAdmin() { return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
     get _readOnly() { return !!(this._cfg && this._cfg.read_only); }
@@ -780,6 +800,10 @@ aside[hidden]{display:none}
     // ---- render ----
     _render() {
       if (!this._hass || !this._cfg) return;
+      if (this._designerSession) {
+        if (this._isAdmin) return;
+        this._designerSession.detach();
+      }
       this._renderToolbar();
       this._renderTabs();
       this._renderCrumbs();
@@ -984,7 +1008,7 @@ ${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || 
       const clock = H.clock ? this._r(H.clock) : null, auto = H.auto ? this._r(H.auto) : null;
       // The clock ticks on its own, so the buttons are not replaced (and clicks not lost) every minute.
       const showClock = clock != null && !this._setup;
-      const sig = JSON.stringify([this._cfg.title, showClock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin]);
+      const sig = JSON.stringify([this._cfg.title, showClock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin, this._openingDesigner]);
       this._once('tb', sig, () => {
         this.$('tb').innerHTML = `
 ${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg viewBox="0 0 24 24"><path d="${ICON.menu}"/></svg></button>` : ''}
@@ -992,6 +1016,7 @@ ${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg 
 ${showClock ? '<span class="clock" id="clock"></span>' : ''}
 ${this._readOnly && !this._setup ? `<span class="ro" title="Read-only: the panel shows values but switches nothing"><svg viewBox="0 0 24 24"><path d="${ICON.lock}"/></svg>Read-only</span>` : ''}
 ${auto != null && !this._setup && !this._readOnly ? `<button class="pill ${auto ? 'on' : ''}" data-action="auto"><i></i>Auto</button>` : ''}
+${this._isAdmin && root.HPPanelDesigner ? `<button class="pill" data-action="edit-layout"${this._openingDesigner ? ' disabled' : ''}>${this._openingDesigner ? 'Opening…' : 'Edit layout'}</button>` : ''}
 ${this._isAdmin && !this._setup ? `<button class="icon-btn" data-action="settings" title="Panel settings" aria-label="Panel settings"><svg viewBox="0 0 24 24"><path d="${ICON.settings}"/></svg></button>` : ''}
 ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done">Done</button>'
     : `<button class="icon-btn" data-action="setup" title="Setup: assign entities"><svg viewBox="0 0 24 24"><path d="${ICON.setup}"/></svg></button>`) : ''}`;
@@ -1258,6 +1283,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
 
     // ---- events ----
     _onClick(e) {
+      if (this._designerSession) return;
       const path = e.composedPath();
       const pick = (attr) => path.find((n) => n.dataset && n.dataset[attr] !== undefined);
       const pop = this.$('pop');
@@ -1267,6 +1293,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         const act = a.dataset.action;
         if (act === 'menu') return this._fire('hass-toggle-menu', {});
         if (act === 'auto') return this._hass.callService('switch', 'toggle', { entity_id: this._bindings.auto });
+        if (act === 'edit-layout') return this._openDesigner();
         if (act === 'setup') { this._setup = true; this._sel = null; this._pick = null; this._sig = {}; this._renderSide(); return this._schedule(); }
         if (act === 'done') { this._setup = false; this._sel = null; this._pick = null; this._sig = {}; this._renderSide(); return this._schedule(); }
         if (act === 'reload') return this._hass.callWS({ type: 'heating_panel/reload' }).catch((err) => alertInPanel(this, err.message || err));
