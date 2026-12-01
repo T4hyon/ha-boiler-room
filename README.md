@@ -505,7 +505,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
      `buffer.left@0.333`, and hints. Only the display is rounded: positions on the grid keep
      their exact fraction, so ports and pipes stay on the grid (hover a field to see the
      stored value). Positions off the grid (*1 px* steps, <kbd>Alt</kbd>, or *Snap* off) are
-     stored rounded to the precision. A value you type is stored as typed. Like zoom and
+     stored rounded to the precision. A value you type is stored as typed; change only the
+     id or side of a pipe end and it keeps its exact fraction. Like zoom and
      grid, the setting belongs to the designer, not the layout file.
 5. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test

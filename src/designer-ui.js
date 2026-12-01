@@ -611,7 +611,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => {
         const s = el.value.trim();
         if (s === shown) return; // only the display was rounded
-        commit(s === '' ? undefined : s);
+        commit(s === '' ? undefined : D.typedRef(s, raw, view.precision));
       });
     } else if (value && typeof value === 'object') { // expressions get room to read
       input = `<textarea id="${id}" data-k="${k}" rows="${Math.min(6, 1 + Math.ceil(JSON.stringify(value).length / 34))}" spellcheck="false">${esc(JSON.stringify(value))}</textarea>`;

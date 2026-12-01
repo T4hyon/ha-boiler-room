@@ -402,3 +402,15 @@ test('fractions and tank side pipe ends show rounded to the precision, unclamped
   assert.equal(ref, `${id}.left@0.333333333333`);
   assert.equal(D.refText(ref, ed.precision), `${id}.left@0.333`);
 });
+
+test('a pipe end edited from its rounded text keeps the exact fraction unless the fraction changed', () => {
+  const stored = 'buffer.left@0.333333333333';
+  assert.equal(D.typedRef('buffer.right@0.333', stored, 3), 'buffer.right@0.333333333333', 'side changed: exact fraction kept');
+  assert.equal(D.typedRef('tank2.left@0.333', stored, 3), 'tank2.left@0.333333333333', 'id changed: exact fraction kept');
+  assert.equal(D.typedRef('buffer.right@0.4', 'buffer.left@0.366666666667', 1), 'buffer.right@0.366666666667');
+  assert.equal(D.typedRef('buffer.right@0.334', stored, 3), 'buffer.right@0.334', 'a changed fraction is stored as typed');
+  assert.equal(D.typedRef('buffer.right@.333', stored, 3), 'buffer.right@.333', 'different fraction text is stored as typed');
+  assert.equal(D.typedRef('pump.out', stored, 3), 'pump.out');
+  assert.equal(D.typedRef('buffer.right@0.5', 'pump.out', 3), 'buffer.right@0.5');
+  assert.equal(D.typedRef('buffer.right@0.5', undefined, 3), 'buffer.right@0.5');
+});

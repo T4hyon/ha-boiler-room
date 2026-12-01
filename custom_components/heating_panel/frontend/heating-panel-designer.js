@@ -226,9 +226,18 @@
   const roundFraction = (f, digits) => Number(fraction(f, digits));
   /** A stored fraction as shown: rounded to `digits` decimal places, not clamped (1.2 shows as 1.2). */
   const fracText = (f, digits) => String(Number(f.toFixed(places(digits))));
+  const SIDE_FRAC = /(\.(?:left|right|top|bottom)@)(\d+(?:\.\d+)?|\.\d+)$/;
   /** A port reference as shown: a tank side fraction ("buffer.left@0.333333333333") rounded to `digits` places. */
   const refText = (ref, digits) => (typeof ref === 'string'
-    ? ref.replace(/(\.(?:left|right|top|bottom)@)(\d+(?:\.\d+)?|\.\d+)$/, (m, side, f) => side + fracText(Number(f), digits)) : ref);
+    ? ref.replace(SIDE_FRAC, (m, side, f) => side + fracText(Number(f), digits)) : ref);
+  /**
+   * A port reference typed over the `stored` one shown by refText: a tank side fraction left
+   * as shown keeps its exact stored value (only the id or side changed); any other text is kept as typed.
+   */
+  function typedRef(typed, stored, digits) {
+    const t = SIDE_FRAC.exec(typed), s = typeof stored === 'string' ? SIDE_FRAC.exec(stored) : null;
+    return t && s && t[2] === fracText(Number(s[2]), digits) ? typed.slice(0, t.index) + t[1] + s[2] : typed;
+  }
 
   // ------------------------------------------------------------------ position stepping
   // Steppers in the properties panel move positions in grid units by default, so ports,
@@ -1594,7 +1603,7 @@
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
     TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
-    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, PRECISION, slugify,
+    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2211,7 +2220,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => {
         const s = el.value.trim();
         if (s === shown) return; // only the display was rounded
-        commit(s === '' ? undefined : s);
+        commit(s === '' ? undefined : D.typedRef(s, raw, view.precision));
       });
     } else if (value && typeof value === 'object') { // expressions get room to read
       input = `<textarea id="${id}" data-k="${k}" rows="${Math.min(6, 1 + Math.ceil(JSON.stringify(value).length / 34))}" spellcheck="false">${esc(JSON.stringify(value))}</textarea>`;
