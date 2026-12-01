@@ -9,19 +9,23 @@ require('../src/panel-core.js');
 require('../src/designer-model.js');
 const { HC, HPDesigner: D, HeatingPanelLib: Lib } = globalThis;
 
+// Axes across a port's direction (0 = x, 1 = y); an undirected junction uses both.
+const across = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
+const PARTS = [...new Set([...Lib.TYPES, ...D.PALETTE])];
+
 function assertAligned(ed, id) {
   const ports = ed.portsOf(ed.component(id));
-  for (const { ref, point } of ports) {
-    assert.ok(point.every((v) => v % ed.grid === 0), `${ref} at ${point} misses the ${ed.grid}-unit grid`);
+  for (const { ref, point, dir } of ports) {
+    for (const i of across(dir)) assert.ok(point[i] % ed.grid === 0, `${ref} at ${point} misses the ${ed.grid}-unit grid across ${dir}`);
   }
   return ports;
 }
 
-test('placement, drag, rotation and mirror align every component port on each grid size', () => {
+test('placement, drag, rotation and mirror align every component port across its direction on each grid size', () => {
   for (const grid of [5, 10, 20]) {
     const ed = new D.Editor(D.blankLayout());
     ed.grid = grid;
-    for (const part of new Set([...Lib.TYPES, ...D.PALETTE])) {
+    for (const part of PARTS) {
       const id = ed.addComponent(part, 315, 283, { center: true });
       const c = ed.component(id);
       assertAligned(ed, id);
@@ -39,6 +43,88 @@ test('placement, drag, rotation and mirror align every component port on each gr
       }
     }
   }
+});
+
+test('fitting never moves a port along its own direction, so only uneven same-side spacing gets a join', () => {
+  for (const grid of [5, 10, 20]) {
+    const ed = new D.Editor(D.blankLayout());
+    ed.grid = grid;
+    for (const part of PARTS) {
+      const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
+      const native = ed.portsOf({ ...c, portAnchors: undefined });
+      ed.portsOf(c).forEach((p, k) => [0, 1].filter((i) => !across(p.dir).includes(i))
+        .forEach((i) => assert.equal(p.point[i], native[k].point[i], `${p.ref} keeps its position along ${p.dir} on grid ${grid}`)));
+    }
+  }
+  const ed = new D.Editor(D.blankLayout());
+  ed.grid = 20;
+  for (const part of ['meter', 'hx', 'regulator', 'valve3', 'mixer']) {
+    const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
+    assert.equal(c.portAnchors, undefined, `${part} needs no fitted endpoints`);
+    assert.equal(HC.portJoins(c, []), '', `${part} draws no join stubs`);
+  }
+  const hp = ed.component(ed.addComponent('heatpump', 315, 283, { center: true }));
+  const native = ed.portsOf({ ...hp, portAnchors: undefined });
+  assert.deepEqual(ed.portsOf(hp).filter((p, k) => p.point.join() !== native[k].point.join()).map((p) => p.name), ['return'],
+    'only the return, 18 units below the flow, needs a join');
+});
+
+test('a full rotation or a second mirror returns a snapped part to where it started', () => {
+  for (const grid of [5, 10, 20]) {
+    const ed = new D.Editor(D.blankLayout());
+    ed.grid = grid;
+    for (const part of PARTS) {
+      const id = ed.addComponent(part, 315, 283, { center: true });
+      const c = ed.component(id);
+      ed.applyDrag(ed.dragPlan([id]), 13, 17);
+      const at = () => [c.x, c.y, ed.portsOf(c).map((p) => p.point)];
+      for (const [can, turn, steps] of [[D.canRotate(c), () => ed.rotate(id), 4], [D.canMirror(c), () => ed.mirror(id), 2]]) {
+        if (!can) continue;
+        for (let cycle = 0; cycle < 3; cycle++) {
+          const start = at();
+          for (let i = 0; i < steps; i++) assert.ok(turn());
+          assert.deepEqual(at(), start, `${part} ${steps === 4 ? 'rotation' : 'mirror'} cycle ${cycle + 1} on grid ${grid}`);
+        }
+      }
+    }
+  }
+});
+
+test('snapped group moves, nudges and copies keep straight runs and shift other bends by whole grid steps', () => {
+  // A legacy meter (outlet at y = 158, off the grid) feeds an aligned pump (inlet at y = 240).
+  // The first and last bends lie on those port lines; the two between are placed freely.
+  const layout = () => ({ ...D.blankLayout(), components: [
+    { id: 'meter', type: 'meter', x: 100, y: 100 },
+    { id: 'pump', type: 'pump', x: 400, y: 200 },
+  ], pipes: [{ from: 'meter.out', to: 'pump.in', via: [[330, 158], [330, 200], [350, 200], [350, 240]] }] });
+  // Both ends plus the four bends: a jog or detour would add points.
+  const straight = (pts) => pts.length === 6;
+
+  let ed = new D.Editor(layout());
+  assert.deepEqual(ed.route(0), [[290, 158], [330, 158], [330, 200], [350, 200], [350, 240], [400, 240]]);
+  ed.beginGesture();
+  assert.deepEqual(ed.applyDrag(ed.dragPlan(['meter', 'pump']), 33, 27), [30, 30], 'the legacy meter, grabbed first, does not set the shared step');
+  ed.endGesture();
+  assertAligned(ed, 'meter');
+  assert.deepEqual([ed.component('pump').x, ed.component('pump').y], [430, 230]);
+  assert.deepEqual(ed.pipes[0].via, [[360, 190], [360, 230], [380, 230], [380, 270]]);
+  assert.deepEqual(ed.route(0), [[320, 190], [360, 190], [360, 230], [380, 230], [380, 270], [430, 270]]);
+
+  ed = new D.Editor(layout());
+  ed.moveBy(['meter', 'pump'], 10, 0, { snap: true });
+  assert.deepEqual(ed.route(0), [[300, 160], [340, 160], [340, 200], [360, 200], [360, 240], [410, 240]], 'arrow-key nudge');
+
+  ed = new D.Editor(layout());
+  const [meter, pump] = ed.duplicate(['meter', 'pump']);
+  const copy = ed.pipes.find((p) => p.from === `${meter}.out` && p.to === `${pump}.in`);
+  assert.deepEqual(copy.via, [[350, 180], [350, 220], [370, 220], [370, 260]]);
+  assert.ok(straight(ed.route(ed.pipes.indexOf(copy))), 'the copy has no detour');
+
+  ed = new D.Editor(layout());
+  ed.grid = 20;
+  ed.paste(ed.copy(['meter', 'pump']));
+  assert.deepEqual(ed.pipes[1].via, [[370, 200], [370, 240], [390, 240], [390, 280]], 'a fresh paste at grid 20');
+  assert.ok(straight(ed.route(1)));
 });
 
 test('previously off-grid mains, valve, well and meter runs become straight only after a snapped move', () => {
@@ -61,7 +147,7 @@ test('previously off-grid mains, valve, well and meter runs become straight only
   const ids = original.components.map((c) => c.id);
   ed.applyDrag(ed.dragPlan(ids), 10, 10);
   ids.forEach((id) => assertAligned(ed, id));
-  const routes = [[[180, 150], [240, 150]], [[320, 150], [400, 150]], [[240, 330], [400, 330]]];
+  const routes = [[[184, 150], [240, 150]], [[320, 150], [400, 150]], [[244, 330], [400, 330]]];
   assert.deepEqual(ed.pipes.map((_, i) => ed.route(i)), routes);
   assert.deepEqual(Lib.prepareDrawing(JSON.parse(ed.exportText())).pipes.map((p) => p.pts), routes);
   assert.ok(ed.undo());

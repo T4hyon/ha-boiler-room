@@ -1130,8 +1130,7 @@ ${rowSvg}`);
     const connected = new Set(refs), joins = new Set();
     const names = c.type === 'tank' ? [...portNames(c), ...connected] : portNames(c);
     for (const name of names) {
-      const powerNozzle = c.type === 'pv' || (c.type === 'heatpump' && name === 'power');
-      if (powerNozzle && !connected.has(name)) continue;
+      if (c.type === 'pv' && !connected.has(name)) continue;
       const port = localPort(c, name), fitted = port && fittedPort(c, port);
       if (fitted && !samePoint(port.point, fitted)) joins.add(`M${port.point.join(' ')}L${fitted.join(' ')}`);
     }

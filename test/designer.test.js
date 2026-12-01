@@ -70,10 +70,10 @@ test('add, move, connect, delete with undo and redo', () => {
   assert.equal(ed.connect('hx_1.primaryIn', 'pump_1.out'), i, 'no duplicate pipe');
   assert.equal(ed.connect('pump_1.out', 'nothing.in'), -1);
   assert.equal(ed.connect('pump_1.out', 'pump_1.out'), -1);
-  assert.deepEqual(ed.route(i), [[180, 140], [240, 140], [240, 100], [300, 100]]);
+  assert.deepEqual(ed.route(i), [[180, 140], [240, 140], [240, 90], [300, 90]]);
 
-  ed.moveBy([pump], 0, -40);
-  assert.deepEqual(ed.route(i), [[180, 100], [300, 100]], 'routes follow moved components');
+  ed.moveBy([pump], 0, -50);
+  assert.deepEqual(ed.route(i), [[180, 90], [300, 90]], 'routes follow moved components');
 
   ed.sel = [`c:${pump}`];
   ed.deleteSelection();
@@ -84,9 +84,9 @@ test('add, move, connect, delete with undo and redo', () => {
   assert.ok(ed.component(pump));
   assert.equal(ed.pipes.length, 1);
   assert.ok(ed.undo());
-  assert.deepEqual(ed.route(0), [[180, 140], [240, 140], [240, 100], [300, 100]]);
+  assert.deepEqual(ed.route(0), [[180, 140], [240, 140], [240, 90], [300, 90]]);
   assert.ok(ed.redo());
-  assert.deepEqual(ed.route(0), [[180, 100], [300, 100]]);
+  assert.deepEqual(ed.route(0), [[180, 90], [300, 90]]);
   assert.ok(ed.redo());
   assert.equal(ed.pipes.length, 0);
   assert.equal(ed.redo(), false);
@@ -358,11 +358,14 @@ test('dragging a housing moves its contents and the bends inside it', () => {
   ed.insertVia(3, 0, [300, 240]); // pump_solar.out -> collector.in, inside the frame
   const plan = ed.dragPlan(['house_solar']);
   assert.deepEqual(plan.comps.map((c) => c.id).sort(), ['house_solar', 'mag_solar', 'pump_solar']);
+  assert.deepEqual(ed.route(3), [[300, 250], [300, 178], [176, 178]]);
   ed.beginGesture();
-  ed.applyDrag(plan, 40, 20, false);
+  ed.applyDrag(plan, 40, 20); // snapped: the housing (112, 206) lands on (150, 230)
   ed.endGesture();
-  assert.deepEqual(['mag_solar', 'pump_solar'].map((id) => [ed.component(id).x, ed.component(id).y]), inside.map(([x, y]) => [x + 40, y + 20]));
-  assert.deepEqual(ed.pipes[3].via, [[340, 260]]);
+  assert.deepEqual([ed.component('house_solar').x, ed.component('house_solar').y], [150, 230]);
+  assert.deepEqual([ed.component('pump_solar').x, ed.component('pump_solar').y], [inside[1][0] + 40, inside[1][1] + 20]);
+  assert.deepEqual(ed.pipes[3].via, [[340, 260]], 'the bend stays on the pump outlet line');
+  assert.deepEqual(ed.route(3), [[340, 270], [340, 178], [176, 178]], 'the straight run gains no jog');
   assert.deepEqual(ed.pipes[0].via, [[340, 56]], 'bends outside stay');
   assert.deepEqual([ed.component('buffer').x, ed.component('buffer').y], tank);
 });
