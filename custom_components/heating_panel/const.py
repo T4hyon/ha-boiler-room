@@ -1,7 +1,6 @@
 """Constants for the heating panel integration."""
 
 DOMAIN = "heating_panel"
-VERSION = "0.3.0"
 
 URL_BASE = "/heating_panel_static"
 PANEL_URL_PATH = "heating"

@@ -80,20 +80,41 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
 - Project transfer does not follow symbolic links. A linked `panel.json`, drawing file
   or `drawings` folder is refused with its path; replace the link with the real file.
 
-## Install (manual, for now)
+## Install
 
-1. Copy `custom_components/heating_panel` into `/config/custom_components/`.
-2. Restart Home Assistant.
-3. *Settings → Devices & services → Add integration → Heating Panel.*
-   On first start (no `panel.json` and no `layout.json` yet), the demo project is created in
-   `/config/heating_panel/`: `panel.json` with a *Home* tab of tiles, a *Heating* tab
-   with the schematic and a *Water* tab with the domestic water supply, and their drawings
-   in `drawings/`. Its `panel.json` is marked
-   `"demo": true`: once you put a `layout.json` (or the configured layout file) there, the
-   panel shows that instead. A project you save in the designer has no demo mark.
-4. Open **Heating** in the sidebar, click the wrench (admin only) and assign your entities.
+### Home Assistant Marketplace (2026.11 or newer)
 
-Marketplace (HACS) installation will follow once the project is published.
+1. As an administrator, open **Settings → Marketplace → Add from link**. Connect
+   GitHub when prompted.
+2. Add [`T4hyon/ha-boiler-room`](https://github.com/T4hyon/ha-boiler-room). If asked
+   for a type, choose **Integration**.
+3. Find **Heating Panel** in the list, open it and select **Install**. If it is not
+   listed, clear the search and any filters (including **Installed**) and check that
+   the repository is listed under **Add from link → Added from links**.
+
+After installation, **Settings → Updates** shows new versions and release notes.
+Add-from-link repositories are checked via the GitHub connection every 48 hours;
+no webhook is needed. Restart Home Assistant after installing an update. To receive
+pre-releases, open the repository's device under **Settings → Devices & services →
+Marketplace**, enable its disabled **Pre-release** entity, then turn on the switch.
+
+### Manual alternative
+
+Copy `custom_components/heating_panel` into `/config/custom_components/`, then
+restart Home Assistant. For manual updates, replace that folder with the new version.
+Keep your project files in `/config/heating_panel/`, not inside the integration folder.
+
+### Set up Heating Panel
+
+If setup did not open after installation, go to **Settings → Devices & services →
+Add integration → Heating Panel**. On first start (no `panel.json` and no `layout.json`
+yet), the integration creates a demo project in `/config/heating_panel/`: a *Home* tab
+of tiles, a *Heating* schematic and a *Water* schematic, with their drawings in
+`drawings/`. Its `panel.json` is marked `"demo": true`: once you put a `layout.json`
+(or the configured layout file) there, the panel shows that instead. A project you
+save in the designer has no demo mark.
+
+Open **Heating** in the sidebar, click the wrench (admin only) and assign your entities.
 
 ## Options
 
@@ -549,6 +570,18 @@ src/demo-project.json              demo project (one bundle), shipped as default
 dev/                               docker-compose test server
 ```
 
+## Releasing
+
+1. Set `version` in `custom_components/heating_panel/manifest.json` and add a matching
+   section to `CHANGELOG.md` (for example, `## [0.4.0] - YYYY-MM-DD`). Run
+   `node src/build.js` and commit any generated changes alongside them.
+2. On the merged release commit, create and push the matching annotated tag:
+   `git tag -a v0.4.0 -m "Heating Panel 0.4.0"` and `git push origin v0.4.0`.
+3. The release workflow checks the version, runs the tests, rebuilds the integration,
+   and publishes `heating_panel.zip` with notes from the matching changelog section.
+   For test builds, use a manifest version and changelog heading like `0.5.0-beta.1`
+   and a tag like `v0.5.0-beta.1`. These publish as GitHub pre-releases.
+
 ## Roadmap
 
 - [ ] First test against a real system (read-only)
@@ -558,7 +591,7 @@ dev/                               docker-compose test server
 - [ ] Housing `members` and topology-derived flow
 - [x] Designer embedded in the panel (save directly)
 - [ ] Automation rules (part 2)
-- [ ] Publish to the Marketplace
+- [ ] Submit to the public Marketplace catalog (installation from a link is supported)
 
 See `CLAUDE.md` for design decisions and the reasoning behind them.
 

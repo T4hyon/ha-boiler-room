@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+INTEGRATION_MANIFEST = ROOT / "custom_components/heating_panel/manifest.json"
 sys.path.insert(0, str(ROOT))
 
 
@@ -170,6 +171,12 @@ class ConfigEntry:
             self._on_unload.pop()()
 
 
+async def async_get_integration(hass, domain):
+    manifest = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))
+    assert domain == manifest["domain"]
+    return types.SimpleNamespace(manifest=manifest)
+
+
 _module("voluptuous", Required=lambda key: key, Optional=lambda key, **kw: key, Any=lambda *a: a, In=lambda choices: choices)
 _module("homeassistant")
 _module("homeassistant.components")
@@ -193,6 +200,7 @@ _module(
 _module("homeassistant.config_entries", ConfigEntry=ConfigEntry)
 _module("homeassistant.exceptions", HomeAssistantError=type("HomeAssistantError", (Exception,), {}))
 _module("homeassistant.core", HomeAssistant=HomeAssistant, ServiceCall=ServiceCall, callback=_identity)
+_module("homeassistant.loader", async_get_integration=async_get_integration)
 _module("homeassistant.helpers")
 _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda domain: None)
 _module("homeassistant.helpers.entity_registry", async_get=lambda hass: types.SimpleNamespace(async_get=hass.registered_entities.get))
@@ -206,7 +214,7 @@ _module(
 _module("homeassistant.helpers.storage", Store=Store)
 
 import custom_components.heating_panel as integration  # noqa: E402
-from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH, VERSION  # noqa: E402
+from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH  # noqa: E402
 
 
 class FakeConfigEntries:
@@ -555,10 +563,12 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("does not follow links", conn.errors[-1][2])
 
     async def test_the_panel_and_its_designer_are_separate_versioned_static_modules(self):
+        version = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))["version"]
+
         def served(url):
             path, _, query = url.partition("?")
             base, _, name = path.rpartition("/")
-            self.assertEqual(query, f"v={VERSION}")
+            self.assertEqual(query, f"v={version}")
             return Path(self.hass.static_paths[base], name)
 
         config = self.panel().config
