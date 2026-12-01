@@ -90,6 +90,41 @@ test('mirrored symbols and left-facing boilers expose ports on the correct side'
   assert.deepEqual(resolvePort(symbol('boiler', { side: 'left' }), 'return'), port(100, 356, 'left'));
 });
 
+test('radiator and collector port presets place connections on the same or opposite sides', () => {
+  const at = (type, props) => Object.fromEntries(['in', 'out'].map((n) => [n, resolvePort(symbol(type, props), n)]));
+  // Defaults keep the existing layouts: radiator diagonal, collector on the right.
+  assert.deepEqual(at('radiator', {}), { in: port(100, 236, 'left'), out: port(280, 286, 'right') });
+  assert.deepEqual(at('radiator', { connect: 'opposite', side: 'left' }), at('radiator', {}));
+  assert.deepEqual(at('radiator', { side: 'right' }), { in: port(280, 236, 'right'), out: port(100, 286, 'left') });
+  assert.deepEqual(at('radiator', { connect: 'same' }), { in: port(100, 236, 'left'), out: port(100, 286, 'left') });
+  assert.deepEqual(at('radiator', { connect: 'same', side: 'right' }), { in: port(280, 236, 'right'), out: port(280, 286, 'right') });
+  assert.deepEqual(at('collector', {}), { in: port(256, 358, 'right'), out: port(256, 236, 'right') });
+  assert.deepEqual(at('collector', { side: 'left' }), { in: port(100, 358, 'left'), out: port(100, 236, 'left') });
+  assert.deepEqual(at('collector', { connect: 'opposite' }), { in: port(100, 358, 'left'), out: port(256, 236, 'right') });
+  assert.deepEqual(at('collector', { connect: 'opposite', side: 'left' }), { in: port(256, 358, 'right'), out: port(100, 236, 'left') });
+  // Invalid presets resolve no port, so validation reports the pipes instead of guessing.
+  assert.equal(resolvePort(symbol('radiator', { connect: 'diagonal' }), 'in'), null);
+  assert.equal(resolvePort(symbol('collector', { side: 'top' }), 'out'), null);
+});
+
+test('the radiator and collector draw their connection stubs on the preset sides', () => {
+  const stubs = (svg) => [...svg.matchAll(/d="M(\d+) (\d+)H(\d+)"/g)].map((m) => m.slice(1).map(Number));
+  assert.deepEqual(stubs(HC.radiator({})), [[2, 36, 12], [168, 86, 178]]);
+  assert.deepEqual(stubs(HC.radiator({ connect: 'same', side: 'right' })), [[168, 36, 178], [168, 86, 178]]);
+  assert.deepEqual(stubs(HC.collector({})), [[140, 36, 156], [140, 158, 156]]);
+  assert.deepEqual(stubs(HC.collector({ connect: 'opposite', side: 'left' })), [[0, 36, 10], [140, 158, 156]]);
+  // An invalid preset still draws, with the default layout.
+  assert.deepEqual(stubs(HC.collector({ connect: 42 })), stubs(HC.collector({})));
+});
+
+test('a pipe on a radiator follows its port preset', () => {
+  const rad = { ...symbol('radiator', { connect: 'same', side: 'right' }, 0, 0), id: 'rad' };
+  const pump = { ...symbol('pump', {}, 300, 46), id: 'pump' };
+  const { pipes, errors } = prepareLayout(layout([rad, pump], [{ from: 'rad.out', to: 'pump.in' }]));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(pipes[0].pts, [[180, 86], [300, 86]]);
+});
+
 test('tank ports follow the tank body, coil geometry and heater flange', () => {
   const props = { w: 200, h: 400, coils: [{}, { side: 'right', y: 0.5, turns: 2, pitch: 12 }], heater: { side: 'right' } };
   const tank = symbol('tank', props);

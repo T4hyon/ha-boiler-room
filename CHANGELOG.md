@@ -13,6 +13,10 @@ All notable changes to Heating Panel are documented here. The format is based on
 - The Home Assistant panel and the designer's test mode show a subtle nozzle at each PV
   output and heat pump power input that a wire attaches to. The layout format and port
   coordinates are unchanged.
+- Radiator and solar collector: a port preset puts both connections on the same side or on
+  opposite sides (`props.connect`), with the top connection left or right (`props.side`).
+  Selectable in the designer's properties. Connected pipes follow, and existing drawings
+  keep their current connections.
 
 ### Fixed
 
