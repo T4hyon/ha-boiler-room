@@ -186,7 +186,7 @@
   }
   const pointIn = ([x, y], r, pad = 0) => x >= r.x - pad && y >= r.y - pad && x <= r.x + r.w + pad && y <= r.y + r.h + pad;
 
-  /** Fixed and coil/heater ports of a component: [{ref, name, point, dir, optional, wire}]. */
+  /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
     const table = HC.ports[c.type], p = isObj(c.props) ? c.props : {};
@@ -195,6 +195,7 @@
       names = [];
       (Array.isArray(p.coils) ? p.coils : []).forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
       if (isObj(p.heater)) names.push('heater');
+      if (isObj(p.ports)) names.push(...Object.keys(p.ports).map((id) => `port.${id}`));
     } else names = Object.keys(table);
     return names.map((name) => {
       const r = HC.resolvePort(c, name);
@@ -205,12 +206,35 @@
   }
   const isWirePort = (type, name) => (WIRE_PORTS[type] || []).includes(name);
 
-  /** Body rectangle of a tank, from its side ports. */
+  /** Rounded body in drawing coordinates (the symbol viewBox includes extra space). */
   function tankBody(c) {
-    const at = (name) => HC.resolvePort(c, name);
-    const l = at('left@0.5'), r = at('right@0.5'), t = at('top@0.5'), b = at('bottom@0.5');
-    if (!l || !r || !t || !b) return null;
-    return { x: l.point[0], y: t.point[1], w: r.point[0] - l.point[0], h: b.point[1] - t.point[1] };
+    if (!isNum(c?.x) || !isNum(c?.y)) return null;
+    const b = HC.tankBody(c.props || {});
+    return b && { ...b, x: b.x + c.x, y: b.y + c.y };
+  }
+  function inTank(point, b, pad = 0) {
+    if (!pointIn(point, b, pad)) return false;
+    const dx = Math.max(b.x + b.rx - point[0], point[0] - (b.x + b.w - b.rx), 0);
+    const dy = Math.max(b.y + b.ry - point[1], point[1] - (b.y + b.h - b.ry), 0);
+    return !b.rx || !b.ry || (dx / (b.rx + pad)) ** 2 + (dy / (b.ry + pad)) ** 2 <= 1 + 1e-9;
+  }
+  const sideSpan = (b, side) => side === 'left' || side === 'right' ? [b.y, b.h, 1] : [b.x, b.w, 0];
+
+  /** Project onto each side's actual arc or straight edge, preferring the facing side at a corner. */
+  function tankEdge(c, point) {
+    const b = tankBody(c);
+    if (!b) return null;
+    const [x, y] = point;
+    const edgeDistance = [Math.abs(x - b.x), Math.abs(x - b.x - b.w), Math.abs(y - b.y), Math.abs(y - b.y - b.h)];
+    let best = null;
+    HC.TANK_SIDES.forEach((side, i) => {
+      const [origin, span, axis] = sideSpan(b, side);
+      const at = Math.max(0, Math.min(1, (point[axis] - origin) / span));
+      const r = HC.resolvePort(c, `${side}@${fraction(at)}`);
+      const d = Math.hypot(x - r.point[0], y - r.point[1]);
+      if (!best || d < best.d - EPS || (Math.abs(d - best.d) <= EPS && edgeDistance[i] < best.bias)) best = { side, at, d, bias: edgeDistance[i] };
+    });
+    return best;
   }
 
   /** A fraction as plain decimal text (no exponent), at most 12 places. */
@@ -746,6 +770,10 @@
     exists(key) {
       if (key.startsWith('c:')) return !!this.component(key.slice(2));
       if (key.startsWith('d:')) return !!this.drawingOf(key.slice(2));
+      if (key.startsWith('tp:')) {
+        const p = this.tankPort(key.slice(3));
+        return !!p && (!p.legacy || this.portsOf(this.component(p.id)).some((q) => q.ref === p.ref));
+      }
       const i = +key.slice(2);
       return Number.isInteger(i) && i >= 0 && i < this.pipes.length;
     }
@@ -838,50 +866,72 @@
       return n;
     }
 
+    /** Include connected legacy tank nozzles, without changing their references. */
+    portsOf(c) {
+      const ports = portList(c);
+      if (c?.type !== 'tank') return ports;
+      if (this._legacyPorts?.version !== this.version) {
+        const byTank = new Map();
+        for (const p of this.pipes) for (const ref of [p?.from, p?.to]) {
+          if (typeof ref !== 'string') continue;
+          const dot = ref.indexOf('.'), id = ref.slice(0, dot), name = ref.slice(dot + 1);
+          if (dot < 1 || !HC.tankConnection(name)) continue;
+          if (!byTank.has(id)) byTank.set(id, new Set());
+          byTank.get(id).add(name);
+        }
+        this._legacyPorts = { version: this.version, byTank };
+      }
+      for (const name of this._legacyPorts.byTank.get(c.id) || []) {
+        const r = HC.resolvePort(c, name);
+        if (r) ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
+      }
+      return ports;
+    }
+
     // ---- hit testing (drawing coordinates)
-    /** Nearest discrete port within radius, or a tank side within reach. */
-    portAt(point, radius, exclude) {
+    portAt(point, radius, exclude, { discrete = false, nozzles = true } = {}) {
       let best = null;
       for (const c of this.components) {
-        for (const p of portList(c)) {
-          if (p.ref === exclude) continue;
+        for (const p of nozzles ? this.portsOf(c) : portList(c)) {
+          if (p.ref === exclude || (!nozzles && c.type === 'tank' && p.name.startsWith('port.'))) continue;
           const d = Math.hypot(p.point[0] - point[0], p.point[1] - point[1]);
           if (d <= radius && (!best || d < best.d)) best = { ref: p.ref, point: p.point, d };
         }
       }
-      if (best) return best;
+      return best || (discrete ? null : this.tankSideAt(point, radius, { exclude, interior: true }));
+    }
+
+    /** Hit an unoccupied position on the rounded outline (or project an interior drop onto it). */
+    tankSideAt(point, radius, { exclude, interior = false } = {}) {
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
-        if (!isObj(c) || c.type !== 'tank') continue;
-        const body = tankBody(c);
-        if (body && pointIn(point, body, radius)) {
-          const ref = this.tankSideRef(c, point);
-          if (ref && ref !== exclude) return { ref, point: this.resolveRef(ref).point, d: 0 };
-        }
+        if (c?.type !== 'tank') continue;
+        const b = tankBody(c);
+        if (!b || !pointIn(point, b, radius)) continue;
+        const edge = tankEdge(c, point);
+        if (edge.d > radius && !(interior && inTank(point, b))) continue;
+        const ref = this.tankSideRef(c, point, edge);
+        if (ref && ref !== exclude) return { ref, point: this.resolveRef(ref).point, d: edge.d, c };
       }
       return null;
     }
 
-    /** Port reference on the nearest side of a tank body, snapped to the grid. */
-    tankSideRef(c, [px, py]) {
-      const body = tankBody(c);
-      if (!body) return null;
-      const d = { left: Math.abs(px - body.x), right: Math.abs(px - body.x - body.w), top: Math.abs(py - body.y), bottom: Math.abs(py - body.y - body.h) };
-      const side = Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a));
-      const vertical = side === 'left' || side === 'right';
-      const span = vertical ? body.h : body.w, start = vertical ? body.y : body.x;
-      const off = Math.max(0, Math.min(span, this.snap(vertical ? py : px) - start));
-      return `${c.id}.${side}@${fraction(off / span)}`;
+    /** Legacy reference on the nearest side, retaining enough digits for existing grid routing. */
+    tankSideRef(c, point, edge = tankEdge(c, point)) {
+      if (!edge) return null;
+      const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
+      return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span)}`;
     }
 
-    /** Topmost component under a point; housings only by their frame or when nothing else is hit. */
-    componentAt(point, pad = 0) {
+    /** Topmost component under a point. The UI can supply painted-shape hits from the SVG. */
+    componentAt(point, pad = 0, painted = () => undefined) {
       let housing = null;
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
         if (!isObj(c) || !isNum(c.x) || !isNum(c.y)) continue;
         if (c.type === 'housing') { if (!housing && pointIn(point, housingFrame(c), pad)) housing = c; continue; }
-        if (pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
+        const hit = painted(c), tank = c.type === 'tank' ? tankBody(c) : null;
+        if (hit ?? (tank ? inTank(point, tank, pad) : pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0)))) return c;
       }
       return housing;
     }
@@ -1184,7 +1234,103 @@
       return f;
     }
 
-    /** A pipe end on a tank side ("buffer.left@0.33"): {id, side, f, spec}, else null. */
+    /** A legacy or named tank connection, with the position stepper's coordinate span. */
+    tankPort(ref) {
+      const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
+      const c = dot > 0 ? this.component(ref.slice(0, dot)) : null;
+      const body = c?.type === 'tank' ? tankBody(c) : null;
+      const name = body && ref.slice(dot + 1), p = name && HC.tankConnection(name, c.props?.ports);
+      if (!p) return null;
+      const [origin, span] = sideSpan(body, p.side);
+      return { ...p, ref, id: c.id, name, legacy: !name.startsWith('port.'), spec: { kind: 'frac', def: p.at, origin, span } };
+    }
+
+    /** Add a named connection. Its identity is stable when its geometry changes. */
+    addTankPort(id, p) {
+      const c = this.component(id);
+      if (c?.type !== 'tank' || !tankBody(c)) return null;
+      if (p === undefined) {
+        const used = this.portsOf(c);
+        // Start near the middle of a side, away from existing connections (including coils).
+        for (const at of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          for (const side of HC.TANK_SIDES) {
+            const { point } = HC.resolvePort(c, `${side}@${at}`);
+            if (used.every((q) => Math.hypot(q.point[0] - point[0], q.point[1] - point[1]) > 12)) { p = { side, at }; break; }
+          }
+          if (p) break;
+        }
+        p ??= { side: 'left', at: 0.5 };
+      }
+      if (!HC.tankConnection('port.new', { new: p })) return null;
+      const ports = isObj(c.props?.ports) ? c.props.ports : {};
+      let n = 1;
+      while (Object.hasOwn(ports, `p${n}`)) n++;
+      const key = `p${n}`;
+      this.setProp(id, 'ports', { ...ports, [key]: p });
+      return `${id}.port.${key}`;
+    }
+
+    /** Editing a legacy connection promotes it once, updating every attached pipe in the same undo step. */
+    editTankPort(ref, changes, { precision = 3 } = {}) {
+      const p = this.tankPort(ref);
+      if (!p) return null;
+      const old = p.legacy ? { side: p.side, at: p.at } : this.getProp(p.id, ['ports', p.name.slice(5)]);
+      const next = { ...old, ...changes };
+      if (!HC.tankConnection('port.new', { new: next })) return null;
+      if ('at' in changes) next.at = +next.at.toFixed(precision);
+      for (const k of ['label', 'direction']) if (next[k] === undefined || next[k] === '') delete next[k];
+      if (toJson(old) === toJson(next)) return ref;
+      return this.edit(() => {
+        const attached = (r) => {
+          if (!p.legacy) return r === ref;
+          const other = typeof r === 'string' && r.startsWith(`${p.id}.`) && HC.tankConnection(r.slice(p.id.length + 1));
+          return other && other.side === p.side && other.at === p.at;
+        };
+        let named = ref;
+        if (p.legacy) named = this.addTankPort(p.id, next);
+        else this.setProp(p.id, ['ports', p.name.slice(5)], next);
+        for (const pipe of this.pipes) {
+          if (!isObj(pipe)) continue;
+          const ends = ['from', 'to'].filter((end) => attached(pipe[end]));
+          if (!ends.length) continue;
+          if (p.legacy) for (const end of ends) pipe[end] = named;
+          if (this._gesture != null && hasAuto(pipe) && (old.side !== next.side || old.at !== next.at)) dropAuto(pipe);
+        }
+        return named;
+      });
+    }
+
+    dragTankPort(ref, point, { snap = true, precision = 3 } = {}) {
+      const p = this.tankPort(ref), c = p && this.component(p.id), edge = c && tankEdge(c, point);
+      if (!edge) return null;
+      const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
+      const at = snap ? (this.snap(point[axis]) - origin) / span : edge.at;
+      return this.editTankPort(ref, { side: edge.side, at: Math.max(0, Math.min(1, at)) }, { precision });
+    }
+
+    stepTankPort(ref, dir, { pixel = false, from, grid = this.grid, precision = 3 } = {}) {
+      const p = this.tankPort(ref);
+      if (!p) return null;
+      let f = from ?? p.at;
+      if (!pixel && grid > 0) {
+        // A stored rounded fraction can sit slightly off the grid line it was snapped to.
+        const { origin, span } = p.spec, line = Math.round((origin + span * f) / grid) * grid;
+        const exact = (line - origin) / span;
+        if (exact >= 0 && exact <= 1 && +exact.toFixed(precision) === f) f = exact;
+      }
+      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel }) }, { precision });
+    }
+
+    removeTankPort(ref) {
+      const p = this.tankPort(ref);
+      if (!p || p.legacy || this.connections().has(ref)) return false;
+      const ports = { ...this.getProp(p.id, 'ports') };
+      delete ports[p.name.slice(5)];
+      this.setProp(p.id, 'ports', Object.keys(ports).length ? ports : undefined);
+      return true;
+    }
+
+    /** A pipe end on a legacy tank side ("buffer.left@0.33"): {id, side, f, spec}, else null. */
     sideEnd(i, end) {
       const p = this.pipes[i];
       const m = isObj(p) && typeof p[end] === 'string' ? /^([^.]+)\.(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(p[end]) : null;
@@ -1553,8 +1699,10 @@ window.HPDesignerUI = { mount(root, embedded) {
     const t = isObj(c.props) && ed.tabs().find((x) => x.id === c.props.tab);
     return t ? t.title : '';
   }
+  const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
     let props = test.resolve(isObj(c.props) ? c.props : {});
+    if (view.mode === 'edit' && c.type === 'tank' && isObj(props)) props = { ...props, ports: undefined }; // interactive nozzles have their own layer
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);
@@ -1567,7 +1715,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (artCache.size > 400) artCache.clear();
       artCache.set(key, m);
     }
-    if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
+    if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
     return HC.place(m, c.x, c.y);
   }
 
@@ -1578,6 +1726,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     svg.style.width = `${Math.round((W + 2 * MARGIN) * view.zoom)}px`;
     svg.style.height = `${Math.round((H + 2 * MARGIN) * view.zoom)}px`;
     svg.innerHTML = scene(W, H);
+    drawOutlines();
     surface.classList.toggle('test', view.mode === 'test');
     renderToolbar();
     renderViews();
@@ -1611,13 +1760,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) {
       if (c.type === 'housing' || c.type === 'junction') continue;
       const ctl = !edit && (test.controlSlot(c, ed.ownerKey(c.id)) || linkTarget(c)) ? ' ctl' : '';
-      s += `<g class="comp${ctl}" pointer-events="none">${art(c)}</g>`;
+      s += `<g class="comp${ctl}"${outlined(c) ? ` data-outlined="${esc(c.id)}"` : ''} pointer-events="none">${art(c)}</g>`;
     }
-    // selection outlines
+    // Ordinary symbols use their viewBox; outlined artwork is traced separately after insertion.
+    s += '<g class="shape-outlines" pointer-events="none"/>';
     for (const key of ed.sel) {
       if (!key.startsWith('c:')) continue;
       const c = ed.component(key.slice(2));
-      if (!c || !isNum(c.x) || !isNum(c.y)) continue;
+      if (!c || !isNum(c.x) || !isNum(c.y) || outlined(c)) continue;
       const b = c.type === 'housing' ? D.housingFrame(c) : D.bbox(c);
       const pad = px(5);
       s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
@@ -1627,12 +1777,53 @@ window.HPDesignerUI = { mount(root, embedded) {
     return s;
   }
 
+  /** Outline the painted body and only the details that protrude from it, in symbol coordinates. */
+  function drawOutlines() {
+    const selected = new Set(ed.sel.filter((key) => key.startsWith('c:')).map((key) => key.slice(2)));
+    const port = selectedTankPort();
+    if (port) selected.add(port.id);
+    if (!selected.size) return;
+    let s = '';
+    const fromScreen = svg.getScreenCTM()?.inverse();
+    if (!fromScreen) return;
+    for (const g of svg.querySelectorAll('[data-outlined]')) {
+      if (!selected.has(g.dataset.outlined)) continue;
+      const body = g.querySelector('[data-outline="body"]');
+      if (!body) continue;
+      const intoBody = body.getScreenCTM().inverse();
+      for (const el of g.querySelectorAll('[data-outline]')) {
+        const { x, y, width: w, height: h } = el.getBBox();
+        const screen = el.getScreenCTM(), relative = intoBody.multiply(screen);
+        if (el !== body && [x, x + w].every((u) => [y, y + h].every((v) => body.isPointInFill(new DOMPoint(u, v).matrixTransform(relative))))) continue;
+        const rx = el.rx?.baseVal.value ?? (el.localName === 'circle' ? w / 2 : 0);
+        const ry = el.hasAttribute('ry') ? +el.getAttribute('ry') : rx;
+        const pad = px(2) + (el.localName === 'line' || el.localName === 'path' ? (+el.getAttribute('stroke-width') || 0) / 2 : 0);
+        const { a, b, c, d, e, f } = fromScreen.multiply(screen);
+        s += `<rect class="sel" transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})" x="${x - pad}" y="${y - pad}" width="${w + 2 * pad}" height="${h + 2 * pad}" rx="${rx + pad}" ry="${ry + pad}" stroke-width="${px(2)}"/>`;
+      }
+    }
+    svg.querySelector('.shape-outlines').innerHTML = s;
+  }
+
   function portLayer(comps) {
-    const conn = ed.connections();
+    const conn = ed.connections(), selected = selectedTankPort();
     const wiring = gesture && (gesture.type === 'connect' || gesture.type === 'end');
     let s = '';
     for (const c of comps) {
-      for (const port of D.portList(c)) {
+      for (const port of ed.portsOf(c)) {
+        const tank = c.type === 'tank' && HC.tankConnection(port.name, c.props?.ports);
+        if (tank) {
+          const on = port.ref === selected?.ref;
+          const [x, y] = port.point;
+          const label = test.resolve(tank.label);
+          s += `<g class="h-nozzle" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, { ...tank, label }, Math.max(1, px(0.75)))}<title>${esc(label || port.name)}: drag to move; select for properties and wiring</title></g>`;
+          if (on) {
+            s += `<circle class="sel-nozzle" cx="${x}" cy="${y}" r="${px(8)}" stroke-width="${px(1.5)}"/>`;
+            const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[port.dir];
+            s += connectHandle(x, y, x + dx * px(25) - dy * px(14), y + dy * px(25) + dx * px(14), port.ref);
+          }
+          continue;
+        }
         const n = conn.get(port.ref) || 0;
         if (n && !wiring && !ed.sel.includes(`c:${c.id}`)) continue; // connected ports show while wiring or selected
         const cls = n ? 'pc' : port.optional ? 'pq' : 'po';
@@ -1677,10 +1868,14 @@ window.HPDesignerUI = { mount(root, embedded) {
   function junctionHandle() {
     const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
     if (!c || c.type !== 'junction' || !isNum(c.x) || !isNum(c.y)) return '';
-    const [hx, hy] = [c.x + px(24), c.y - px(24)], a = px(4.5);
-    return `<line class="h-link-stem" x1="${c.x}" y1="${c.y}" x2="${hx}" y2="${hy}" stroke-width="${px(1.5)}"/>`
-      + `<g data-h="link" data-k="${esc(c.id)}" class="h-link"><circle cx="${hx}" cy="${hy}" r="${px(10)}" stroke-width="${px(2)}"/>`
-      + `<path d="M${hx - a} ${hy}H${hx + a}M${hx} ${hy - a}V${hy + a}" stroke-width="${px(2)}"/><title>Drag to start a pipe from this junction</title></g>`;
+    return connectHandle(c.x, c.y, c.x + px(24), c.y - px(24), `${c.id}.port`);
+  }
+
+  function connectHandle(x, y, hx, hy, ref) {
+    const a = px(4.5);
+    return `<line class="h-link-stem" x1="${x}" y1="${y}" x2="${hx}" y2="${hy}" stroke-width="${px(1.5)}"/>`
+      + `<g data-h="link" data-k="${esc(ref)}" class="h-link"><circle cx="${hx}" cy="${hy}" r="${px(10)}" stroke-width="${px(2)}"/>`
+      + `<path d="M${hx - a} ${hy}H${hx + a}M${hx} ${hy - a}V${hy + a}" stroke-width="${px(2)}"/><title>Drag to start a pipe</title></g>`;
   }
 
   function overlay() {
@@ -1689,7 +1884,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       const r = rectOf(gesture.start, gesture.cur);
       return `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" stroke-width="${px(1)}"/>`;
     }
-    if (gesture.type !== 'connect' && gesture.type !== 'end') return '';
+    if ((gesture.type !== 'connect' && gesture.type !== 'end') || (gesture.selectOnClick && !gesture.started)) return '';
     const from = ed.resolveRef(gesture.anchor);
     if (!from) return '';
     const to = gesture.target ? { point: gesture.target.point, dir: gesture.target.ref ? ed.resolveRef(gesture.target.ref)?.dir : null } : { point: gesture.cur, dir: null };
@@ -1707,6 +1902,15 @@ window.HPDesignerUI = { mount(root, embedded) {
     return t && t.drawing !== ed.drawingId && ed.drawingOf(t.drawing) ? t.id : null;
   }
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
+  function selectedTankPort() { return ed.sel.length === 1 && ed.sel[0].startsWith('tp:') ? ed.tankPort(ed.sel[0].slice(3)) : null; }
+  function selectTankPort(ref) {
+    if (!ref) return;
+    if (!selectedTankPort()) $('props').parentElement.scrollTop = 0;
+    ed.sel = [`tp:${ref}`];
+  }
+  const portPrecision = () => view.precision ?? 3;
+  function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
+  const editsInGesture = (g) => ['move', 'via', 'seg', 'sensor', 'tank-port'].includes(g.type);
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -1720,33 +1924,27 @@ window.HPDesignerUI = { mount(root, embedded) {
     return [q.x, q.y];
   }
 
-  /** What a pointer at p would grab in edit mode (port, tank side, component, pipe). */
-  function pick(p, alt = false) {
-    const r = px(HIT);
-    const port = ed.portAt(p, r);
-    if (port && !port.ref.includes('@')) {
-      const c = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
-      if (c && c.type === 'junction' && !alt) return { kind: 'comp', c };
+  function componentAt(p, target) {
+    const id = target.closest?.('[data-outline]')?.closest('[data-outlined]')?.dataset.outlined;
+    return ed.componentAt(p, 0, (c) => outlined(c) ? c.id === id : undefined);
+  }
+
+  /** A free tank edge starts a pipe on drag, but clicks still select the tank. */
+  function pick(p, target, alt = false) {
+    const c = componentAt(p, target);
+    const port = ed.portAt(p, px(HIT), undefined, { discrete: true, nozzles: false });
+    const pipe = !c || c.type === 'housing' ? ed.pipeAt(p, px(7)) : null;
+    if (port && (alt || !pipe || port.d <= px(5) || port.d <= pipe.dist)) {
+      const owner = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
+      if (owner?.type === 'junction' && !alt) return { kind: 'comp', c: owner };
       return { kind: 'port', ref: port.ref, point: port.point };
     }
-    // tank sides: only near the edge, so the body itself still moves the tank
-    for (let k = ed.components.length - 1; k >= 0; k--) {
-      const c = ed.components[k];
-      if (!isObj(c) || c.type !== 'tank') continue;
-      const b = D.tankBody(c);
-      if (!b) continue;
-      const nearX = Math.min(Math.abs(p[0] - b.x), Math.abs(p[0] - b.x - b.w)), nearY = Math.min(Math.abs(p[1] - b.y), Math.abs(p[1] - b.y - b.h));
-      const within = p[0] > b.x - r && p[0] < b.x + b.w + r && p[1] > b.y - r && p[1] < b.y + b.h + r;
-      if (within && Math.min(nearX, nearY) < px(7)) {
-        const ref = ed.tankSideRef(c, p);
-        return { kind: 'port', ref, point: ed.resolveRef(ref).point };
-      }
-    }
-    const c = ed.componentAt(p);
-    if (c) return { kind: 'comp', c };
-    const pipe = ed.pipeAt(p, px(7));
     if (pipe) return { kind: 'pipe', i: pipe.i };
-    return null;
+    if (c?.type === 'tank' && target.matches?.('[data-outline="body"]')) {
+      const edge = ed.tankSideAt(p, px(6));
+      if (edge?.c === c) return { kind: 'port', ...edge };
+    }
+    return c ? { kind: 'comp', c } : null;
   }
 
   /** Drop target for a pipe end: a port (or tank side), else a pipe to tee into. */
@@ -1764,7 +1962,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   svg.addEventListener('pointerdown', (ev) => {
     pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
     if (pointers.size === 2) { // pinch to zoom
-      if (gesture && gesture.type !== 'pan') ed.cancelGesture();
+      if (gesture) cancelEdit(gesture);
       const [a, b] = [...pointers.values()];
       gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: view.zoom };
       return;
@@ -1774,7 +1972,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     capture(svg, ev.pointerId);
     const p = toLayout(ev);
     if (view.mode === 'test') {
-      const c = ed.componentAt(p);
+      const c = componentAt(p, ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
@@ -1789,8 +1987,17 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const handle = ev.target.closest && ev.target.closest('[data-h]');
+    if (handle?.dataset.h === 'tank-port') {
+      const ref = handle.dataset.k, port = ed.resolveRef(ref);
+      if (!port) return;
+      selectTankPort(ref);
+      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, target: null }
+        : { type: 'tank-port', ref, original: ref, start: p, at: port.point, started: false };
+      schedule();
+      return;
+    }
     if (handle && handle.dataset.h === 'link') {
-      gesture = { type: 'connect', anchor: `${handle.dataset.k}.port`, cur: p, target: null };
+      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, target: null };
       schedule();
       return;
     }
@@ -1816,15 +2023,15 @@ window.HPDesignerUI = { mount(root, embedded) {
       }
       return;
     }
-    const hit = pick(p, ev.altKey);
+    const hit = pick(p, ev.target, ev.altKey);
     if (hit && hit.kind === 'port') {
-      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null };
+      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id };
       schedule();
       return;
     }
     if (hit && hit.kind === 'comp') {
       const key = `c:${hit.c.id}`;
-      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key];
+      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key];
       else if (!ed.sel.includes(key)) ed.sel = [key];
       const ids = [hit.c.id, ...ed.sel.filter((x) => x.startsWith('c:') && x !== key).map((x) => x.slice(2))];
       ed.beginGesture();
@@ -1834,7 +2041,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     }
     if (hit && hit.kind === 'pipe') {
       const key = `p:${hit.i}`;
-      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key]) : [key];
+      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
       schedule();
       return;
     }
@@ -1850,7 +2057,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
     const p = toLayout(ev);
     $('pos').textContent = `${Math.round(p[0])}, ${Math.round(p[1])}`;
-    if (!gesture) { updateHover(p, ev.altKey); return; }
+    if (!gesture) { updateHover(p, ev.target, ev.altKey); return; }
     const g = gesture;
     if (g.type === 'pinch') {
       if (pointers.size < 2) return;
@@ -1890,7 +2097,22 @@ window.HPDesignerUI = { mount(root, embedded) {
       }
       const f = ed.dragSensor(g.id, g.key, g.y0 + p[1] - g.start[1], { snap: view.snap });
       if (f != null) hint(`${g.key} sensor at ${f.toFixed(3)} of the tank height`);
+    } else if (g.type === 'tank-port') {
+      const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
+      if (!g.started) {
+        if (Math.hypot(dx, dy) < px(4)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
+      g.ref = ed.dragTankPort(g.ref, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap, precision: portPrecision() }) || g.ref;
+      selectTankPort(g.ref);
+      const port = ed.tankPort(g.ref);
+      if (port) hint(`${port.side} · ${port.at.toFixed(portPrecision())}`);
     } else if (g.type === 'connect' || g.type === 'end') {
+      if (g.selectOnClick && !g.started) {
+        if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
+        g.started = true;
+      }
       g.cur = p;
       g.target = dropTarget(p, g.anchor);
       if (g.target && g.target.ref === g.anchor) g.target = null;
@@ -1904,13 +2126,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (!g) return;
     if (g.type === 'pinch') { if (pointers.size < 2) gesture = null; return; }
     gesture = null;
-    if (cancelled) { if (['move', 'via', 'seg', 'sensor'].includes(g.type)) ed.cancelGesture(); schedule(); return; }
+    if (cancelled) { cancelEdit(g); schedule(); return; }
     if (g.type === 'move') {
       ed.endGesture();
       if (!g.moved && !g.shift) ed.sel = [g.key];
-    } else if ((g.type === 'via' || g.type === 'seg' || g.type === 'sensor') && g.started) ed.endGesture();
+    } else if (editsInGesture(g) && g.started) ed.endGesture();
     else if (g.type === 'connect') {
-      if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
+      if (g.selectOnClick && !g.started) ed.sel = [`c:${g.selectOnClick}`];
+      else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
       else flash('Drop the pipe on a port, a tank side or another pipe.');
     } else if (g.type === 'end') {
@@ -1918,26 +2141,33 @@ window.HPDesignerUI = { mount(root, embedded) {
     } else if (g.type === 'marquee') {
       const r = rectOf(g.start, g.cur);
       const inside = (b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
-      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : D.bbox(c))).map((c) => `c:${c.id}`);
-      ed.sel = [...new Set([...ed.sel, ...keys])];
+      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : (c.type === 'tank' && D.tankBody(c)) || D.bbox(c))).map((c) => `c:${c.id}`);
+      ed.sel = [...new Set([...withoutTankPort(), ...keys])];
     }
     schedule();
   }
   svg.addEventListener('pointerup', (ev) => finish(ev, false));
   svg.addEventListener('pointercancel', (ev) => finish(ev, true));
 
-  function updateHover(p, alt) {
+  function cancelEdit(g) {
+    if (editsInGesture(g)) ed.cancelGesture();
+    if (g.type === 'tank-port') selectTankPort(g.original);
+  }
+
+  function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
-      const c = ed.componentAt(p), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
+      const c = componentAt(p, targetEl), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
       svg.style.cursor = slot || target ? 'pointer' : 'grab';
       hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover && hover.kind === 'port' ? hover.ref : null;
-    hover = pick(p, alt);
+    const nozzle = targetEl.closest?.('[data-h="tank-port"]');
+    hover = nozzle ? { kind: 'tank-port' } : pick(p, targetEl, alt);
     const k = hover && hover.kind;
-    svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
-    hint(k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
+    svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' || k === 'tank-port' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
+    hint(k === 'tank-port' ? 'Click for port properties; drag to move, or Alt+drag to wire.'
+      : k === 'port' ? `${hover.ref}: drag to another port, a tank side or a pipe to connect.`
       : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.sensorHandles(hover.c).length ? '; select it to drag its sensors up or down' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
@@ -2092,7 +2322,7 @@ window.HPDesignerUI = { mount(root, embedded) {
    * the field has focus) call step(from, dir, pixel): one grid unit, or 1 px in pixel mode or
    * with Alt held. from is the typed number, or undefined to step the stored value.
    */
-  function stepper(label, value, commit, step, { def, note = '', noteTip = '' } = {}) {
+  function stepper(label, value, commit, step, { def, note = '', noteTip = '', display = value } = {}) {
     const k = `f${fieldNo++}`, id = `in-${k}`;
     const typed = (el) => { const s = el.value.trim(); return s === '' ? undefined : Number(s.replace(',', '.')); };
     handlers.set(k, (el) => {
@@ -2102,12 +2332,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     });
     steps.set(k, (el, dir, alt) => {
       const n = typed(el);
-      step(isNum(n) && !(isNum(value) && n === value) ? n : undefined, dir, view.pxSteps || alt);
+      step(isNum(n) && n !== display ? n : undefined, dir, view.pxSteps || alt);
     });
     const tip = view.pxSteps ? 'Steps by 1 px (switch to grid steps above)' : `Steps by one grid unit (${view.grid}); hold Alt for 1 px`;
     const ph = value !== undefined && !isNum(value) ? fmtValue(value) : isNum(def) ? `${def} (default)` : '';
     return `<div class="f"><label for="${id}" title="${esc(label)}">${esc(label)}</label><span class="stepper" title="${esc(tip)}">`
-      + `<input type="text" inputmode="decimal" id="${id}" data-k="${k}" data-step="${k}" value="${isNum(value) ? value : ''}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false">`
+      + `<input type="text" inputmode="decimal" id="${id}" data-k="${k}" data-step="${k}" value="${isNum(display) ? display : ''}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false">`
       + `<button type="button" data-step="${k}" data-dir="-1" tabindex="-1" aria-label="Step down">−</button><button type="button" data-step="${k}" data-dir="1" tabindex="-1" aria-label="Step up">+</button>`
       + `${note ? `<span class="unit" title="${esc(noteTip)}">${esc(note)}</span>` : ''}</span></div>`;
   }
@@ -2154,12 +2384,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     handlers.clear(); actions.clear(); steps.clear(); fieldNo = 0;
     const slots = [...test.slots.keys()].sort();
     $('dl-slots').innerHTML = slots.map((s) => `<option value="$${esc(s)}">`).join('');
-    $('dl-ports').innerHTML = ed.components.flatMap((c) => D.portList(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
+    $('dl-ports').innerHTML = ed.components.flatMap((c) => ed.portsOf(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
+    const port = selectedTankPort();
     let h;
     if (view.mode === 'test') h = testPanel();
     else if (!ed.sel.length) h = layoutPanel();
     else if (ed.sel.length > 1) h = multiPanel();
     else if (ed.sel[0].startsWith('c:')) h = componentPanel(ed.component(ed.sel[0].slice(2)));
+    else if (port) h = tankPortPanel(port);
     else h = pipePanel(+ed.sel[0].slice(2));
     $('props').innerHTML = h;
     if (focus) { const el = $(focus); if (el) el.focus(); }
@@ -2268,7 +2500,7 @@ ${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
+<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
@@ -2306,14 +2538,35 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
-    if (c.type === 'tank') h += tankExtras(c, props);
-    const ports = D.portList(c), conn = ed.connections();
+    const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
-      h += `<h4>Ports</h4><div class="ports">${ports.map((p) => `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`).join('')}</div>`;
-      if (c.type === 'tank') h += '<p class="help">Tank sides take connections anywhere: drag from or to the tank edge (<code>left@0.33</code> = 33 % down the left side).</p>';
+      h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
+        const tank = c.type === 'tank' && ed.tankPort(p.ref);
+        if (tank) return action(tank.label || `${tank.side} @ ${+tank.at.toFixed(portPrecision())}`, () => selectTankPort(p.ref));
+        return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
+      }).join('')}</div>`;
+      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => selectTankPort(ed.addTankPort(id)))}</div><p class="help">Click a nozzle for its properties or drag it to move. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe.</p>`;
     }
+    if (c.type === 'tank') h += tankExtras(c, props);
     if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return h;
+  }
+
+  function tankPortPanel(p) {
+    const precision = portPrecision(), set = (key) => (v) => selectTankPort(ed.editTankPort(p.ref, { [key]: v }, { precision }));
+    const back = () => { ed.sel = [`c:${p.id}`]; };
+    const horizontal = p.side === 'top' || p.side === 'bottom';
+    const connected = ed.connections().get(p.ref) || 0;
+    return `<h3>Tank port<small>${esc(p.name)}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(p.ref)) back(); }, 'danger') : ''}</div>`
+      + stepMode()
+      + field('Side', 'enum', p.side, (v) => { if (v) set('side')(v); else sideKey = ''; }, HC.TANK_SIDES)
+      + stepper('Position', p.at, (v) => {
+        if (!isNum(v) || v < 0 || v > 1) throw new Error('Position must be a fraction from 0 to 1.');
+        set('at')(v);
+      }, (from, dir, pixel) => selectTankPort(ed.stepTankPort(p.ref, dir, { pixel, from, grid: view.grid, precision })),
+      { display: +p.at.toFixed(precision), note: offsetNote(p.spec, p.at), noteTip: horizontal ? 'From the left end of the side' : 'From the top of the side' })
+      + field('Label', 'text', p.label, set('label')) + field('Flow arrow', 'enum', p.direction, set('direction'), ['in', 'out'])
+      + `<p class="help">Position is a fraction measured from the ${horizontal ? 'left' : 'top'}. The arrow is visual only. Drag the + handle to start a pipe.${connected ? ` Connected to ${connected} ${connected === 1 ? 'pipe' : 'pipes'}.` : ''}</p>`;
   }
 
   /** Slot names in binding values ("$slot", { "$": "slot", ... }, nested). */
@@ -2397,13 +2650,16 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     else {
       h += field('from', 'ports', p.from, set('from'));
       h += field('to', 'ports', p.to, set('to'));
-      const sides = ['from', 'to'].map((end) => [end, ed.sideEnd(i, end)]).filter(([, s]) => s);
+      const sides = ['from', 'to'].map((end) => [end, ed.tankPort(p[end])]).filter(([, s]) => s);
       if (sides.length) h += stepMode();
       for (const [end, s] of sides) {
-        h += stepper(`${end} position`, s.f, (v) => {
+        const precision = portPrecision();
+        h += stepper(`${end} position`, s.at, (v) => {
           if (!isNum(v) || v < 0 || v > 1) throw new Error('A tank side position is a fraction from 0 to 1.');
-          ed.setSideEnd(i, end, v);
-        }, (from, dir, pixel) => ed.stepSideEnd(i, end, dir, { pixel, from, grid: view.grid }), { note: offsetNote(s.spec, s.f), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+          ed.editTankPort(s.ref, { at: v }, { precision });
+        }, (from, dir, pixel) => ed.stepTankPort(s.ref, dir, { pixel, from, grid: view.grid, precision }),
+        { display: +s.at.toFixed(precision), note: offsetNote(s.spec, s.at), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+        h += `<div class="acts">${action(`Edit ${end} tank port`, () => selectTankPort(p[end]))}</div>`;
       }
     }
     h += field('kind', 'enum', p.kind ?? 'pipe', set('kind'), ['pipe', 'water', 'wire']);
@@ -2810,8 +3066,16 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
     else if (mod) handled = false;
-    else if (key === 'delete' || key === 'backspace') ed.deleteSelection();
-    else if (key === 'escape') { if (gesture) { if (['move', 'via', 'seg', 'sensor'].includes(gesture.type)) ed.cancelGesture(); gesture = null; } else ed.sel = []; } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
+    else if (key === 'delete' || key === 'backspace') {
+      const p = selectedTankPort();
+      if (!p) ed.deleteSelection();
+      else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
+      else flash('Disconnect the pipes before removing this port.', true);
+    } else if (key === 'escape') {
+      const p = selectedTankPort();
+      if (gesture) { cancelEdit(gesture); gesture = null; }
+      else ed.sel = p ? [`c:${p.id}`] : [];
+    } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
     else if (key === 'm') comps.forEach((id) => ed.mirror(id));
     else if (key === 't') setMode(view.mode === 'test' ? 'edit' : 'test');
     else if (ev.key.startsWith('Arrow') && comps.length) {
@@ -2845,7 +3109,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   return {
     load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
     cancelGesture() {
-      if (gesture) { ed.cancelGesture(); gesture = null; pointers.clear(); schedule(); }
+      if (gesture) { cancelEdit(gesture); gesture = null; pointers.clear(); schedule(); }
     },
   };
 } };
@@ -2853,7 +3117,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 /* Host the same designer as dist/designer.html, with Home Assistant as its file store. */
 (function (root) {
   'use strict';
-  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .port{stroke:#0b0e12;stroke-width:1}\n#canvas .port.po{fill:var(--warn)} #canvas .port.pq{fill:#5b6573} #canvas .port.pc{fill:#9aa6b5;opacity:.65}\n#canvas .port.hot,#canvas .hotmark{fill:var(--acc);opacity:1}\n#canvas .sel{fill:none;stroke:var(--acc);stroke-dasharray:6 4;pointer-events:none}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:none;stroke:#fff;cursor:crosshair}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n.test #canvas .comp.ctl{cursor:pointer}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
+  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .port{stroke:#0b0e12;stroke-width:1}\n#canvas .port.po{fill:var(--warn)} #canvas .port.pq{fill:#5b6573} #canvas .port.pc{fill:#9aa6b5;opacity:.65}\n#canvas .port.hot,#canvas .hotmark{fill:var(--acc);opacity:1;pointer-events:none}\n#canvas [data-outlined] [data-outline]{pointer-events:visiblePainted}\n#canvas .h-nozzle{cursor:move} #canvas .h-nozzle text{pointer-events:none}\n#canvas .sel-nozzle{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .sel{fill:none;stroke:var(--acc);stroke-dasharray:6 4;pointer-events:none}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:none;stroke:#fff;cursor:crosshair}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n.test #canvas .comp.ctl{cursor:pointer}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
   const drafts = new Map();
   const errorText = (err) => err?.message || err?.code || String(err);
   const keyFor = (panel) => panel.hass.user.id || panel.hass.user.name || 'admin';

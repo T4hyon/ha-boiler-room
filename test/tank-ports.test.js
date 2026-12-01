@@ -1,0 +1,124 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+globalThis.HTMLElement = class {};
+globalThis.customElements = { get: () => true };
+require('../src/components.js');
+require('../src/panel-core.js');
+require('../src/designer-model.js');
+const { HC, HPDesigner: { Editor }, HeatingPanelLib: Lib } = globalThis;
+
+function drawing() {
+  return {
+    version: 1, width: 650, height: 480,
+    components: [
+      { id: 'buffer', type: 'tank', x: 200, y: 80, props: { coils: [{ y: 0.6 }], heater: {} } },
+      { id: 'j1', type: 'junction', x: 100, y: 180 },
+      { id: 'j2', type: 'junction', x: 80, y: 220 },
+      { id: 'j3', type: 'junction', x: 300, y: 15 },
+    ],
+    pipes: [
+      { from: 'j1.port', to: 'buffer.left@0.33' },
+      { from: 'buffer.left@.330', to: 'j2.port' },
+      { from: 'buffer.top@0.5', to: 'j3.port' },
+      { pts: [[388, 150], [388, 340]] },
+      { pts: [[100, 180], [60, 180]] },
+      { pts: [[80, 220], [40, 220]] },
+      { pts: [[300, 15], [300, 0]] },
+    ],
+  };
+}
+
+const endAt = (ed, i, ref) => {
+  const end = ed.pipes[i].to === ref ? ed.route(i).at(-1) : ed.route(i)[0];
+  assert.deepEqual(end, ed.resolveRef(ref).point);
+};
+
+test('tank hit testing leaves empty corners and gutters available for pipes', () => {
+  const ed = new Editor(drawing());
+  assert.equal(ed.componentAt([305, 95]).id, 'buffer');
+  assert.equal(ed.componentAt([235, 95]), null, 'rounded corner is outside the tank');
+  assert.equal(ed.tankSideAt([235, 95], 6), null, 'no phantom port at the square corner');
+  assert.equal(ed.componentAt([388, 230]), null, 'inside the old viewBox, outside the body');
+  assert.equal(ed.pipeAt([388, 230], 4).i, 3);
+  assert.equal(ed.tankSideAt([378, 200], 6).ref, 'buffer.right@0.366666666667');
+});
+
+test('import preserves legacy nozzles; annotating one retains its position and every attachment', () => {
+  const original = drawing(), ed = new Editor(original), c = ed.component('buffer');
+  assert.deepEqual(ed.layout(), original);
+  assert.ok(ed.portsOf(c).some((q) => q.ref === 'buffer.left@0.33'));
+  assert.ok(ed.portsOf(c).some((q) => q.ref === 'buffer.top@0.5'));
+  const at = ed.resolveRef('buffer.left@0.33');
+  const ref = ed.editTankPort('buffer.left@0.33', { label: 'Vorlauf', direction: 'out' });
+  assert.equal(ref, 'buffer.port.p1');
+  assert.equal(ed.pipes[0].to, ref);
+  assert.equal(ed.pipes[1].from, ref, 'equivalent fractional spelling follows the same nozzle');
+  assert.equal(ed.pipes[2].from, 'buffer.top@0.5');
+  assert.deepEqual(ed.resolveRef(ref), at);
+  assert.deepEqual(ed.getProp('buffer', 'ports.p1'), { side: 'left', at: 0.33, label: 'Vorlauf', direction: 'out' });
+  assert.equal(ed.removeTankPort(ref), false, 'a connected port cannot be deleted');
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), original);
+  assert.ok(ed.redo());
+  assert.equal(ed.pipes[0].to, ref);
+});
+
+test('dragging across a shoulder changes side, reroutes attached pipes and supports undo/cancel', () => {
+  const ed = new Editor(drawing());
+  ed.beginGesture();
+  const ref = ed.dragTankPort('buffer.left@0.33', [231, 210]);
+  assert.equal(ed.tankPort(ref).at, 0.4);
+  assert.equal(ed.dragTankPort(ref, [270, 95]), ref);
+  assert.equal(ed.tankPort(ref).side, 'top');
+  assert.equal(ed.tankPort(ref).at, 0.267);
+  assert.equal(ed.resolveRef(ref).dir, 'up');
+  assert.ok(ed.resolveRef(ref).point[1] > 90, 'port is on the rounded shoulder rather than the bounding box');
+  assert.ok(Math.abs(ed.resolveRef(ref).point[0] - 270) < 0.1, 'snapped to the grid within fractional precision');
+  endAt(ed, 0, ref);
+  endAt(ed, 1, ref);
+  ed.endGesture();
+  const exported = ed.layout();
+  assert.deepEqual(Lib.prepareDrawing(exported).errors, []);
+  assert.equal(new Editor(exported).tankPort(ref).side, 'top');
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), drawing());
+  assert.equal(ed.canUndo, false, 'the whole drag was one undo step');
+  assert.ok(ed.redo());
+  ed.beginGesture();
+  ed.dragTankPort(ref, [378, 250]);
+  ed.cancelGesture();
+  assert.deepEqual(ed.layout(), exported);
+});
+
+test('named ports support the steppers, manual fractions, and removal when unused', () => {
+  const ed = new Editor(drawing());
+  const ref = ed.addTankPort('buffer', { side: 'right', at: 0.333 });
+  assert.equal(ed.stepTankPort(ref, 1), ref);
+  assert.equal(ed.tankPort(ref).at, 0.367, 'step past the current snapped line despite fraction rounding');
+  ed.editTankPort(ref, { side: 'bottom', at: 0.64172 }, { precision: 4 });
+  assert.deepEqual(ed.getProp('buffer', 'ports.p1'), { side: 'bottom', at: 0.6417 });
+  assert.equal(ed.resolveRef(ref).dir, 'down');
+  assert.equal(ed.editTankPort(ref, { at: 2 }), null);
+  assert.equal(ed.removeTankPort(ref), true);
+  assert.equal(ed.getProp('buffer', 'ports'), undefined);
+});
+
+test('shared tank renderer shows named nozzles and optional escaped captions/arrows', () => {
+  const c = drawing().components[0];
+  c.props.ports = {
+    flow: { side: 'left', at: 0.33, label: '<Vorlauf & more>', direction: 'out' },
+    ret: { side: 'bottom', at: 0.5, direction: 'in' },
+    bad: { side: 'sideways', at: 1 },
+  };
+  assert.deepEqual(HC.resolvePort(c, 'port.flow'), HC.resolvePort(c, 'left@0.33'));
+  assert.deepEqual(HC.resolvePort(c, 'port.ret'), HC.resolvePort(c, 'bottom@0.5'));
+  assert.equal(HC.resolvePort(c, 'port.bad'), null);
+  assert.ok(HC.resolvePort(c, 'coil1.in'));
+  assert.ok(HC.resolvePort(c, 'heater'));
+  const art = HC.tank(c.props);
+  assert.match(art, /&lt;Vorlauf &amp; more&gt;/);
+  assert.match(art, /M-17 0H-7/);
+  assert.match(art, /M-7 0H-17/);
+});

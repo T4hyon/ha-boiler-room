@@ -123,7 +123,7 @@ test('wire ports create wires; tank sides connect at grid-aligned fractions', ()
   ed.addComponent('tank', 600, 100);
   const tank = ed.component('tank_1');
   const body = tankBody(tank);
-  assert.deepEqual(body, { x: 630, y: 110, w: 150, h: 300 });
+  assert.deepEqual(body, { x: 630, y: 110, w: 150, h: 300, rx: 64, ry: 64 });
   const ref = ed.tankSideRef(tank, [body.x + 3, 213]);
   assert.equal(ref, 'tank_1.left@0.333333333333');
   assert.deepEqual(ed.resolveRef(ref), { point: [630, 210], dir: 'left' });
