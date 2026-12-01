@@ -3,15 +3,23 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-01
 
 ### Added
 
+- Designer: visible tank nozzles can be dragged around the tank edge, with attached pipes
+  following. Optional labels and flow arrows also show in the panel. Existing layouts keep
+  their tank connections.
 - Designer: drag tank coils and the heating rod up or down on the drawing, or sideways
   across the tank to the other side, like sensors.
 - Designer: a *Precision* setting (decimal places, default 3) for tank heights and tank side
   positions shown in fields, pipe ends and hints. Grid positions stay exact; off-grid
-  positions are stored rounded to it.
+  drags and pixel steps use the selected precision.
+
+### Fixed
+
+- Designer: tanks and other symbols with oversized selection boxes now follow their visible
+  outlines, so nearby pipes can be selected.
 
 ## [0.4.0] - 2026-12-01
 
