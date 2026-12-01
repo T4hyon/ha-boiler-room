@@ -76,7 +76,7 @@ async def _async_register_panel(hass: HomeAssistant, title: str) -> None:
         module_url=f"{URL_BASE}/heating-panel.js?v={version}",
         sidebar_title=title,
         sidebar_icon="mdi:radiator",
-        config={"designer_url": f"{URL_BASE}/heating-panel-designer.js?v={VERSION}"},
+        config={"designer_url": f"{URL_BASE}/heating-panel-designer.js?v={version}"},
         require_admin=False,
     )
 

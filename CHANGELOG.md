@@ -11,6 +11,9 @@ All notable changes to Heating Panel are documented here. The format is based on
   optional bend points and explicit junctions. Coordinate-based pipes still work.
 - A standalone layout designer with a grouped component palette, adjustable grid steps,
   configurable tank sensors, and drag-to-connect pipes.
+- Home Assistant admins can open **Edit layout** and save directly in the Heating panel.
+  The editor loads on demand, checks for conflicting changes before saving, and backs up
+  the previous files.
 - Domestic water schematics with water sources, a check valve and a water meter.
 - Multiple views in one panel, with tabs, gates and tiles for navigation and a drawing
   library. The demo now includes Home, Heating and Water views.

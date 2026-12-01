@@ -214,7 +214,7 @@ _module(
 _module("homeassistant.helpers.storage", Store=Store)
 
 import custom_components.heating_panel as integration  # noqa: E402
-from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH, VERSION  # noqa: E402
+from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH  # noqa: E402
 
 
 class FakeConfigEntries:
@@ -352,13 +352,6 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         conn = FakeConnection()
         await self.hass.ws_commands[f"heating_panel/{command}"](self.hass, conn, {"id": 1, **msg})
         return conn.last_result
-
-    def test_panel_module_url_uses_manifest_version(self):
-        manifest = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))
-        self.assertEqual(
-            self.panel().config["_panel_custom"]["module_url"],
-            f"/heating_panel_static/heating-panel.js?v={manifest['version']}",
-        )
 
     async def test_partial_export_import_with_shared_drawings_and_missing_links(self):
         mgr = self.hass.data[DOMAIN]
@@ -570,10 +563,12 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("does not follow links", conn.errors[-1][2])
 
     async def test_the_panel_and_its_designer_are_separate_versioned_static_modules(self):
+        version = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))["version"]
+
         def served(url):
             path, _, query = url.partition("?")
             base, _, name = path.rpartition("/")
-            self.assertEqual(query, f"v={VERSION}")
+            self.assertEqual(query, f"v={version}")
             return Path(self.hass.static_paths[base], name)
 
         config = self.panel().config
