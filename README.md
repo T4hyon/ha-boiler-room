@@ -158,7 +158,8 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
 - **Panel settings** (cog icon, admins): switch the tab bar, gate links and tile links on
   or off. With the tab bar off, other tabs show a *Home › tab* breadcrumb. The settings are
   saved in `panel.json` and apply to all users. A plain layout has a single tab, so there
-  the window only explains how to make it a project.
+  the window explains how to make it a project instead of showing the switches. Both
+  offer [Export & import](#back-up-or-move-a-project-and-its-entity-links).
 
 `unit` of a gate or tile value: `°C`, `bar` and `W` follow the panel's display units (and
 `W` becomes `kW` from 1000 W). For a value bound to a `$slot`, the units the panel converts
