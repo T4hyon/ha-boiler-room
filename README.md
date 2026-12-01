@@ -240,8 +240,9 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
                                                                // defaults top 0.2, mid 0.5, bottom 0.82
   "coils": [ { "t": "$hp_flow", "active": "$hp_dhw" },          // 0, 1 or 2 coils; y/turns/pitch optional
              { "t": "$collector", "active": "$pump_solar", "side": "right" } ],
-  "heater": { "power": "$rod_power", "maxPower": 3000 }         // heating rod: "power" (W) -> ring fills by power,
+  "heater": { "power": "$rod_power", "maxPower": 3000 },        // heating rod: "power" (W) -> ring fills by power,
                                                                // or "on" (relay) -> solid green ring
+  "ports": { "flow": { "side": "left", "at": 0.33, "label": "Vorlauf", "direction": "out" } }
 }
 ```
 
@@ -281,18 +282,27 @@ coordinates in order, for example `"via": [[300, 195]]`.
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
 | `heatpump` | `flow`, `return`, `power` (wire, optional) |
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
-| `tank` | `left@0.33`/`right@0.33` (fraction of body height), `top@0.5`/`bottom@0.5` (fraction of body width), `coil1.in`/`coil1.out`, `coil2.in`/`coil2.out`, `heater` (wire, when fitted) |
+| `tank` | `port.flow` (named connection under `props.ports.flow`), `left@0.33`/`right@0.33` (fraction of body height), `top@0.5`/`bottom@0.5` (fraction of body width), `coil1.in`/`coil1.out`, `coil2.in`/`coil2.out`, `heater` (wire, when fitted) |
 | `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` (all wires, optional) |
 | `vessel` | `port` (bottom) |
 | `junction` | `port`, with no preferred direction |
 | `gate` | `port` on its blunt end, opposite `props.dir` (optional: a gate may stand alone) |
 | `badge`, `gauge`, `housing`, `tile` | No ports |
 
-Tank fractions run from 0 to 1, measured from the top for side ports and from the left for
-top/bottom ports. Coil ports follow the configured side and height of the coil in `props.coils`
-(first coil = `coil1`; `in` is the start, `out` the end). Use literal values, not entity
-bindings, for geometry that determines a port. `HC.ports` and `HC.resolvePort` in
-`src/components.js` define the attachment points.
+Tank fractions run from 0 to 1, measured from the top for left/right ports and from the
+left for top/bottom ports. Both named and inline fractional ports follow the rounded body.
+For named ports, choose a key starting with a letter, followed by letters, digits, `_` or `-`.
+Ports are static: use literal values for `side`, `at`, `label` and `direction`, not entity bindings.
+A pipe can use `buffer.port.flow` even if you later change `props.ports.flow.side` or `.at`.
+The optional `label` and `direction` (`"in"` or `"out"`, relative to the tank) appear at the
+nozzle in both the editor and the panel. They do not control pipe flow or routing.
+Existing references like `buffer.left@0.33` remain valid in layout version 1. Editing such a
+nozzle in the designer gives it a name and updates the pipes that share that connection.
+The panel draws a nozzle at every named port and at every inline side connection a pipe uses,
+one per position, the same as the designer.
+Coil ports still follow the configured side and height in `props.coils` (first coil = `coil1`;
+`in` is the start, `out` the end). Use literal values, not entity bindings, for geometry that
+determines a port. `HC.ports` and `HC.resolvePort` in `src/components.js` define the attachment points.
 
 For a tee or branch, add a component such as
 `{ "id": "return_tee", "type": "junction", "x": 680, "y": 800 }` and end each
@@ -380,8 +390,8 @@ Layout validation reports **errors** for dotted component ids, unknown port refe
 missing `from`/`to` endpoints, unroutable pipes, and junctions with fewer than two attached
 ends. It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
 `valve3` `B`. Optional ports are marked in `HC.ports`: power wires (`heatpump.power`,
-`pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, coils, heater) depend on
-the tank's geometry and are never required. The panel shows warnings in a yellow banner.
+`pv.out`/`pv.aux`, `regulator.left`/`right`). Tank ports (sides, named ports, coils, heater)
+depend on the tank's geometry and are never required. The panel shows warnings in a yellow banner.
 
 ## Layout designer
 
@@ -469,11 +479,14 @@ file ask first when the drawing has changes that you have not downloaded or copi
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
    - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
+     Tanks, expansion vessels, radiators and heat exchangers are selected by their visible
+     shapes, so pipes next to them can still be clicked.
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
      the edge of a tank to connect at that height (`buffer.left@0.33`). Drop on a pipe to
      add a junction (tee) there; the two halves keep the pipe's route until you move one of
-     their ends. Dragging a junction moves it. To start a pipe from a junction, select it and
-     drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag the junction.
+     their ends. To start a pipe from a junction or an existing tank nozzle, select it and
+     drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag it. To make a new
+     tank connection directly, drag from an empty part of the tank edge.
    - Select a pipe to steer it. Drag a ◆ on a segment to add a bend (`via`), drag a ● to
      move a bend, and double-tap it to remove it. Drag an end ring to reconnect that end.
    - Dragging a housing also moves the parts and bends inside its frame.
@@ -492,6 +505,12 @@ file ask first when the drawing has changes that you have not downloaded or copi
      The note next to a fraction field shows the distance in drawing units. Switch *steps*
      to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold
      <kbd>Alt</kbd> for a single 1 px step. You can still type any value; a decimal comma works too.
+   - Tank ports: click a nozzle or choose it under *Ports* to change its side, position,
+     label or flow arrow. Use *Add port* to place a new nozzle without wiring it first.
+     Drag a nozzle around the tank edge to move it; attached pipes follow. With *Snap* on,
+     drags and grid steps keep the nozzle exactly on a grid line, so straight pipes stay
+     straight. Port fractions use the toolbar’s *Precision* setting described below.
+     To remove a named port, disconnect its pipes first.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
      style) up or down on the drawing; it snaps to the grid unless *Snap* is off.
@@ -501,7 +520,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
      side; a straight up or down drag keeps its side. Grab the port dot or the tank edge
      instead to start a pipe there. The fields in the side panel update when you release it.
    - *Precision* in the toolbar (1–6, default 3) sets the decimal places used to show
-     fractions (tank heights and tank side positions) in fields, pipe ends such as
+     fractions (tank heights and tank port positions) in fields, pipe ends such as
      `buffer.left@0.333`, and hints. Only the display is rounded: positions on the grid keep
      their exact fraction, so ports and pipes stay on the grid (hover a field to see the
      stored value). Positions off the grid (*1 px* steps, <kbd>Alt</kbd>, or *Snap* off) are

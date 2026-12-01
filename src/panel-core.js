@@ -284,6 +284,13 @@
     }
     return x;
   }
+  /** A tank's ports are static geometry and labels, never bindings. */
+  const staticProp = (c, key) => c.type === 'tank' && key === 'ports';
+  /** Props of a component with bindings resolved, except static ones. */
+  function resolveProps(c, val) {
+    const props = isObj(c.props) ? c.props : {};
+    return Object.fromEntries(Object.entries(props).map(([k, v]) => [k, staticProp(c, k) ? v : resolveBinding(v, val)]));
+  }
 
   // ---------------------------------------------------------------- units
   // Internally everything is °C, bar, W and metres; HC.setUnits() decides what is displayed.
@@ -422,6 +429,7 @@
       const own = (id) => (project ? `${drawingId}.${id}` : id);
       const comps = Array.isArray(D.components) ? D.components.filter(isObj) : [];
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
+        if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
         const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
@@ -1057,8 +1065,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     }
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c) {
-      const p = this._r(c.props || {});
-      if (!LINK_TYPES.includes(c.type) || !isObj(p)) return p;
+      const p = resolveProps(c, (key) => this._val(key));
+      if (c.type === 'tank') p.connected = [...(HC.tankSideRefs(this._drawing.pipes).get(c.id) || [])];
+      if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
       p.link = !!this._linkOf(c);
@@ -1406,7 +1415,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
-    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding,
+    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps,
     isProject, drawingsOf, waterValue, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

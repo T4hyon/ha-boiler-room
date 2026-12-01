@@ -265,7 +265,51 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
   const TANK_X = 30, TANK_Y = 10;
   const TANK_W = 150, TANK_H = 300;
   const HEATER_OFFSET = 16;
-  const tankRadius = (w) => Math.min(w / 2 - 6, 64);
+  function tankBody({ w = TANK_W, h = TANK_H } = {}) {
+    if (!num(w) || !num(h) || w <= 0 || h <= 0) return null;
+    const rx = Math.max(0, Math.min(w / 2 - 6, 64));
+    return { x: TANK_X, y: TANK_Y, w, h, rx, ry: Math.min(rx, h / 2) };
+  }
+  const TANK_SIDES = ['left', 'right', 'top', 'bottom'];
+  const TANK_PORT_ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+  const LEGACY_TANK_PORT = /^(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/;
+
+  /** A water connection (not a coil or heater). Legacy refs have no separate definition. */
+  function tankConnection(name, ports) {
+    if (typeof name !== 'string') return null;
+    const legacy = LEGACY_TANK_PORT.exec(name);
+    if (legacy) return +legacy[2] <= 1 ? { side: legacy[1], at: +legacy[2] } : null;
+    const id = name.startsWith('port.') ? name.slice(5) : '';
+    const p = TANK_PORT_ID.test(id) && ports && Object.hasOwn(ports, id) ? ports[id] : null;
+    return p && TANK_SIDES.includes(p.side) && num(p.at) && p.at >= 0 && p.at <= 1 ? p : null;
+  }
+
+  /** Inline side connections ("left@0.33") that pipes attach to, as component id -> Set of names. */
+  function tankSideRefs(pipes) {
+    const byTank = new Map();
+    for (const p of Array.isArray(pipes) ? pipes : []) for (const ref of [p?.from, p?.to]) {
+      if (typeof ref !== 'string') continue;
+      const dot = ref.indexOf('.'), id = ref.slice(0, dot), name = ref.slice(dot + 1);
+      if (dot < 1 || !tankConnection(name)) continue;
+      if (!byTank.has(id)) byTank.set(id, new Set());
+      byTank.get(id).add(name);
+    }
+    return byTank;
+  }
+
+  /** Draw the nozzle inward from the pipe attachment, keeping existing routes on the outline. */
+  function tankNozzle({ point: [x, y], dir }, { label, direction } = {}, scale = 1) {
+    const angle = { right: 0, down: 90, left: 180, up: 270 }[dir];
+    // Offset the caption from the attached pipe, outside the body and its readings.
+    const left = angle === 180;
+    const arrow = direction === 'out' ? 'M-17 0H-7m-4 -3 4 3-4 3' : direction === 'in' ? 'M-7 0H-17m4 -3-4 3 4 3' : '';
+    return `<g transform="translate(${x} ${y}) scale(${scale})">
+<g transform="rotate(${angle})">
+<rect x="-9" y="-3" width="9" height="6" rx="1" fill="#6b7480" stroke="#141a22"/>
+<rect x="-3" y="-5.5" width="4" height="11" rx="1" fill="#d5dce5" stroke="#141a22"/>
+${arrow ? `<path d="${arrow}" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` : ''}</g>
+${typeof label === 'string' && label ? `<text x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
+  }
   const SENSOR_POS = { top: 0.2, mid: 0.5, bottom: 0.82 };
   const HEATER_Y = 0.42;
   const heaterHeight = (h, heater) => TANK_Y + h * (heater.y ?? HEATER_Y);
@@ -302,11 +346,13 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
    *  coils:      0–2 (or more) [{ y, turns, pitch, side: 'left'|'right', t, active }]; y/turns/pitch default sensibly
    *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
+   *  ports:      named water connections { id: { side, at, label, direction } }, each drawn as a nozzle
+   *  connected:  render-only: inline side connections pipes use (["left@0.33"]), also drawn as nozzles
    */
   function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
-    coils = [], heater, showTemps } = {}) {
+    coils = [], heater, showTemps, ports, connected } = {}) {
     const g = uid('tk');
-    const X = TANK_X, Y = TANK_Y, rx = tankRadius(w);
+    const X = TANK_X, Y = TANK_Y, { rx, ry } = tankBody({ w, h }) || { rx: 0, ry: 0 };
     let style = sensorStyle;
     if (!sensors && Array.isArray(temps)) {
       sensors = { top: temps[0], mid: temps[1], bottom: temps[2] };
@@ -351,16 +397,16 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
       // ring at the flange (like the pumps): fills with power/maxPower, solid when relay-only
       const cx = right ? X + w + HEATER_OFFSET : X - HEATER_OFFSET, R = 12, CIRC = 2 * Math.PI * R;
       const frac = !on ? 0 : pw != null ? Math.max(0.04, Math.min(1, pw / maxP)) : 1;
-      flange = `<path d="M${right ? X + w - 2 : X + 2} ${y}H${right ? cx - R : cx + R}" stroke="#6b7480" stroke-width="4"/>
+      flange = `<path data-outline d="M${right ? X + w - 2 : X + 2} ${y}H${right ? cx - R : cx + R}" stroke="#6b7480" stroke-width="4"/>
 <circle cx="${cx}" cy="${y + 1.5}" r="${R + 3}" fill="#000" opacity=".35"/>
-<circle cx="${cx}" cy="${y}" r="${R + 2.5}" fill="#2a3039"/>
+<circle data-outline cx="${cx}" cy="${y}" r="${R + 2.5}" fill="#2a3039"/>
 <circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="#3a424e" stroke-width="3.5"/>
 ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${(CIRC * frac).toFixed(2)} ${CIRC.toFixed(2)}" transform="rotate(-90 ${cx} ${y})" filter="url(#${g}g)"/>` : ''}
 <path d="M${cx + 1.5} ${y - 7}l-5 8h4l-2 6 6-9h-4l2-5z" fill="${on ? '#ffcc33' : '#6b7480'}"/>`;
       if (pw != null && on && heater.showPower !== false) {
         const txt = pw >= 1000 ? `${(pw / 1000).toFixed(2)} kW` : `${Math.round(pw)} W`;
         const bx = right ? X + w - 72 : X + 8;
-        flange += `<rect x="${bx}" y="${y - 31}" width="64" height="17" rx="8.5" fill="#0e131a" fill-opacity=".88" stroke="${on ? '#d9a91c' : '#3e4754'}"/>
+        flange += `<rect data-outline x="${bx}" y="${y - 31}" width="64" height="17" rx="8.5" fill="#0e131a" fill-opacity=".88" stroke="${on ? '#d9a91c' : '#3e4754'}"/>
 <text x="${bx + 32}" y="${y - 19}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${on ? '#ffd76a' : '#8f9bab'}">${txt}</text>`;
       }
     }
@@ -370,17 +416,25 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
     present.forEach((k) => {
       const t = sensors[k], sy = Y + h * POS[k];
       if (style === 'side') {
-        sens += `<line x1="${X + w - 4}" y1="${sy}" x2="${X + w + 12}" y2="${sy}" stroke="${C.line}" stroke-width="1"/>
-<circle cx="${X + w - 2}" cy="${sy}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
-<text x="${X + w + 15}" y="${sy + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
+        sens += `<line data-outline x1="${X + w - 4}" y1="${sy}" x2="${X + w + 12}" y2="${sy}" stroke="${C.line}" stroke-width="1"/>
+<circle data-outline cx="${X + w - 2}" cy="${sy}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text data-outline x="${X + w + 15}" y="${sy + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
       } else if (style === 'badge') {
         const bw = Math.min(78, w - 20), bx = X + w / 2 - bw / 2;
-        sens += `<rect x="${bx}" y="${sy - 12}" width="${bw}" height="24" rx="12" fill="#0e131a" fill-opacity=".88" stroke="#3e4754"/>
+        sens += `<rect data-outline x="${bx}" y="${sy - 12}" width="${bw}" height="24" rx="12" fill="#0e131a" fill-opacity=".88" stroke="#3e4754"/>
 <circle cx="${bx + 13}" cy="${sy}" r="5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
 <text x="${bx + 24}" y="${sy + 4.5}" class="hc-txt" font-size="12" font-weight="700" fill="${num(t) ? C.ink : '#8f9bab'}">${ft(t)}</text>`;
       }
     });
 
+    const attached = new Set();
+    const nozzles = [...Object.keys(ports || {}).map((id) => `port.${id}`), ...(Array.isArray(connected) ? connected : [])].map((name) => {
+      const p = tankConnection(name, ports), at = p && `${p.side}@${p.at}`;
+      if (!p || attached.has(at)) return '';
+      attached.add(at);
+      const r = resolvePort({ type: 'tank', x: 0, y: 0, props: { w, h, ports } }, name);
+      return r ? tankNozzle(r, p) : '';
+    }).join('');
     return svg(`0 0 ${w + (style === 'side' ? 100 : 80)} ${h + 20}`, `
 <defs>
  <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o, t]) => `<stop offset="${o}" stop-color="${tempColor(t)}"/>`).join('')}</linearGradient>
@@ -388,18 +442,18 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
   <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".18" stop-color="#fff" stop-opacity=".06"/>
   <stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
  </linearGradient>
- <clipPath id="${g}c"><rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>
+ <clipPath id="${g}c"><rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}"/></clipPath>
  <filter id="${g}b" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2.5"/></filter>
  <filter id="${g}g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
-<rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" fill="#000" opacity=".35"/>
-<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g})"/>
+<rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="#000" opacity=".35"/>
+<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="url(#${g})"/>
 <g clip-path="url(#${g}c)">${coilSvg}${rod}</g>
-<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
+<rect data-outline="body" x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
 ${flange}
-${label ? `<text x="${X + w / 2}" y="${Y + h * labelY + 6}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
-${sub ? `<text x="${X + w / 2}" y="${Y + h * labelY + 22}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
-${sens}`);
+${label ? `<text data-outline x="${X + w / 2}" y="${Y + h * labelY + 6}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
+${sub ? `<text data-outline x="${X + w / 2}" y="${Y + h * labelY + 22}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
+${sens}${nozzles}`);
   }
 
   // ---------- plate heat exchanger ----------
@@ -418,7 +472,7 @@ ${sens}`);
       const x = 42 + i * 4.6;
       plates.push(`<rect x="${x.toFixed(1)}" y="26" width="3" height="98" rx="1.2" fill="url(#${g}${i % 2 ? 's' : 'p'})"/>`);
     }
-    const pipe = (d, t, on, sp, rev) => `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="10" stroke-linejoin="round"/>
+    const pipe = (d, t, on, sp, rev) => `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="10" stroke-linejoin="round"/>
 <g opacity="${on ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/></g>
 ${on ? `<path class="hc-flow${rev ? ' hc-rev' : ''}" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}`;
     return svg('0 0 130 150', `
@@ -433,17 +487,17 @@ ${pipe('M36 115H0', tPout, primary, speedP)}
 ${pipe('M130 115H94', tSin, secondary, speedS)}
 ${pipe('M94 35H130', tSout, secondary, speedS)}
 <rect x="33" y="17" width="68" height="118" rx="5" fill="#000" opacity=".35"/>
-<rect x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
+<rect data-outline="body" x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
 <rect x="30" y="14" width="68" height="8" rx="3" fill="url(#${g}b)"/><rect x="30" y="124" width="68" height="8" rx="3" fill="url(#${g}b)"/>
 <g opacity="${primary || secondary ? 1 : 0.6}">${plates.join('')}</g>
 <rect x="34" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="34" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 <rect x="87" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="87" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 </g>
-<text x="${mirror ? 129 : 1}" y="27" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPin)}</text>
-<text x="${mirror ? 129 : 1}" y="130" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPout)}</text>
-<text x="${mirror ? 1 : 129}" y="27" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSout)}</text>
-<text x="${mirror ? 1 : 129}" y="130" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSin)}</text>
-${label ? `<text x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
+<text data-outline x="${mirror ? 129 : 1}" y="27" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPin)}</text>
+<text data-outline x="${mirror ? 129 : 1}" y="130" text-anchor="${mirror ? 'end' : 'start'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tPout)}</text>
+<text data-outline x="${mirror ? 1 : 129}" y="27" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSout)}</text>
+<text data-outline x="${mirror ? 1 : 129}" y="130" text-anchor="${mirror ? 'start' : 'end'}" class="hc-txt" font-size="7.5" fill="#8f9bab">${ft(tSin)}</text>
+${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt" font-size="9" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
   // ---------- flat-plate solar collector ----------
@@ -483,12 +537,12 @@ ${sun > 0 ? `<g transform="translate(132 20)"><g class="hc-rot hc-spin" style="-
     return svg('0 0 180 112', `
 <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tIn)}"/><stop offset="1" stop-color="${tempColor(tOut)}"/></linearGradient></defs>
 ${waves}
-<path d="M2 36H12" stroke="${tempColor(tIn)}" stroke-width="7"/><path d="M168 86H178" stroke="${tempColor(tOut)}" stroke-width="7"/>
+<path data-outline d="M2 36H12" stroke="${tempColor(tIn)}" stroke-width="7"/><path data-outline d="M168 86H178" stroke="${tempColor(tOut)}" stroke-width="7"/>
 <rect x="13" y="29" width="155" height="66" rx="9" fill="#000" opacity=".35"/>
-<rect x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
+<rect data-outline="body" x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
 <rect x="10" y="26" width="155" height="22" rx="9" fill="#fff" opacity=".1"/>
 ${fins.join('')}
-<text x="88" y="108" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tIn)} → ${ft(tOut)}</text>`);
+<text data-outline x="88" y="108" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tIn)} → ${ft(tOut)}</text>`);
   }
 
   // ---------- boiler ----------
@@ -636,16 +690,16 @@ ${sun > 0 ? `<g transform="translate(184 16)"><g class="hc-rot hc-spin" style="-
  <linearGradient id="${g}r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${rim[1]}"/><stop offset=".35" stop-color="${rim[0]}"/><stop offset="1" stop-color="${rim[1]}"/></linearGradient>
  <radialGradient id="${g}f" cx="40%" cy="30%" r="85%"><stop offset="0" stop-color="#2a313b"/><stop offset="1" stop-color="#0f1419"/></radialGradient>
 </defs>
-<path d="M42 122V144" stroke="#4a5361" stroke-width="7"/>
-<rect x="35" y="117" width="14" height="9" rx="2" fill="#6b7480"/>
+<path data-outline d="M42 122V144" stroke="#4a5361" stroke-width="7"/>
+<rect data-outline x="35" y="117" width="14" height="9" rx="2" fill="#6b7480"/>
 <rect x="6" y="11" width="76" height="110" rx="38" fill="#000" opacity=".35"/>
-<rect x="3" y="7" width="78" height="112" rx="39" fill="url(#${g}r)"/>
+<rect data-outline="body" x="3" y="7" width="78" height="112" rx="39" fill="url(#${g}r)"/>
 <rect x="8" y="12" width="68" height="102" rx="34" fill="url(#${g}f)"/>
 ${st === 'alarm' ? `<rect class="hc-pulse" x="8" y="12" width="68" height="102" rx="34" fill="none" stroke="${C.fault}" stroke-width="3"/>` : ''}
-<rect x="36" y="0" width="12" height="9" rx="2" fill="#8d97a4"/>
+<rect data-outline x="36" y="0" width="12" height="9" rx="2" fill="#8d97a4"/>
 ${dial}
 <text x="42" y="${label ? 92 : 96}" text-anchor="middle" class="hc-txt" font-size="16" font-weight="700" fill="${valCol}">${fpv(p)}</text>
-<text x="42" y="${label ? 104 : 108}" text-anchor="middle" class="hc-txt" font-size="9" fill="#8f9bab">${pUnit()}${label ? ` · ${label}` : ''}</text>`);
+<text data-outline x="42" y="${label ? 104 : 108}" text-anchor="middle" class="hc-txt" font-size="9" fill="#8f9bab">${pUnit()}${label ? ` · ${label}` : ''}</text>`);
   }
 
   // ---------- pressure gauge ----------
@@ -904,7 +958,7 @@ ${rowSvg}`);
 
   // Find the tank outline at the requested height or width, including rounded corners.
   function tankSide(w, h, side, offset) {
-    const rx = Math.max(0, tankRadius(w)), ry = Math.min(rx, h / 2);
+    const { rx, ry } = tankBody({ w, h });
     const inset = (n, span, along, across) => {
       if (!along) return 0;
       const d = Math.min(n, span - n) / along;
@@ -919,13 +973,13 @@ ${rowSvg}`);
     return [TANK_X + offset, TANK_Y + (side === 'up' ? dy : h - dy), side];
   }
 
-  function tankPort(name, { w = TANK_W, h = TANK_H, coils, heater }) {
-    if (!num(w) || !num(h) || w <= 0 || h <= 0) return null;
-    const side = /^(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(name);
-    if (side && +side[2] <= 1) {
-      const dir = side[1] === 'top' ? 'up' : side[1] === 'bottom' ? 'down' : side[1];
+  function tankPort(name, { w = TANK_W, h = TANK_H, coils, heater, ports }) {
+    if (!tankBody({ w, h })) return null;
+    const p = tankConnection(name, ports);
+    if (p) {
+      const dir = p.side === 'top' ? 'up' : p.side === 'bottom' ? 'down' : p.side;
       const span = dir === 'up' || dir === 'down' ? w : h;
-      return tankSide(w, h, dir, span * +side[2]);
+      return tankSide(w, h, dir, span * p.at);
     }
     const coil = /^coil([1-9]\d*)\.(in|out)$/.exec(name);
     const i = coil ? +coil[1] - 1 : -1;
@@ -1178,6 +1232,6 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, tankDefaults,
+    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

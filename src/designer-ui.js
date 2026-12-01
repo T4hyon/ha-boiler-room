@@ -64,8 +64,13 @@ window.HPDesignerUI = { mount(root, embedded) {
     const t = isObj(c.props) && ed.tabs().find((x) => x.id === c.props.tab);
     return t ? t.title : '';
   }
+  const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
-    let props = test.resolve(isObj(c.props) ? c.props : {});
+    let props = Lib.resolveProps(c, (k) => test.val(k));
+    if (c.type === 'tank' && isObj(props)) {
+      props = view.mode === 'edit' ? { ...props, ports: undefined } // interactive nozzles have their own layer
+        : { ...props, connected: ed.tankSideRefs(c.id) };
+    }
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);
@@ -78,7 +83,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (artCache.size > 400) artCache.clear();
       artCache.set(key, m);
     }
-    if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
+    if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
     return HC.place(m, c.x, c.y);
   }
 
@@ -89,6 +94,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     svg.style.width = `${Math.round((W + 2 * MARGIN) * view.zoom)}px`;
     svg.style.height = `${Math.round((H + 2 * MARGIN) * view.zoom)}px`;
     svg.innerHTML = scene(W, H);
+    drawOutlines();
     surface.classList.toggle('test', view.mode === 'test');
     renderToolbar();
     renderViews();
@@ -122,13 +128,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) {
       if (c.type === 'housing' || c.type === 'junction') continue;
       const ctl = !edit && (test.controlSlot(c, ed.ownerKey(c.id)) || linkTarget(c)) ? ' ctl' : '';
-      s += `<g class="comp${ctl}" pointer-events="none">${art(c)}</g>`;
+      s += `<g class="comp${ctl}"${outlined(c) ? ` data-outlined="${esc(c.id)}"` : ''} pointer-events="none">${art(c)}</g>`;
     }
-    // selection outlines
+    // Ordinary symbols use their viewBox; outlined artwork is traced separately after insertion.
+    s += '<g class="shape-outlines" pointer-events="none"/>';
     for (const key of ed.sel) {
       if (!key.startsWith('c:')) continue;
       const c = ed.component(key.slice(2));
-      if (!c || !isNum(c.x) || !isNum(c.y)) continue;
+      if (!c || !isNum(c.x) || !isNum(c.y) || outlined(c)) continue;
       const b = c.type === 'housing' ? D.housingFrame(c) : D.bbox(c);
       const pad = px(5);
       s += `<rect class="sel" x="${b.x - pad}" y="${b.y - pad}" width="${b.w + 2 * pad}" height="${b.h + 2 * pad}" rx="${px(6)}" stroke-width="${px(2)}"/>`;
@@ -138,12 +145,52 @@ window.HPDesignerUI = { mount(root, embedded) {
     return s;
   }
 
+  /** Outline the painted body and only the details that protrude from it, in symbol coordinates. */
+  function drawOutlines() {
+    const selected = new Set(ed.sel.filter((key) => key.startsWith('c:')).map((key) => key.slice(2)));
+    const port = selectedTankPort();
+    if (port) selected.add(port.id);
+    if (!selected.size) return;
+    let s = '';
+    const fromScreen = svg.getScreenCTM()?.inverse();
+    if (!fromScreen) return;
+    for (const g of svg.querySelectorAll('[data-outlined]')) {
+      if (!selected.has(g.dataset.outlined)) continue;
+      const body = g.querySelector('[data-outline="body"]');
+      if (!body) continue;
+      const intoBody = body.getScreenCTM().inverse();
+      for (const el of g.querySelectorAll('[data-outline]')) {
+        const { x, y, width: w, height: h } = el.getBBox();
+        const screen = el.getScreenCTM(), relative = intoBody.multiply(screen);
+        if (el !== body && [x, x + w].every((u) => [y, y + h].every((v) => body.isPointInFill(new DOMPoint(u, v).matrixTransform(relative))))) continue;
+        const rx = el.rx?.baseVal.value ?? (el.localName === 'circle' ? w / 2 : 0);
+        const ry = el.hasAttribute('ry') ? +el.getAttribute('ry') : rx;
+        const pad = px(2) + (el.localName === 'line' || el.localName === 'path' ? (+el.getAttribute('stroke-width') || 0) / 2 : 0);
+        const { a, b, c, d, e, f } = fromScreen.multiply(screen);
+        s += `<rect class="sel" transform="matrix(${a} ${b} ${c} ${d} ${e} ${f})" x="${x - pad}" y="${y - pad}" width="${w + 2 * pad}" height="${h + 2 * pad}" rx="${rx + pad}" ry="${ry + pad}" stroke-width="${px(2)}"/>`;
+      }
+    }
+    svg.querySelector('.shape-outlines').innerHTML = s;
+  }
+
   function portLayer(comps) {
-    const conn = ed.connections();
+    const conn = ed.connections(), selected = selectedTankPort();
     const wiring = gesture && (gesture.type === 'connect' || gesture.type === 'end');
     let s = '';
     for (const c of comps) {
-      for (const port of D.portList(c)) {
+      for (const port of ed.portsOf(c)) {
+        const tank = c.type === 'tank' && HC.tankConnection(port.name, c.props?.ports);
+        if (tank) {
+          const on = port.ref === selected?.ref;
+          const [x, y] = port.point;
+          s += `<g class="h-nozzle" data-h="tank-port" data-k="${esc(port.ref)}">${HC.tankNozzle(port, tank, Math.max(1, px(0.75)))}<title>${esc(tank.label || port.name)}: drag to move; select for properties and wiring</title></g>`;
+          if (on) {
+            s += `<circle class="sel-nozzle" cx="${x}" cy="${y}" r="${px(8)}" stroke-width="${px(1.5)}"/>`;
+            const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[port.dir];
+            s += connectHandle(x, y, x + dx * px(25) - dy * px(14), y + dy * px(25) + dx * px(14), port.ref);
+          }
+          continue;
+        }
         const n = conn.get(port.ref) || 0;
         if (n && !wiring && !ed.sel.includes(`c:${c.id}`)) continue; // connected ports show while wiring or selected
         const cls = n ? 'pc' : port.optional ? 'pq' : 'po';
@@ -202,10 +249,14 @@ window.HPDesignerUI = { mount(root, embedded) {
   function junctionHandle() {
     const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
     if (!c || c.type !== 'junction' || !isNum(c.x) || !isNum(c.y)) return '';
-    const [hx, hy] = [c.x + px(24), c.y - px(24)], a = px(4.5);
-    return `<line class="h-link-stem" x1="${c.x}" y1="${c.y}" x2="${hx}" y2="${hy}" stroke-width="${px(1.5)}"/>`
-      + `<g data-h="link" data-k="${esc(c.id)}" class="h-link"><circle cx="${hx}" cy="${hy}" r="${px(10)}" stroke-width="${px(2)}"/>`
-      + `<path d="M${hx - a} ${hy}H${hx + a}M${hx} ${hy - a}V${hy + a}" stroke-width="${px(2)}"/><title>Drag to start a pipe from this junction</title></g>`;
+    return connectHandle(c.x, c.y, c.x + px(24), c.y - px(24), `${c.id}.port`);
+  }
+
+  function connectHandle(x, y, hx, hy, ref) {
+    const a = px(4.5);
+    return `<line class="h-link-stem" x1="${x}" y1="${y}" x2="${hx}" y2="${hy}" stroke-width="${px(1.5)}"/>`
+      + `<g data-h="link" data-k="${esc(ref)}" class="h-link"><circle cx="${hx}" cy="${hy}" r="${px(10)}" stroke-width="${px(2)}"/>`
+      + `<path d="M${hx - a} ${hy}H${hx + a}M${hx} ${hy - a}V${hy + a}" stroke-width="${px(2)}"/><title>Drag to start a pipe</title></g>`;
   }
 
   function overlay() {
@@ -214,7 +265,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       const r = rectOf(gesture.start, gesture.cur);
       return `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" stroke-width="${px(1)}"/>`;
     }
-    if (gesture.type !== 'connect' && gesture.type !== 'end') return '';
+    if ((gesture.type !== 'connect' && gesture.type !== 'end') || (gesture.selectOnClick && !gesture.started)) return '';
     const from = ed.resolveRef(gesture.anchor);
     if (!from) return '';
     const to = gesture.target ? { point: gesture.target.point, dir: gesture.target.ref ? ed.resolveRef(gesture.target.ref)?.dir : null } : { point: gesture.cur, dir: null };
@@ -232,6 +283,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     return t && t.drawing !== ed.drawingId && ed.drawingOf(t.drawing) ? t.id : null;
   }
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
+  function selectedTankPort() { return ed.sel.length === 1 && ed.sel[0].startsWith('tp:') ? ed.tankPort(ed.sel[0].slice(3)) : null; }
+  function selectTankPort(ref) {
+    if (!ref) return;
+    if (!selectedTankPort()) $('props').parentElement.scrollTop = 0;
+    ed.sel = [`tp:${ref}`];
+  }
+  function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
+  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port'].includes(g.type);
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -245,33 +304,27 @@ window.HPDesignerUI = { mount(root, embedded) {
     return [q.x, q.y];
   }
 
-  /** What a pointer at p would grab in edit mode (port, tank side, component, pipe). */
-  function pick(p, alt = false) {
-    const r = px(HIT);
-    const port = ed.portAt(p, r);
-    if (port && !port.ref.includes('@')) {
-      const c = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
-      if (c && c.type === 'junction' && !alt) return { kind: 'comp', c };
+  function componentAt(p, target) {
+    const id = target.closest?.('[data-outline]')?.closest('[data-outlined]')?.dataset.outlined;
+    return ed.componentAt(p, 0, (c) => outlined(c) ? c.id === id : undefined);
+  }
+
+  /** A free tank edge starts a pipe on drag, but clicks still select the tank. */
+  function pick(p, target, alt = false) {
+    const c = componentAt(p, target);
+    const port = ed.portAt(p, px(HIT), undefined, { discrete: true, nozzles: false });
+    const pipe = !c || c.type === 'housing' ? ed.pipeAt(p, px(7)) : null;
+    if (port && (alt || !pipe || port.d <= px(5) || port.d <= pipe.dist)) {
+      const owner = ed.component(port.ref.slice(0, port.ref.indexOf('.')));
+      if (owner?.type === 'junction' && !alt) return { kind: 'comp', c: owner };
       return { kind: 'port', ref: port.ref, point: port.point };
     }
-    // tank sides: only near the edge, so the body itself still moves the tank
-    for (let k = ed.components.length - 1; k >= 0; k--) {
-      const c = ed.components[k];
-      if (!isObj(c) || c.type !== 'tank') continue;
-      const b = D.tankBody(c);
-      if (!b) continue;
-      const nearX = Math.min(Math.abs(p[0] - b.x), Math.abs(p[0] - b.x - b.w)), nearY = Math.min(Math.abs(p[1] - b.y), Math.abs(p[1] - b.y - b.h));
-      const within = p[0] > b.x - r && p[0] < b.x + b.w + r && p[1] > b.y - r && p[1] < b.y + b.h + r;
-      if (within && Math.min(nearX, nearY) < px(7)) {
-        const ref = ed.tankSideRef(c, p);
-        return { kind: 'port', ref, point: ed.resolveRef(ref).point };
-      }
-    }
-    const c = ed.componentAt(p);
-    if (c) return { kind: 'comp', c };
-    const pipe = ed.pipeAt(p, px(7));
     if (pipe) return { kind: 'pipe', i: pipe.i };
-    return null;
+    if (c?.type === 'tank' && target.matches?.('[data-outline="body"]')) {
+      const edge = ed.tankSideAt(p, px(6));
+      if (edge?.c === c) return { kind: 'port', ...edge };
+    }
+    return c ? { kind: 'comp', c } : null;
   }
 
   /** Drop target for a pipe end: a port (or tank side), else a pipe to tee into. */
@@ -289,7 +342,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   svg.addEventListener('pointerdown', (ev) => {
     pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
     if (pointers.size === 2) { // pinch to zoom
-      if (gesture && gesture.type !== 'pan') ed.cancelGesture();
+      if (gesture) cancelEdit(gesture);
       const [a, b] = [...pointers.values()];
       gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: view.zoom };
       return;
@@ -299,7 +352,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     capture(svg, ev.pointerId);
     const p = toLayout(ev);
     if (view.mode === 'test') {
-      const c = ed.componentAt(p);
+      const c = componentAt(p, ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
@@ -314,14 +367,23 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const handle = ev.target.closest && ev.target.closest('[data-h]');
-    if (handle && handle.dataset.h === 'link') {
-      gesture = { type: 'connect', anchor: `${handle.dataset.k}.port`, cur: p, target: null };
+    if (handle?.dataset.h === 'tank-port') {
+      const ref = handle.dataset.k, port = ed.resolveRef(ref);
+      if (!port) return;
+      selectTankPort(ref);
+      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, target: null }
+        : { type: 'tank-port', ref, original: ref, start: p, at: port.point, started: false };
       schedule();
       return;
     }
-    const part = handle && handle.dataset.h === 'tank' ? tankPartAt(handle.dataset.k) : null;
-    // A coil or heating rod reaches over the tank edge: its ports and the edge still connect.
-    if (part && (part.s.kind === 'sensor' || !(pick(p, ev.altKey) || {}).ref)) {
+    if (handle && handle.dataset.h === 'link') {
+      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, target: null };
+      schedule();
+      return;
+    }
+    const part = handle?.dataset.h === 'tank' ? tankPartAt(handle.dataset.k) : null;
+    // A coil or heating rod's fixed routing ports still take priority over its drag handle.
+    if (part && (part.s.kind === 'sensor' || pick(p, ev.target, ev.altKey)?.kind !== 'port')) {
       const { c, s } = part;
       gesture = { type: 'tank', id: c.id, key: s.key, kind: s.kind, y0: s.anchor, x0: s.edge, start: p, started: false };
       schedule();
@@ -343,15 +405,15 @@ window.HPDesignerUI = { mount(root, embedded) {
       }
       return;
     }
-    const hit = pick(p, ev.altKey);
+    const hit = pick(p, ev.target, ev.altKey);
     if (hit && hit.kind === 'port') {
-      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null };
+      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id };
       schedule();
       return;
     }
     if (hit && hit.kind === 'comp') {
       const key = `c:${hit.c.id}`;
-      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key];
+      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key];
       else if (!ed.sel.includes(key)) ed.sel = [key];
       const ids = [hit.c.id, ...ed.sel.filter((x) => x.startsWith('c:') && x !== key).map((x) => x.slice(2))];
       ed.beginGesture();
@@ -361,7 +423,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     }
     if (hit && hit.kind === 'pipe') {
       const key = `p:${hit.i}`;
-      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...ed.sel, key]) : [key];
+      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
       schedule();
       return;
     }
@@ -377,7 +439,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
     const p = toLayout(ev);
     $('pos').textContent = `${Math.round(p[0])}, ${Math.round(p[1])}`;
-    if (!gesture) { updateHover(p, ev.altKey); return; }
+    if (!gesture) { updateHover(p, ev.target, ev.altKey); return; }
     const g = gesture;
     if (g.type === 'pinch') {
       if (pointers.size < 2) return;
@@ -420,7 +482,22 @@ window.HPDesignerUI = { mount(root, embedded) {
         const what = g.kind === 'sensor' ? `${g.key} sensor` : g.kind === 'coil' ? `Coil ${g.key.slice(4)}` : 'Heating rod';
         hint(`${what} at ${fmtFrac(r.f)} of the tank height${r.side ? `, ${r.side} side` : ''}`);
       }
+    } else if (g.type === 'tank-port') {
+      const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
+      if (!g.started) {
+        if (Math.hypot(dx, dy) < px(4)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
+      g.ref = ed.dragTankPort(g.ref, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap }) || g.ref;
+      selectTankPort(g.ref);
+      const port = ed.tankPort(g.ref);
+      if (port) hint(`${port.side} · ${fmtFrac(port.at)}`);
     } else if (g.type === 'connect' || g.type === 'end') {
+      if (g.selectOnClick && !g.started) {
+        if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
+        g.started = true;
+      }
       g.cur = p;
       g.target = dropTarget(p, g.anchor);
       if (g.target && g.target.ref === g.anchor) g.target = null;
@@ -434,13 +511,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (!g) return;
     if (g.type === 'pinch') { if (pointers.size < 2) gesture = null; return; }
     gesture = null;
-    if (cancelled) { if (['move', 'via', 'seg', 'tank'].includes(g.type)) ed.cancelGesture(); schedule(); return; }
+    if (cancelled) { cancelEdit(g); schedule(); return; }
     if (g.type === 'move') {
       ed.endGesture();
       if (!g.moved && !g.shift) ed.sel = [g.key];
-    } else if ((g.type === 'via' || g.type === 'seg' || g.type === 'tank') && g.started) ed.endGesture();
+    } else if (editsInGesture(g) && g.started) ed.endGesture();
     else if (g.type === 'connect') {
-      if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
+      if (g.selectOnClick && !g.started) ed.sel = [`c:${g.selectOnClick}`];
+      else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
       else flash('Drop the pipe on a port, a tank side or another pipe.');
     } else if (g.type === 'end') {
@@ -448,26 +526,33 @@ window.HPDesignerUI = { mount(root, embedded) {
     } else if (g.type === 'marquee') {
       const r = rectOf(g.start, g.cur);
       const inside = (b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
-      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : D.bbox(c))).map((c) => `c:${c.id}`);
-      ed.sel = [...new Set([...ed.sel, ...keys])];
+      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : (c.type === 'tank' && D.tankBody(c)) || D.bbox(c))).map((c) => `c:${c.id}`);
+      ed.sel = [...new Set([...withoutTankPort(), ...keys])];
     }
     schedule();
   }
   svg.addEventListener('pointerup', (ev) => finish(ev, false));
   svg.addEventListener('pointercancel', (ev) => finish(ev, true));
 
-  function updateHover(p, alt) {
+  function cancelEdit(g) {
+    if (editsInGesture(g)) ed.cancelGesture();
+    if (g.type === 'tank-port') selectTankPort(g.original);
+  }
+
+  function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
-      const c = ed.componentAt(p), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
+      const c = componentAt(p, targetEl), target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
       svg.style.cursor = slot || target ? 'pointer' : 'grab';
       hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover && hover.kind === 'port' ? hover.ref : null;
-    hover = pick(p, alt);
+    const nozzle = targetEl.closest?.('[data-h="tank-port"]');
+    hover = nozzle ? { kind: 'tank-port' } : pick(p, targetEl, alt);
     const k = hover && hover.kind;
-    svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
-    hint(k === 'port' ? `${fmtRef(hover.ref)}: drag to another port, a tank side or a pipe to connect.`
+    svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' || k === 'tank-port' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
+    hint(k === 'tank-port' ? 'Click for port properties; drag to move, or Alt+drag to wire.'
+      : k === 'port' ? `${fmtRef(hover.ref)}: drag to another port, a tank side or a pipe to connect.`
       : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.tankHandles(hover.c).length ? '; select it to drag its sensors, coils and heating rod' : ''}; Shift+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
           : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
@@ -692,12 +777,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     handlers.clear(); actions.clear(); steps.clear(); fieldNo = 0;
     const slots = [...test.slots.keys()].sort();
     $('dl-slots').innerHTML = slots.map((s) => `<option value="$${esc(s)}">`).join('');
-    $('dl-ports').innerHTML = ed.components.flatMap((c) => D.portList(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
+    $('dl-ports').innerHTML = ed.components.flatMap((c) => ed.portsOf(c)).map((p) => `<option value="${esc(p.ref)}">`).join('');
+    const port = selectedTankPort();
     let h;
     if (view.mode === 'test') h = testPanel();
     else if (!ed.sel.length) h = layoutPanel();
     else if (ed.sel.length > 1) h = multiPanel();
     else if (ed.sel[0].startsWith('c:')) h = componentPanel(ed.component(ed.sel[0].slice(2)));
+    else if (port) h = tankPortPanel(port);
     else h = pipePanel(+ed.sel[0].slice(2));
     $('props').innerHTML = h;
     if (focus) { const el = $(focus); if (el) el.focus(); }
@@ -806,7 +893,7 @@ ${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
+<li>Connect: drag from a port dot to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
 <li>Dragging a housing moves everything inside it.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
@@ -844,14 +931,37 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
-    if (c.type === 'tank') h += tankExtras(c, props);
-    const ports = D.portList(c), conn = ed.connections();
+    const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
-      h += `<h4>Ports</h4><div class="ports">${ports.map((p) => `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`).join('')}</div>`;
-      if (c.type === 'tank') h += '<p class="help">Tank sides take connections anywhere: drag from or to the tank edge (<code>left@0.33</code> = 33 % down the left side).</p>';
+      h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
+        const tank = c.type === 'tank' && ed.tankPort(p.ref);
+        if (tank) return action(tank.label || `${tank.side} @ ${fmtFrac(tank.at)}`, () => selectTankPort(p.ref));
+        return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
+      }).join('')}</div>`;
+      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => selectTankPort(ed.addTankPort(id)))}</div><p class="help">Click a nozzle for its properties or drag it to move. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe.</p>`;
     }
+    if (c.type === 'tank') h += tankExtras(c, props);
     if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return h;
+  }
+
+  function tankPortPanel(p) {
+    let ref = p.ref;
+    function select(next) { if (next) { ref = next; selectTankPort(ref); } }
+    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }));
+    const back = () => { ed.sel = [`c:${p.id}`]; };
+    const horizontal = p.side === 'top' || p.side === 'bottom';
+    const connected = ed.connections().get(p.ref) || 0;
+    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
+      + stepMode()
+      + field('Side', 'enum', p.side, (v) => { if (v) set('side')(v); else sideKey = ''; }, HC.TANK_SIDES)
+      + stepper('Position', p.at, (v) => {
+        if (!isNum(v) || v < 0 || v > 1) throw new Error('Position must be a fraction from 0 to 1.');
+        set('at')(v);
+      }, (from, dir, pixel) => select(ed.stepTankPort(ref, dir, { pixel, from, grid: view.grid })),
+      { frac: true, note: offsetNote(p.spec, p.at), noteTip: horizontal ? 'From the left end of the side' : 'From the top of the side' })
+      + field('Label', 'text', p.label, set('label')) + field('Flow arrow', 'enum', p.direction, set('direction'), ['in', 'out'])
+      + `<p class="help">Position is a fraction measured from the ${horizontal ? 'left' : 'top'}. The arrow is visual only. Drag the + handle to start a pipe.${connected ? ` Connected to ${connected} ${connected === 1 ? 'pipe' : 'pipes'}.` : ''}</p>`;
   }
 
   /** Slot names in binding values ("$slot", { "$": "slot", ... }, nested). */
@@ -937,13 +1047,15 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     else {
       h += field('from', 'ports', p.from, set('from'));
       h += field('to', 'ports', p.to, set('to'));
-      const sides = ['from', 'to'].map((end) => [end, ed.sideEnd(i, end)]).filter(([, s]) => s);
+      const sides = ['from', 'to'].map((end) => [end, ed.tankPort(p[end])]).filter(([, s]) => s);
       if (sides.length) h += stepMode();
       for (const [end, s] of sides) {
-        h += stepper(`${end} position`, s.f, (v) => {
+        h += stepper(`${end} position`, s.at, (v) => {
           if (!isNum(v) || v < 0 || v > 1) throw new Error('A tank side position is a fraction from 0 to 1.');
-          ed.setSideEnd(i, end, v);
-        }, (from, dir, pixel) => ed.stepSideEnd(i, end, dir, { pixel, from, grid: view.grid }), { frac: true, note: offsetNote(s.spec, s.f), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+          ed.editTankPort(p[end], { at: v });
+        }, (from, dir, pixel) => ed.stepTankPort(p[end], dir, { pixel, from, grid: view.grid }),
+        { frac: true, note: offsetNote(s.spec, s.at), noteTip: s.side === 'top' || s.side === 'bottom' ? 'From the left end of the side' : 'From the top of the side' });
+        h += `<div class="acts">${action(`Edit ${end} tank port`, () => selectTankPort(p[end]))}</div>`;
       }
     }
     h += field('kind', 'enum', p.kind ?? 'pipe', set('kind'), ['pipe', 'water', 'wire']);
@@ -1352,8 +1464,16 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
     else if (mod) handled = false;
-    else if (key === 'delete' || key === 'backspace') ed.deleteSelection();
-    else if (key === 'escape') { if (gesture) { if (['move', 'via', 'seg', 'tank'].includes(gesture.type)) ed.cancelGesture(); gesture = null; } else ed.sel = []; } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
+    else if (key === 'delete' || key === 'backspace') {
+      const p = selectedTankPort();
+      if (!p) ed.deleteSelection();
+      else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
+      else flash('Disconnect the pipes before removing this port.', true);
+    } else if (key === 'escape') {
+      const p = selectedTankPort();
+      if (gesture) { cancelEdit(gesture); gesture = null; }
+      else ed.sel = p ? [`c:${p.id}`] : [];
+    } else if (key === 'r') comps.forEach((id) => ed.rotate(id));
     else if (key === 'm') comps.forEach((id) => ed.mirror(id));
     else if (key === 't') setMode(view.mode === 'test' ? 'edit' : 'test');
     else if (ev.key.startsWith('Arrow') && comps.length) {
@@ -1387,7 +1507,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   return {
     load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
     cancelGesture() {
-      if (gesture) { ed.cancelGesture(); gesture = null; pointers.clear(); schedule(); }
+      if (gesture) { cancelEdit(gesture); gesture = null; pointers.clear(); schedule(); }
     },
   };
 } };

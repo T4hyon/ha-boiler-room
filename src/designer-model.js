@@ -149,7 +149,7 @@
   function symbolSize(c) {
     if (!c || c.type === 'junction') return [0, 0];
     if (!Lib.TYPES.includes(c.type) || typeof HC[c.type] !== 'function') return [80, 40];
-    const props = Lib.resolveBinding(isObj(c.props) ? c.props : {}, () => null);
+    const props = Lib.resolveProps(c, () => null);
     const key = c.type + JSON.stringify(props);
     let size = sizeCache.get(key);
     if (!size) {
@@ -185,7 +185,7 @@
   }
   const pointIn = ([x, y], r, pad = 0) => x >= r.x - pad && y >= r.y - pad && x <= r.x + r.w + pad && y <= r.y + r.h + pad;
 
-  /** Fixed and coil/heater ports of a component: [{ref, name, point, dir, optional, wire}]. */
+  /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
     const table = HC.ports[c.type], p = isObj(c.props) ? c.props : {};
@@ -194,6 +194,7 @@
       names = [];
       (Array.isArray(p.coils) ? p.coils : []).forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
       if (isObj(p.heater)) names.push('heater');
+      if (isObj(p.ports)) names.push(...Object.keys(p.ports).map((id) => `port.${id}`));
     } else names = Object.keys(table);
     return names.map((name) => {
       const r = HC.resolvePort(c, name);
@@ -204,12 +205,35 @@
   }
   const isWirePort = (type, name) => (WIRE_PORTS[type] || []).includes(name);
 
-  /** Body rectangle of a tank, from its side ports. */
+  /** Rounded body in drawing coordinates (the symbol viewBox includes extra space). */
   function tankBody(c) {
-    const at = (name) => HC.resolvePort(c, name);
-    const l = at('left@0.5'), r = at('right@0.5'), t = at('top@0.5'), b = at('bottom@0.5');
-    if (!l || !r || !t || !b) return null;
-    return { x: l.point[0], y: t.point[1], w: r.point[0] - l.point[0], h: b.point[1] - t.point[1] };
+    if (!isNum(c?.x) || !isNum(c?.y)) return null;
+    const b = HC.tankBody(c.props || {});
+    return b && { ...b, x: b.x + c.x, y: b.y + c.y };
+  }
+  function inTank(point, b) {
+    if (!pointIn(point, b)) return false;
+    const dx = Math.max(b.x + b.rx - point[0], point[0] - (b.x + b.w - b.rx), 0);
+    const dy = Math.max(b.y + b.ry - point[1], point[1] - (b.y + b.h - b.ry), 0);
+    return !b.rx || !b.ry || (dx / b.rx) ** 2 + (dy / b.ry) ** 2 <= 1 + 1e-9;
+  }
+  const sideSpan = (b, side) => side === 'left' || side === 'right' ? [b.y, b.h, 1] : [b.x, b.w, 0];
+
+  /** Project onto each side's actual arc or straight edge, preferring the facing side at a corner. */
+  function tankEdge(c, point) {
+    const b = tankBody(c);
+    if (!b) return null;
+    const [x, y] = point;
+    const edgeDistance = [Math.abs(x - b.x), Math.abs(x - b.x - b.w), Math.abs(y - b.y), Math.abs(y - b.y - b.h)];
+    let best = null;
+    HC.TANK_SIDES.forEach((side, i) => {
+      const [origin, span, axis] = sideSpan(b, side);
+      const at = Math.max(0, Math.min(1, (point[axis] - origin) / span));
+      const r = HC.resolvePort(c, `${side}@${fraction(at)}`);
+      const d = Math.hypot(x - r.point[0], y - r.point[1]);
+      if (!best || d < best.d - EPS || (Math.abs(d - best.d) <= EPS && edgeDistance[i] < best.bias)) best = { side, at, d, bias: edgeDistance[i] };
+    });
+    return best;
   }
 
   /** Default decimal places for fractions shown in the designer and for off-grid fractions written by drags and steps. */
@@ -818,6 +842,10 @@
     exists(key) {
       if (key.startsWith('c:')) return !!this.component(key.slice(2));
       if (key.startsWith('d:')) return !!this.drawingOf(key.slice(2));
+      if (key.startsWith('tp:')) {
+        const p = this.tankPort(key.slice(3));
+        return !!p && (!p.legacy || this.portsOf(this.component(p.id)).some((q) => q.ref === p.ref));
+      }
       const i = +key.slice(2);
       return Number.isInteger(i) && i >= 0 && i < this.pipes.length;
     }
@@ -910,50 +938,71 @@
       return n;
     }
 
+    /** Inline side connections ("left@0.33") that pipes attach to on tank id. */
+    tankSideRefs(id) {
+      if (this._legacyPorts?.version !== this.version) this._legacyPorts = { version: this.version, byTank: HC.tankSideRefs(this.pipes) };
+      return [...(this._legacyPorts.byTank.get(id) || [])];
+    }
+
+    /** Include connected legacy tank nozzles, without changing their references. */
+    portsOf(c) {
+      const ports = portList(c);
+      if (c?.type !== 'tank') return ports;
+      for (const name of this.tankSideRefs(c.id)) {
+        const r = HC.resolvePort(c, name);
+        if (r) ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
+      }
+      return ports;
+    }
+
     // ---- hit testing (drawing coordinates)
-    /** Nearest discrete port within radius, or a tank side within reach. */
-    portAt(point, radius, exclude) {
+    portAt(point, radius, exclude, { discrete = false, nozzles = true } = {}) {
       let best = null;
       for (const c of this.components) {
-        for (const p of portList(c)) {
-          if (p.ref === exclude) continue;
+        for (const p of nozzles ? this.portsOf(c) : portList(c)) {
+          if (p.ref === exclude || (!nozzles && c.type === 'tank' && p.name.startsWith('port.'))) continue;
           const d = Math.hypot(p.point[0] - point[0], p.point[1] - point[1]);
           if (d <= radius && (!best || d < best.d)) best = { ref: p.ref, point: p.point, d };
         }
       }
-      if (best) return best;
+      return best || (discrete ? null : this.tankSideAt(point, radius, { exclude, interior: true }));
+    }
+
+    /** Hit the rounded outline (or project an interior drop onto it), reusing a nozzle at the snapped point. */
+    tankSideAt(point, radius, { exclude, interior = false } = {}) {
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
-        if (!isObj(c) || c.type !== 'tank') continue;
-        const body = tankBody(c);
-        if (body && pointIn(point, body, radius)) {
-          const ref = this.tankSideRef(c, point);
-          if (ref && ref !== exclude) return { ref, point: this.resolveRef(ref).point, d: 0 };
+        if (c?.type !== 'tank') continue;
+        const b = tankBody(c);
+        if (!b || !pointIn(point, b, radius)) continue;
+        const edge = tankEdge(c, point);
+        if (edge.d > radius && !(interior && inTank(point, b))) continue;
+        const ref = this.tankSideRef(c, point, edge), at = this.resolveRef(ref).point;
+        let hit = { ref, point: at }, gap = this.grid / 2;
+        for (const q of this.portsOf(c)) {
+          const d = Math.hypot(q.point[0] - at[0], q.point[1] - at[1]);
+          if (d < gap && HC.tankConnection(q.name, c.props?.ports)) { hit = q; gap = d; }
         }
+        if (hit.ref !== exclude) return { ref: hit.ref, point: hit.point, d: edge.d, c };
       }
       return null;
     }
 
-    /** Port reference on the nearest side of a tank body, snapped to the grid. */
-    tankSideRef(c, [px, py]) {
-      const body = tankBody(c);
-      if (!body) return null;
-      const d = { left: Math.abs(px - body.x), right: Math.abs(px - body.x - body.w), top: Math.abs(py - body.y), bottom: Math.abs(py - body.y - body.h) };
-      const side = Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a));
-      const vertical = side === 'left' || side === 'right';
-      const span = vertical ? body.h : body.w, start = vertical ? body.y : body.x;
-      const off = Math.max(0, Math.min(span, this.snap(vertical ? py : px) - start));
-      return `${c.id}.${side}@${fraction(off / span, this.fracDigits())}`;
+    /** Legacy reference on the nearest side, retaining enough digits for grid routing. */
+    tankSideRef(c, point, edge = tankEdge(c, point)) {
+      if (!edge) return null;
+      const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
+      return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span, this.fracDigits())}`;
     }
 
-    /** Topmost component under a point; housings only by their frame or when nothing else is hit. */
-    componentAt(point, pad = 0) {
+    /** Topmost component under a point. The UI can supply painted-shape hits from the SVG. */
+    componentAt(point, pad = 0, painted = () => undefined) {
       let housing = null;
       for (let k = this.components.length - 1; k >= 0; k--) {
         const c = this.components[k];
         if (!isObj(c) || !isNum(c.x) || !isNum(c.y)) continue;
         if (c.type === 'housing') { if (!housing && pointIn(point, housingFrame(c), pad)) housing = c; continue; }
-        if (pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
+        if (painted(c) ?? pointIn(point, bbox(c), pad + (c.type === 'junction' ? 4 : 0))) return c;
       }
       return housing;
     }
@@ -1287,29 +1336,101 @@
       return { f, side };
     }
 
-    /** A pipe end on a tank side ("buffer.left@0.33"): {id, side, f, spec}, else null. */
-    sideEnd(i, end) {
-      const p = this.pipes[i];
-      const m = isObj(p) && typeof p[end] === 'string' ? /^([^.]+)\.(left|right|top|bottom)@(\d+(?:\.\d+)?|\.\d+)$/.exec(p[end]) : null;
-      const c = m && this.component(m[1]), body = c && c.type === 'tank' ? tankBody(c) : null;
-      if (!body || +m[3] > 1) return null;
-      const vertical = m[2] === 'left' || m[2] === 'right';
-      return { id: m[1], side: m[2], f: +m[3], spec: { kind: 'frac', def: +m[3], origin: vertical ? body.y : body.x, span: vertical ? body.h : body.w } };
+    /** A legacy or named tank connection, with the position stepper's coordinate span. */
+    tankPort(ref) {
+      const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
+      const c = dot > 0 ? this.component(ref.slice(0, dot)) : null;
+      const body = c?.type === 'tank' ? tankBody(c) : null;
+      const name = body && ref.slice(dot + 1), p = name && HC.tankConnection(name, c.props?.ports);
+      if (!p) return null;
+      const [origin, span] = sideSpan(body, p.side);
+      return { ...p, ref, id: c.id, name, legacy: !name.startsWith('port.'), spec: { kind: 'frac', def: p.at, origin, span } };
     }
-    /** Move a tank side pipe end to fraction f of its side. */
-    setSideEnd(i, end, f) {
-      const s = this.sideEnd(i, end);
-      if (!s || !isNum(f)) return false;
-      this.setPipe(i, end, `${s.id}.${s.side}@${fraction(f)}`);
+
+    /** Add a named connection. Its identity is stable when its geometry changes. */
+    addTankPort(id, p) {
+      const c = this.component(id);
+      if (c?.type !== 'tank' || !tankBody(c)) return null;
+      if (p === undefined) {
+        const used = this.portsOf(c);
+        // Start near the middle of a side, away from existing connections (including coils).
+        for (const at of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          for (const side of HC.TANK_SIDES) {
+            const { point } = HC.resolvePort(c, `${side}@${at}`);
+            if (used.every((q) => Math.hypot(q.point[0] - point[0], q.point[1] - point[1]) > 12)) { p = { side, at }; break; }
+          }
+          if (p) break;
+        }
+        p ??= { side: 'left', at: 0.5 };
+      }
+      if (!HC.tankConnection('port.new', { new: p })) return null;
+      const ports = isObj(c.props?.ports) ? c.props.ports : {};
+      let n = 1;
+      while (Object.hasOwn(ports, `p${n}`)) n++;
+      const key = `p${n}`;
+      this.setProp(id, 'ports', { ...ports, [key]: p });
+      return `${id}.port.${key}`;
+    }
+
+    /** Editing a legacy connection promotes it once, updating every attached pipe in the same undo step. */
+    editTankPort(ref, changes, { precision } = {}) {
+      const p = this.tankPort(ref);
+      if (!p) return null;
+      const old = p.legacy ? { side: p.side, at: p.at } : this.getProp(p.id, ['ports', p.name.slice(5)]);
+      const next = { ...old, ...changes };
+      if (!HC.tankConnection('port.new', { new: next })) return null;
+      if ('at' in changes && precision != null) next.at = +next.at.toFixed(precision);
+      for (const k of ['label', 'direction']) if (next[k] === undefined || next[k] === '') delete next[k];
+      if (toJson(old) === toJson(next)) return ref;
+      return this.edit(() => {
+        const attached = (r) => {
+          if (!p.legacy) return r === ref;
+          const other = typeof r === 'string' && r.startsWith(`${p.id}.`) && HC.tankConnection(r.slice(p.id.length + 1));
+          return other && other.side === p.side && other.at === p.at;
+        };
+        let named = ref;
+        if (p.legacy) named = this.addTankPort(p.id, next);
+        else this.setProp(p.id, ['ports', p.name.slice(5)], next);
+        for (const pipe of this.pipes) {
+          if (!isObj(pipe)) continue;
+          const ends = ['from', 'to'].filter((end) => attached(pipe[end]));
+          if (!ends.length) continue;
+          if (p.legacy) for (const end of ends) pipe[end] = named;
+          if (this._gesture != null && hasAuto(pipe) && (old.side !== next.side || old.at !== next.at)) dropAuto(pipe);
+        }
+        return named;
+      });
+    }
+
+    dragTankPort(ref, point, { snap = true } = {}) {
+      const p = this.tankPort(ref), c = p && this.component(p.id), edge = c && tankEdge(c, point);
+      if (!edge) return null;
+      const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
+      const at = roundFraction(snap ? (this.snap(point[axis]) - origin) / span : edge.at, this.fracDigits(snap));
+      return this.editTankPort(ref, { side: edge.side, at });
+    }
+
+    stepTankPort(ref, dir, { pixel = false, from, grid = this.grid } = {}) {
+      const p = this.tankPort(ref);
+      if (!p) return null;
+      const onGrid = !pixel && grid > 0;
+      let f = from ?? p.at;
+      if (onGrid) {
+        // A stored rounded fraction can sit slightly off the grid line it was snapped to.
+        const { origin, span } = p.spec, line = Math.round((origin + span * f) / grid) * grid;
+        const exact = (line - origin) / span;
+        if (exact >= 0 && exact <= 1 && roundFraction(exact, this.precision) === f) f = exact;
+      }
+      return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel, precision: this.precision }) });
+    }
+
+    removeTankPort(ref) {
+      const p = this.tankPort(ref);
+      if (!p || p.legacy || this.connections().has(ref)) return false;
+      const ports = { ...this.getProp(p.id, 'ports') };
+      delete ports[p.name.slice(5)];
+      this.setProp(p.id, 'ports', Object.keys(ports).length ? ports : undefined);
       return true;
-    }
-    /** Step a tank side pipe end along its side; returns the new fraction. */
-    stepSideEnd(i, end, dir, { pixel = false, from, grid = this.grid, precision = this.precision } = {}) {
-      const s = this.sideEnd(i, end);
-      if (!s) return undefined;
-      const f = stepValue(from !== undefined ? from : s.f, dir, s.spec, { grid, pixel, precision });
-      this.setSideEnd(i, end, f);
-      return f;
     }
 
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
