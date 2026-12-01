@@ -20,17 +20,18 @@ entity assignments                       chosen in the panel's setup mode, store
 heating_panel integration ──websocket──▶ panel in the browser ──▶ SVG
 ```
 
-- **Project files**: plain JSON in your config folder. Edit them in the
-  [designer](#layout-designer) or by hand, then press *Reload layout file* (or call
-  `heating_panel.reload`). Every open panel updates immediately, with no restart.
+- **Project files**: plain JSON in your config folder. As a Home Assistant admin, use
+  [Edit layout](#edit-in-home-assistant) in the Heating panel to edit and save directly.
+  If you edit the files externally, press *Reload layout file* (or call `heating_panel.reload`).
+  Either way, every open panel updates without a restart.
 - **Plain layout**: a single `layout.json` (one drawing) still works as before and is shown
   as one tab, as long as there is no `panel.json` of your own next to it (the demo
   `panel.json` gives way to it). See
   [Tabs, drawings and navigation](#tabs-drawings-and-navigation) for turning it into a project.
 - **Slots**: every `"$name"` in the layout is an input. The panel works out what kind of
   entity each slot needs (temperature, on/off, %, power…) and offers a filtered picker.
-- **Read-only option**: the panel shows values but switches nothing. Use it for the
-  first test against a real system.
+- **Read-only option**: the panel shows values but switches nothing. Admins can still edit
+  the layout and assign its slots. Use read-only for a first test against a real system.
 - **Simulator option**: creates a demo heating system with simulated entities, so you can
   try it without any hardware.
 
@@ -363,24 +364,55 @@ the tank's geometry and are never required. The panel shows warnings in a yellow
 
 ## Layout designer
 
-A standalone editor for projects (`panel.json` + `drawings/`) and plain `layout.json` files.
-It needs no Home Assistant and no server: it is a single HTML file that also works offline
-from disk.
+The same designer works inside Home Assistant and as a standalone offline editor. It
+supports projects (`panel.json` + `drawings/`) and plain layouts (`layout.json`).
+
+### Edit in Home Assistant
+
+1. Sign in as an admin, open the **Heating** panel and click **Edit layout** in its toolbar.
+   The designer opens on the current tab and loads the files from the HA config folder.
+   No Samba share or file editor is needed.
+2. Add and move parts, connect ports, and edit properties. **Test** uses simulated values:
+   it never controls real devices. Assign entities separately in the panel's **Setup** mode.
+3. Click **Save** to replace the files and update all open panels. A plain layout stays a
+   single file unless you add a tab; saving the demo project makes it your own project.
+   The previous files are copied to `.backup/<timestamp>/` next to `panel.json` (normally
+   `/config/heating_panel/.backup/`). After each successful save, the editor keeps the newest
+   10 of these backups and removes older ones. To restore a backup manually, copy those files back,
+   remove any layout or drawing files that weren't in the backup, and reload the layout.
+   Saving never replaces or removes a drawing file the editor did not load: a drawing file
+   the editor cannot open (not valid JSON, or without a `components` list) is left out with
+   a warning and stays as it is. When a plain layout becomes a project, the drawings already
+   in `drawings/` are kept and open as drafts.
+4. If the files changed after you opened the editor, **Reload from disk** discards your edits
+   and opens that version. **Overwrite disk** saves your edits over it, with a backup; drawings
+   added on disk in the meantime are kept. If the files change again before you overwrite,
+   the editor asks again. Navigation settings
+   still belong to the panel's settings window and are kept as they are on disk.
+5. **Back to panel** asks before discarding unsaved changes. If you navigate elsewhere within
+   HA, you can reopen **Edit layout** to resume the draft in that browser tab. Save before
+   leaving or reloading the page; the draft is not stored on disk.
+
+Read-only mode blocks device controls, not layout editing by Home Assistant admins.
+
+### Standalone designer
+
+The standalone designer is a single HTML file that works offline without Home Assistant.
 
 ```bash
 node src/build.js        # writes dist/designer.html
 open dist/designer.html  # or double-click it; any static web host works too
 ```
 
-The designer opens with the demo system (or with your last drawing, which it keeps in the
-browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
-when the drawing has changes that you have not downloaded or copied yet.
+The standalone designer opens with the demo system (or with your last drawing, which it
+keeps in the browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a
+file ask first when the drawing has changes that you have not downloaded or copied yet.
 
 ![Designer: tab bar above the drawing (Home, Heating, + Tab); grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch, the inputs it shares with the Home drawing and sensor positions](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
 
-1. **Import**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder of your
-   Home Assistant config, for example through the Samba share add-on: it reads `panel.json`
+1. **Import (standalone)**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder
+   of your Home Assistant config, for example through Samba: it reads `panel.json`
    and `drawings/*.json`, or `layout.json` when there is no project yet. *Open…* reads one
    `layout.json` (you can also drop the file onto the page); a project needs
    *Open folder…*, because its drawings are separate files. *Paste…* takes the JSON text, *Demo* loads the demo
@@ -448,7 +480,7 @@ when the drawing has changes that you have not downloaded or copied yet.
 6. **Validation**: the list under the properties shows the same errors and warnings as the
    panel, plus parts outside the drawing area, for the drawing on screen and then for the
    other drawings. Click a message to select the part or open the drawing.
-7. **Export**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
+7. **Export (standalone)**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
    `panel.json` and one file per drawing back into the folder and removes the files of
    drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not
    saved into a folder that has a `panel.json` of your own, because the panel would not
@@ -465,8 +497,9 @@ nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</k
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
 
-**Load it into Home Assistant:** with *Open folder…* / *Save* the files are already in
-place. Otherwise put the downloaded files there, for example with the File editor add-on:
+**Load standalone edits into Home Assistant:** with *Open folder…* / *Save* the files
+are already in place. Otherwise put the downloaded files there, for example with the
+File editor add-on:
 `/config/heating_panel/layout.json` (a plain layout), or `/config/heating_panel/panel.json`
 and each drawing as `/config/heating_panel/drawings/<id>.json` (a project). A plain layout
 replaces the demo project; next to a `panel.json` of your own it is not shown (delete that
@@ -506,7 +539,7 @@ The diagram still rebuilds its SVG when displayed values change; performance on 
 has not been tested.
 
 ```
-custom_components/heating_panel/   integration (Python) + frontend/heating-panel.js (generated)
+custom_components/heating_panel/   integration (Python) + frontend/*.js (generated: the panel, and the designer it loads for admins)
 src/components.js                  SVG component library: state → SVG
 src/panel-core.js                  <heating-panel> web component: tabs, slots, setup mode, motion engine
 src/designer-model.js              designer editing model (no DOM; shared with the tests)
@@ -523,7 +556,7 @@ dev/                               docker-compose test server
 - [x] Standalone layout designer (static web app; import/export)
 - [x] Tabs with a drawing library, gates, tiles and panel settings
 - [ ] Housing `members` and topology-derived flow
-- [ ] Designer embedded in the panel (save directly)
+- [x] Designer embedded in the panel (save directly)
 - [ ] Automation rules (part 2)
 - [ ] Publish to the Marketplace
 

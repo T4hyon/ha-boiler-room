@@ -84,6 +84,11 @@ def _drawing_problem(key: Any, drawing: Any) -> str | None:
     return None
 
 
+def validate_drawing(key: str, drawing: dict) -> None:
+    if problem := _drawing_problem(key, drawing):
+        raise ProjectError(problem)
+
+
 def check_project(panel: dict, drawings: dict) -> tuple[dict, dict, list[str]]:
     """Split a project into the parts a bundle can carry and the problems with the rest.
 
@@ -188,9 +193,7 @@ def validate_bundle(bundle: dict) -> None:
     if not isinstance(drawings, dict) or not drawings:
         raise ProjectError("A project bundle must contain at least one drawing.")
     for key, drawing in drawings.items():
-        problem = _drawing_problem(key, drawing)
-        if problem:
-            raise ProjectError(problem)
+        validate_drawing(key, drawing)
     problems = check_project(panel, drawings)[2]
     if problems:
         raise ProjectError(problems[0])

@@ -13,11 +13,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import shutil
 import time
+from hashlib import sha256
 from pathlib import Path
 from stat import S_IMODE
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -49,12 +51,16 @@ from .transfer import (
     export_project,
     plan_import,
     validate_bundle,
+    validate_drawing,
 )
 
 _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 PROJECT_FILE = "panel.json"
 DRAWINGS_DIR = "drawings"
+BACKUP_DIR = ".backup"
+BACKUPS_KEPT = 10
+BACKUP_NAME = re.compile(r"\d{8}-\d{6}-\w+")
 
 
 def _json_error(name: str, err: json.JSONDecodeError) -> str:
@@ -85,6 +91,15 @@ def _json_object(data: bytes) -> dict | None:
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _editor_drawing(data: bytes) -> dict | None:
+    """A drawing file's content if the designer can open it (its checkDrawing), else None."""
+    value = _json_object(data)
+    if value is None or not isinstance(value.get("components"), list):
+        return None
+    pipes = value.get("pipes")
+    return value if pipes is None or isinstance(pipes, list) else None
 
 
 def _same_json(data: bytes | None, value: dict | None) -> bool:
@@ -274,6 +289,204 @@ class PanelManager:
             _write_json(self.project_path, project)
 
         await self.hass.async_add_executor_job(_write)
+
+    # ---------------------------------------------------------------- layout editor
+    @property
+    def _editor_scope(self) -> str:
+        # Never apply an overwrite to another folder after an integration options reload.
+        return sha256(str(self.layout_path).encode()).hexdigest()
+
+    def _editor_files(self) -> dict[Path, bytes | None]:
+        """Capture the layout, project index and entire editable drawing library."""
+        folder = self.project_path.parent / DRAWINGS_DIR
+        _refuse_link(folder)
+        if folder.exists() and not folder.is_dir():
+            raise ProjectError(f"{folder} must be a directory.")
+        paths = {self.layout_path, self.project_path}
+        paths.update(path for path in folder.glob("*.json") if SAFE_ID.fullmatch(path.stem))
+        files = {}
+        for path in sorted(paths):
+            _check_file(path)
+            files[path] = path.read_bytes() if path.exists() else None
+        return files
+
+    def _editor_revision(self, files: dict[Path, bytes | None]) -> str:
+        items = [
+            (str(path.relative_to(self.project_path.parent)), sha256(data).hexdigest() if data is not None else None)
+            for path, data in sorted(files.items())
+        ]
+        return f"{self._editor_scope}:{sha256(json.dumps(items).encode()).hexdigest()}"
+
+    def _editor_can_write_plain(self, files: dict[Path, bytes | None]) -> bool:
+        panel = files[self.project_path]
+        return self.layout_path != self.project_path and (panel is None or (_json_object(panel) or {}).get("demo") is True)
+
+    def _editor_plain(self, files: dict[Path, bytes | None]) -> bool:
+        """Whether the editor shows the plain layout file instead of the project."""
+        return files[self.layout_path] is not None and self._editor_can_write_plain(files)
+
+    def _editor_library(self, files: dict[Path, bytes | None]) -> dict[Path, dict | None]:
+        """Every drawing file, parsed if the designer can open it (else None)."""
+        return {
+            path: _editor_drawing(data)
+            for path, data in files.items()
+            if path.parent != self.project_path.parent and data is not None
+        }
+
+    def _editor_view(self, files: dict[Path, bytes | None]) -> dict:
+        """The document the editor opens for these files; unreadable drawings become warnings."""
+
+        def read(path: Path) -> dict:
+            data = files[path]
+            value = _json_object(data) if data is not None else None
+            if value is None:
+                raise ProjectError(f"{path.name} must contain a readable JSON object.")
+            return value
+
+        warnings = []
+        if self._editor_plain(files):
+            layout, loaded = read(self.layout_path), []
+        else:
+            library = self._editor_library(files)
+            layout = read(self.project_path)
+            layout["drawings"] = {path.stem: value for path, value in library.items() if value is not None}
+            loaded = sorted(layout["drawings"])
+            warnings = [
+                f"{DRAWINGS_DIR}/{path.name} is not a drawing the editor can open (a JSON object with a "
+                '"components" list). The editor leaves it out, and saving keeps the file unchanged.'
+                for path, value in library.items() if value is None
+            ]
+        return {"layout": layout, "revision": self._editor_revision(files), "loaded": loaded, "warnings": warnings}
+
+    async def async_editor_load(self) -> dict:
+        async with self._write_lock:
+            return await self.hass.async_add_executor_job(lambda: self._editor_view(self._editor_files()))
+
+    async def async_editor_save(self, layout: dict, revision: str, loaded: list[str]) -> dict:
+        async with self._write_lock:
+            result = await self.hass.async_add_executor_job(self._editor_save, layout, revision, loaded)
+            if not result.get("conflict"):
+                await self._async_read_layout()
+                self.notify()
+            return result
+
+    def _editor_save(self, layout: dict, revision: str, loaded_ids: list[str]) -> dict:
+        """Save the editor's document; loaded_ids are the drawings of its last load or save result."""
+        if revision.partition(":")[0] != self._editor_scope:
+            raise ProjectError("The configured layout file changed. Reload the editor before saving.")
+        files = self._editor_files()
+        current = self._editor_revision(files)
+        if revision != current:
+            return {"conflict": True, "revision": current}
+
+        can_write_plain = self._editor_can_write_plain(files)
+        folder = self.project_path.parent / DRAWINGS_DIR
+        # Only drawings the editor loaded, and can still open, may be replaced or removed.
+        loaded = {folder / f"{key}.json" for key in loaded_ids} & {
+            path for path, value in self._editor_library(files).items() if value is not None
+        }
+        updates: dict[Path, dict | None] = {}
+        if "tabs" in layout:
+            panel = {k: v for k, v in layout.items() if k not in ("demo", "drawings", "settings")}
+            # Navigation settings belong to the panel settings window, not the designer.
+            on_disk = files[self.project_path]
+            current_panel = (_json_object(on_disk) or {}) if on_disk is not None else {}
+            if "settings" in current_panel:
+                panel["settings"] = current_panel["settings"]
+            drawings = layout.get("drawings")
+            validate_bundle({"format": PROJECT_FORMAT, "panel": panel, "drawings": drawings})
+            if not panel["tabs"]:
+                raise ProjectError("The panel needs at least one tab.")
+            names = {path.name for path in folder.iterdir()} if folder.exists() else set()
+            folded = {name.casefold() for name in names}
+            for key, drawing in drawings.items():
+                name = f"{key}.json"
+                if name not in names and name.casefold() in folded:
+                    raise ProjectError(f"Drawing file {name} has a name that differs only in case from another file.")
+                if files.get(folder / name) is not None and folder / name not in loaded:
+                    raise ProjectError(
+                        f"{DRAWINGS_DIR}/{name} already exists, but the editor did not load it. "
+                        "Change this drawing's id (file) and save again; the existing file stays unchanged."
+                    )
+                updates[folder / name] = drawing
+            # Only publish the new index once its drawings are in place.
+            updates[self.project_path] = panel
+            updates.update({path: None for path in loaded if path not in updates})
+            ids = sorted(drawings)
+        else:
+            if not can_write_plain:
+                raise ProjectError("The panel now shows a project instead of a plain layout. Reload the editor before saving.")
+            validate_drawing("layout", layout)
+            updates[self.layout_path] = layout
+            ids = []
+
+        changes = {}
+        for path, value in updates.items():
+            previous = files.get(path)
+            if value is None:
+                if previous is not None:
+                    changes[path] = None
+                continue
+            # Compare JSON values without treating a boolean as equal to a number.
+            if previous is not None and json.dumps(_json_object(previous), sort_keys=True) == json.dumps(value, sort_keys=True):
+                continue
+            changes[path] = (json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+        if not changes:
+            return {"revision": current, "loaded": ids}
+
+        backup_root = self.project_path.parent / BACKUP_DIR
+        _refuse_link(backup_root)
+        backup_root.mkdir(exist_ok=True)
+        backup = Path(mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=backup_root))
+        try:
+            for path, data in files.items():
+                if data is not None:
+                    copy = backup / path.relative_to(self.project_path.parent)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_bytes(data)
+        except OSError:
+            shutil.rmtree(backup, ignore_errors=True)
+            raise
+
+        # External editors do not share our lock. Check again immediately before publishing.
+        latest = self._editor_revision(self._editor_files())
+        if latest != current:
+            shutil.rmtree(backup)
+            return {"conflict": True, "revision": latest}
+        applied = {}
+        try:
+            for path, data in changes.items():
+                if data is None:
+                    path.unlink()
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _replace_bytes(path, data)
+                applied[path] = files.get(path)
+        except OSError:
+            self._restore_files(applied)
+            raise
+        self._prune_backups(backup_root)
+        # Use the bytes we wrote rather than accepting a later edit as the new baseline.
+        saved = {**files, **changes}
+        saved = {path: data for path, data in saved.items() if data is not None or path.parent != folder}
+        if "tabs" in layout and self._editor_plain(files):
+            # A plain layout became a project: the editor now gets the whole drawing library.
+            return self._editor_view(saved)
+        return {"revision": self._editor_revision(saved), "loaded": ids}
+
+    @staticmethod
+    def _prune_backups(root: Path) -> None:
+        """Keep the newest BACKUPS_KEPT editor backups."""
+        try:
+            backups = sorted(
+                path for path in root.iterdir()
+                if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+            )
+        except OSError as err:
+            _LOGGER.warning("Cannot remove old backups in %s: %s", root, err)
+            return
+        for path in backups[:-BACKUPS_KEPT]:
+            shutil.rmtree(path, ignore_errors=True)
 
     # ---------------------------------------------------------------- transfer
     def _read_library(self, *, importing: bool = False) -> tuple[dict | None, dict, list[str]]:

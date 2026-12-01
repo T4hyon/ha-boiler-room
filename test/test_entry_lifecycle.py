@@ -16,6 +16,7 @@ import unittest
 from enum import Enum
 from functools import wraps
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -77,7 +78,7 @@ async def async_register_custom_panel(
     custom = {"name": webcomponent_name, "module_url": module_url, "embed_iframe": embed_iframe}
     async_register_built_in_panel(
         hass, "custom", sidebar_title=sidebar_title, sidebar_icon=sidebar_icon,
-        frontend_url_path=frontend_url_path, config={"_panel_custom": custom},
+        frontend_url_path=frontend_url_path, config={**(config or {}), "_panel_custom": custom},
         require_admin=require_admin,
     )
 
@@ -205,7 +206,7 @@ _module(
 _module("homeassistant.helpers.storage", Store=Store)
 
 import custom_components.heating_panel as integration  # noqa: E402
-from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH  # noqa: E402
+from custom_components.heating_panel.const import DOMAIN, PANEL_URL_PATH, VERSION  # noqa: E402
 
 
 class FakeConfigEntries:
@@ -299,7 +300,7 @@ def _make_hass(config_dir: str):
         return fn(*args)
 
     async def _static_paths(paths):
-        return None
+        hass.static_paths.update((url, path) for url, path, _cache in paths)
 
     hass = HomeAssistant()
     hass.data = {}
@@ -308,6 +309,7 @@ def _make_hass(config_dir: str):
     hass.states = {}
     hass.registered_entities = {}
     hass.ws_commands = {}
+    hass.static_paths = {}
     hass.panel_removals = 0
     hass.config = types.SimpleNamespace(
         path=lambda *parts: str(Path(config_dir, *parts)),
@@ -552,6 +554,22 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"{link} is a symbolic link", conn.errors[-1][2])
         self.assertIn("does not follow links", conn.errors[-1][2])
 
+    async def test_the_panel_and_its_designer_are_separate_versioned_static_modules(self):
+        def served(url):
+            path, _, query = url.partition("?")
+            base, _, name = path.rpartition("/")
+            self.assertEqual(query, f"v={VERSION}")
+            return Path(self.hass.static_paths[base], name)
+
+        config = self.panel().config
+        viewer, designer = served(config["_panel_custom"]["module_url"]), served(config["designer_url"])
+        self.assertEqual(viewer.parent, designer.parent)
+        self.assertTrue(viewer.is_file())
+        self.assertTrue(designer.is_file())
+        self.assertNotEqual(viewer, designer)
+        await self.update_options({"title": "Boiler room"})
+        self.assertEqual(self.panel().config["designer_url"], config["designer_url"])
+
     async def test_options_reload_keeps_the_route_and_updates_open_panels(self):
         conn = FakeConnection()
         self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": 7})
@@ -669,6 +687,255 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([t["id"] for t in event["layout"]["tabs"]], ["home", "heating", "water"])
         self.assertEqual(sorted(event["layout"]["drawings"]), ["heating", "home", "water"])
         self.assertEqual(event["errors"], [])
+
+    async def test_editor_saves_a_demo_as_a_project_in_read_only_mode(self):
+        mgr = self.hass.data[DOMAIN]
+        panel = self.folder() / "panel.json"
+        drawing = self.folder() / "drawings" / "heating.json"
+        draft = drawing.with_name("draft.json")
+        draft.write_bytes(drawing.read_bytes())
+        original = {p.relative_to(self.folder()): p.read_bytes() for p in (panel, drawing, draft)}
+        await mgr.async_set_binding("room", "sensor.room")
+        subscribers = [self.subscribe(), self.subscribe()]
+        loaded = await self.transfer("editor_load")
+        layout = loaded["layout"]
+        self.assertIn("draft", layout["drawings"])
+        self.assertIs(layout["demo"], True)
+        layout["drawings"]["heating"]["title"] = "Test boiler"
+        layout["drawings"]["renamed"] = layout["drawings"].pop("draft")
+        saved = await self.transfer("editor_save", **loaded)
+        self.assertNotEqual(saved["revision"], loaded["revision"])
+        on_disk = json.loads(panel.read_bytes())
+        self.assertNotIn("drawings", on_disk)
+        self.assertNotIn("demo", on_disk)
+        self.assertFalse(draft.exists())
+        self.assertTrue(draft.with_name("renamed.json").exists())
+        for conn in subscribers:
+            self.assertEqual(len(conn.events), 2)
+            event = conn.events[-1]
+            self.assertTrue(event["read_only"])
+            self.assertEqual(event["bindings"], {"room": "sensor.room"})
+            self.assertEqual(event["layout"]["drawings"]["heating"]["title"], "Test boiler")
+        self.assertEqual(self.hass.storage["heating_panel.bindings"], {"bindings": {"room": "sensor.room"}})
+        backup, = (self.folder() / ".backup").iterdir()
+        for name, previous in original.items():
+            self.assertEqual((backup / name).read_bytes(), previous)
+        reloaded = await self.transfer("editor_load")
+        self.assertEqual(reloaded["revision"], saved["revision"])
+        self.assertEqual(await self.transfer("editor_save", **reloaded), saved)
+        self.assertEqual(list(backup.parent.iterdir()), [backup], "no backup for a no-op")
+
+    async def test_editor_conflict_includes_new_drafts_and_overwrite_keeps_drawings_it_did_not_load(self):
+        loaded = await self.transfer("editor_load")
+        self.assertEqual(loaded["loaded"], ["heating", "home", "water"])
+        loaded["layout"]["tabs"][0]["title"] = "Edited locally"
+        conn = self.subscribe()
+        conn.allow_errors = True
+        panel = self.folder() / "panel.json"
+        old_panel = panel.read_bytes()
+        garage = self.folder() / "drawings" / "garage.json"
+        external = {"version": 1, "width": 100, "height": 80, "components": []}
+        garage.write_text(json.dumps(external), encoding="utf-8")
+        conflict = await self.transfer("editor_save", **loaded)
+        self.assertTrue(conflict["conflict"])
+        self.assertEqual(len(conn.events), 1)
+        self.assertEqual(panel.read_bytes(), old_panel)
+        self.assertFalse((self.folder() / ".backup").exists())
+        reload = await self.transfer("editor_load")
+        self.assertEqual(reload["layout"]["drawings"]["garage"], external)
+        self.assertEqual(reload["revision"], conflict["revision"])
+
+        await self.hass.ws_commands["heating_panel/set_settings"](self.hass, conn, {"id": 2, "tabs": False})
+        external_panel = panel.read_bytes()
+        again = await self.transfer("editor_save", layout=loaded["layout"], revision=conflict["revision"], loaded=loaded["loaded"])
+        self.assertTrue(again["conflict"])
+        self.assertNotEqual(again["revision"], conflict["revision"])
+
+        clash = json.loads(json.dumps(loaded["layout"]))
+        clash["drawings"]["garage"] = clash["drawings"]["home"]
+        await self.hass.ws_commands["heating_panel/editor_save"](
+            self.hass, conn, {"id": 3, "layout": clash, "revision": again["revision"], "loaded": loaded["loaded"]}
+        )
+        self.assertIn("drawings/garage.json already exists, but the editor did not load it", conn.errors[-1][2])
+        self.assertEqual(json.loads(garage.read_bytes()), external)
+
+        saved = await self.transfer("editor_save", layout=loaded["layout"], revision=again["revision"], loaded=loaded["loaded"])
+        self.assertNotIn("conflict", saved)
+        self.assertEqual(saved["loaded"], ["heating", "home", "water"])
+        self.assertEqual(conn.events[-1]["layout"]["tabs"][0]["title"], "Edited locally")
+        self.assertFalse(conn.events[-1]["settings"]["tabs"], "the editor does not own navigation settings")
+        self.assertEqual(json.loads(garage.read_bytes()), external, "Overwrite keeps a drawing the editor did not load")
+        backup, = (self.folder() / ".backup").iterdir()
+        self.assertEqual((backup / "panel.json").read_bytes(), external_panel)
+
+    async def test_editor_overwrite_of_a_plain_layout_keeps_a_project_saved_meanwhile(self):
+        layout = {"version": 1, "width": 100, "height": 80, "components": []}
+        await self.use_plain_layout(layout)
+        library = self.folder() / "drawings"
+        library.mkdir()
+        (library / "garage.json").write_text(json.dumps(layout), encoding="utf-8")
+        loaded = await self.transfer("editor_load")
+        self.assertEqual((loaded["layout"], loaded["loaded"]), (layout, []))
+
+        panel = self.folder() / "panel.json"
+        panel.write_text(json.dumps({"version": 1, "tabs": [{"id": "garage", "drawing": "garage"}]}), encoding="utf-8")
+        project = {"version": 1, "tabs": [{"id": "main", "drawing": "main"}], "drawings": {"main": layout}}
+        conflict = await self.transfer("editor_save", layout=project, revision=loaded["revision"], loaded=loaded["loaded"])
+        self.assertTrue(conflict["conflict"])
+        saved = await self.transfer("editor_save", layout=project, revision=conflict["revision"], loaded=loaded["loaded"])
+        self.assertEqual(saved["loaded"], ["main"])
+        self.assertEqual(sorted(p.name for p in library.iterdir()), ["garage.json", "main.json"])
+        self.assertEqual(json.loads(panel.read_bytes())["tabs"], project["tabs"])
+
+    async def test_editor_saves_the_configured_plain_layout_and_can_add_tabs(self):
+        layout = {"version": 1, "width": 100, "height": 80, "components": [], "header": {"clock": "$time"}}
+        plain = self.folder() / "boiler.json"
+        old_bytes = json.dumps(layout).encode()
+        plain.write_bytes(old_bytes)
+        before = await self.transfer("editor_load")
+        await self.update_options({"layout_file": "heating_panel/boiler.json"})
+        conn = self.subscribe()
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 5, **before})
+        self.assertEqual(conn.errors[-1][:2], (5, "editor_failed"))
+        self.assertIn("configured layout file changed", conn.errors[-1][2])
+
+        loaded = await self.transfer("editor_load")
+        self.assertEqual(loaded["layout"], layout)
+        edited = {**layout, "title": "Boiler room"}
+        saved = await self.transfer("editor_save", layout=edited, revision=loaded["revision"], loaded=loaded["loaded"])
+        self.assertEqual(json.loads(plain.read_bytes()), edited)
+        self.assertEqual(conn.events[-1]["layout"], edited)
+        self.assertFalse((self.folder() / "layout.json").exists())
+        panel = self.folder() / "panel.json"
+        self.assertTrue(json.loads(panel.read_bytes())["demo"])
+        backup, = (self.folder() / ".backup").iterdir()
+        self.assertEqual((backup / plain.name).read_bytes(), old_bytes)
+
+        project = {"version": 1, "tabs": [{"id": "main", "drawing": "main"}], "header": edited["header"],
+                   "drawings": {"main": {k: v for k, v in edited.items() if k != "header"}}}
+        unseen = self.folder() / "drawings" / "main.json"
+        unseen_bytes = b'{"version": 1, "components": []}'
+        unseen.write_bytes(unseen_bytes)
+        conflict = await self.transfer("editor_save", layout=project, revision=saved["revision"], loaded=saved["loaded"])
+        await self.hass.ws_commands["heating_panel/editor_save"](
+            self.hass, conn, {"id": 6, "layout": project, "revision": conflict["revision"], "loaded": saved["loaded"]}
+        )
+        self.assertEqual(conn.errors[-1][:2], (6, "editor_failed"))
+        self.assertIn("drawings/main.json already exists, but the editor did not load it", conn.errors[-1][2])
+        self.assertEqual(unseen.read_bytes(), unseen_bytes)
+        self.assertTrue(json.loads(panel.read_bytes())["demo"])
+
+        unseen.unlink()
+        promoted = await self.transfer("editor_save", layout=project, revision=saved["revision"], loaded=saved["loaded"])
+        self.assertTrue(conn.events[-1]["project"])
+        self.assertEqual(conn.events[-1]["ignored_layout_file"], "heating_panel/boiler.json")
+        library = {"heating", "home", "main", "water"}
+        self.assertEqual(set(promoted["layout"]["drawings"]), library, "promotion preserves other drawings")
+        self.assertEqual(set(promoted["loaded"]), library)
+        self.assertEqual(promoted["warnings"], [])
+        self.assertEqual(await self.transfer("editor_load"), promoted)
+        promoted["layout"]["drawings"]["main"]["title"] = "Saved twice"
+        again = await self.transfer("editor_save", **promoted)
+        self.assertNotIn("layout", again)
+        self.assertEqual({p.stem for p in (self.folder() / "drawings").glob("*.json")}, library)
+        self.assertEqual(conn.events[-1]["layout"]["drawings"]["main"]["title"], "Saved twice")
+
+    async def test_editor_opens_without_unreadable_drawings_and_never_changes_them(self):
+        broken = self.folder() / "drawings" / "broken.json"
+        broken_bytes = b'{"version": 1,'
+        broken.write_bytes(broken_bytes)
+        stub = broken.with_name("stub.json")
+        stub_bytes = b'{"version": 1, "title": "Garage", "width": 800, "height": 600}'
+        stub.write_bytes(stub_bytes)
+        draft = broken.with_name("draft.json")
+        draft.write_bytes(broken.with_name("home.json").read_bytes())
+        loaded = await self.transfer("editor_load")
+        self.assertEqual(sorted(loaded["layout"]["drawings"]), ["draft", "heating", "home", "water"])
+        self.assertEqual(loaded["loaded"], ["draft", "heating", "home", "water"])
+        self.assertEqual(len(loaded["warnings"]), 2)
+        self.assertIn("drawings/broken.json is not a drawing the editor can open", loaded["warnings"][0])
+        self.assertIn("drawings/stub.json is not a drawing the editor can open", loaded["warnings"][1])
+
+        conn = self.subscribe()
+        conn.allow_errors = True
+        clash = json.loads(json.dumps(loaded["layout"]))
+        clash["drawings"]["broken"] = clash["drawings"]["home"]
+        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 4, **loaded, "layout": clash})
+        self.assertIn("drawings/broken.json already exists, but the editor did not load it", conn.errors[-1][2])
+
+        del loaded["layout"]["drawings"]["draft"]
+        forged = {**loaded, "loaded": [*loaded["loaded"], "broken", "stub"]}
+        await self.transfer("editor_save", **forged)
+        self.assertFalse(draft.exists())
+        self.assertEqual(broken.read_bytes(), broken_bytes)
+        self.assertEqual(stub.read_bytes(), stub_bytes)
+        self.assertEqual(len((await self.transfer("editor_load"))["warnings"]), 2)
+
+    async def test_editor_keeps_the_newest_ten_backups_after_a_successful_save(self):
+        root = self.folder() / ".backup"
+        old = [root / f"2020010{day}-000000-old" for day in range(1, 10)] + [root / f"2020011{day}-000000-old" for day in range(3)]
+        for path in old:
+            path.mkdir(parents=True)
+        (root / "notes").mkdir()
+        loaded = await self.transfer("editor_load")
+        loaded["layout"]["drawings"]["home"]["title"] = "Backed up"
+        await self.transfer("editor_save", **loaded)
+        left = sorted(path.name for path in root.iterdir())
+        self.assertEqual(len(left), 11)
+        self.assertIn("notes", left)
+        self.assertEqual(left[:9], [path.name for path in old[3:]])
+        self.assertFalse(left[9].endswith("-old"), "the new backup is kept")
+
+    async def test_editor_rejects_non_admins_and_invalid_drawing_ids(self):
+        loaded = await self.transfer("editor_load")
+        panel = self.folder() / "panel.json"
+        original = panel.read_bytes()
+        conn = FakeConnection()
+        conn.user.is_admin = False
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/editor_load"](self.hass, conn, {"id": 1})
+        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 2, **loaded})
+        self.assertEqual([(i, c) for i, c, _ in conn.errors], [(1, "unauthorized"), (2, "unauthorized")])
+        self.assertEqual(conn.results, [])
+
+        conn.user.is_admin = True
+        loaded["layout"]["drawings"]["../escape"] = loaded["layout"]["drawings"]["home"]
+        await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 3, **loaded})
+        self.assertEqual(conn.errors[-1][:2], (3, "editor_failed"))
+        self.assertIn("Invalid drawing ID", conn.errors[-1][2])
+        self.assertEqual(panel.read_bytes(), original)
+        self.assertFalse((self.folder() / ".backup").exists())
+
+    async def test_editor_restores_drawings_if_the_panel_write_fails(self):
+        from custom_components.heating_panel import manager
+
+        loaded = await self.transfer("editor_load")
+        loaded["layout"]["drawings"]["home"]["title"] = "New drawing title"
+        conn = self.subscribe()
+        conn.allow_errors = True
+        panel = self.folder() / "panel.json"
+        drawing = self.folder() / "drawings" / "home.json"
+        original = drawing.read_bytes()
+        replace = manager._replace_bytes
+        old_backups = [self.folder() / ".backup" / f"2020010{day}-000000-old" for day in range(1, 10)] + [
+            self.folder() / ".backup" / f"2020011{day}-000000-old" for day in range(3)
+        ]
+        for path in old_backups:
+            path.mkdir(parents=True)
+
+        def fail_panel(path, data):
+            if path == panel:
+                raise OSError("Fake disk failure")
+            replace(path, data)
+
+        with patch.object(manager, "_replace_bytes", side_effect=fail_panel):
+            await self.hass.ws_commands["heating_panel/editor_save"](self.hass, conn, {"id": 1, **loaded})
+        self.assertEqual(conn.errors[-1], (1, "editor_failed", "Fake disk failure"))
+        self.assertEqual(drawing.read_bytes(), original)
+        self.assertTrue(all(path.is_dir() for path in old_backups), "a failed save removes no backups")
+        self.assertEqual(len(conn.events), 1)
+        self.assertEqual((await self.transfer("editor_load"))["revision"], loaded["revision"])
 
     async def test_project_settings_are_written_to_panel_json_and_reach_open_panels(self):
         conn = self.subscribe()
