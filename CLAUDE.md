@@ -120,8 +120,8 @@ See README.md for the full reference. Key points:
    flow**: a graph from ports/pipes; pumps give direction, valves open/close paths. The
    computed active pipes and directions replace most manual `active` expressions (keep them
    as an optional override). This also powers the designer's test mode.
-4. **Designer embedded in the panel**: save directly to `layout.json` via websocket instead
-   of copy and paste. Warn when the file changed underneath an open editor.
+4. **Designer embedded in the panel**: save the project (`panel.json` + `drawings/`) or
+   layout file directly via websocket. Warn when the file changed underneath an open editor.
 5. **Automation (part 2)**: rules like "pump X on when sensor A > …, off when sensor B
    reaches …", hysteresis, minimum run times, interlocks, priorities, fallback on
    `unavailable`, defined behaviour after restart. Run in the integration (Python), not
