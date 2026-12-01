@@ -268,9 +268,14 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
   const volumeText = (day, value) => `${day} · ${num(value) ? day === 'Today' ? `${f(value * 1000, 0)} L` : `${f(value, 2)} m³` : '–'}`;
 
   // ---------- inline water filter ----------
-  /** Filter head with a mesh bowl, rotated by dir. active animates the pipe; status shows a dot (see statusColor). */
+  /**
+   * Filter head with a mesh bowl, rotated by dir. active animates the pipe; status shows a dot (see statusColor).
+   * The label sits under a horizontal filter and beside a vertical one, clear of the pipe and the bowl.
+   */
   function filter({ dir, active, label = '', status } = {}) {
-    return svg('0 0 80 92', `<g transform="${inlineTransform(dir)}">
+    const vertical = pumpTurns(dir) % 2 === 1, lx = dir === 'up' ? 84 : 56;
+    const text = label ? xml(clip(String(label), 16)) : '';
+    return svg(vertical && text ? `0 0 ${lx + 100} 92` : '0 0 80 92', `<g transform="${inlineTransform(dir)}">
 ${waterStub('M0 40H80', !!active)}
 <rect data-outline="body" x="22" y="30" width="36" height="18" rx="4" fill="#495361" stroke="#8896a7"/>
 <rect data-outline x="27" y="48" width="26" height="26" rx="7" fill="#254658" fill-opacity=".85" stroke="#8896a7"/>
@@ -278,7 +283,7 @@ ${waterStub('M0 40H80', !!active)}
 <path data-outline d="M36 74V79H44V74" fill="#495361" stroke="#8896a7"/>
 </g>
 ${status !== undefined ? `<circle cx="70" cy="10" r="5" fill="${xml(statusColor(status))}" stroke="#10151c" stroke-width="1.5"${statusColor(status) === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
-${label ? `<text data-outline x="40" y="90" text-anchor="middle" class="hc-txt" font-size="10" fill="${C.muted}">${xml(clip(String(label), 16))}</text>` : ''}`);
+${text ? `<text data-outline x="${vertical ? lx : 40}" y="${vertical ? 44 : 90}" text-anchor="${vertical ? 'start' : 'middle'}" class="hc-txt" font-size="10" fill="${C.muted}">${text}</text>` : ''}`);
   }
 
   // ---------- water consumers ----------
@@ -287,8 +292,11 @@ ${label ? `<text data-outline x="40" y="90" text-anchor="middle" class="hc-txt" 
   /** Kinds that may take a second, hot-water inlet (port `hot`). */
   const HOT_KINDS = ['shower', 'bathtub', 'basin'];
   const CER = '#aeb9c7';
+  const flowing = (flow) => num(flow) && flow > 0.05;
   /** Running: active is on or a number above 0 (e.g. power in W), or water flows (flow > 0). */
-  const consumerRunning = ({ active, flow } = {}) => active === true || (num(active) && active > 0) || (num(flow) && flow > 0.05);
+  const consumerRunning = ({ active, flow } = {}) => active === true || (num(active) && active > 0) || flowing(flow);
+  /** Water flows into the consumer: with flow bound, while flow is above 0; otherwise while it runs. */
+  const consumerFeeding = ({ active, flow } = {}) => (flow !== undefined ? flowing(flow) : consumerRunning({ active }));
   /**
    * Geometry of a consumer: an 80×80 tile at (bx, 20) in a 200×120 symbol, text column at tx.
    * dir is the flow direction into the tile: right = inlets on the left (default), down = on top.
@@ -357,30 +365,34 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
   /**
    * Water consumer (toilet, dishwasher, washing machine, shower, bathtub, washbasin, garden tap).
    * active: on/off or a number > 0 (e.g. power); flow in L/min; today/month in m³ (chips when the
-   * prop is set). Inlets follow dir; the symbol stays upright. Hot-capable kinds draw a hot
+   * prop is set). The inlet stubs follow consumerFeeding. The status reads Running, Idle for a
+   * real off/0, "–" while a set active/flow has no value (null), and nothing without either.
+   * Inlets follow dir; the symbol stays upright. Hot-capable kinds draw a hot
    * stub when a pipe is connected to `hot` (always, when connected is not given).
    */
   function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected } = {}) {
     if (!CONSUMER_KINDS.includes(kind)) kind = 'toilet';
     if (!DIRECTIONS.includes(dir)) dir = 'right';
-    const run = consumerRunning({ active, flow });
+    const run = consumerRunning({ active, flow }), feed = consumerFeeding({ active, flow });
+    const bound = [active, flow].filter((v) => v !== undefined);
+    const status = run ? ['Running', C.ok] : bound.includes(null) ? ['–', C.muted] : bound.length ? ['Idle', '#8f9bab'] : null;
     const { bx, tx, ports } = consumerFrame(dir);
     if (label === undefined) label = CONSUMER_LABELS[kind];
     const hot = HOT_KINDS.includes(kind) && (!Array.isArray(connected) || connected.includes('hot'));
     const right = dir === 'left', ax = right ? 92 : tx + 2, anchor = right ? 'end' : 'start';
     const chips = [];
-    if (flow !== undefined) chips.push([`${f(num(flow) ? flow : null)} L/min`, run ? WATER : C.muted]);
+    if (flow !== undefined) chips.push([`${f(num(flow) ? flow : null)} L/min`, feed ? WATER : C.muted]);
     if (today !== undefined) chips.push([volumeText('Today', today), C.ink]);
     if (month !== undefined) chips.push([volumeText('Month', month), C.ink]);
     return svg('0 0 200 120', `
-${waterStub(consumerStub(ports.in), run)}
-${hot ? `<g opacity="${run ? 1 : IDLE}">${pipePath(consumerStub(ports.hot), { color: C.hot, flow: +run, outline: true })}</g>` : ''}
+${waterStub(consumerStub(ports.in), feed)}
+${hot ? `<g opacity="${feed ? 1 : IDLE}">${pipePath(consumerStub(ports.hot), { color: C.hot, flow: +feed, outline: true })}</g>` : ''}
 <g transform="translate(${bx} 20)">
 <rect data-outline="body" width="80" height="80" rx="10" fill="#262d37" stroke="${run ? WATER : '#697787'}"/>
 <rect x="5" y="5" width="70" height="70" rx="7" fill="#161c24"/>
 ${CONSUMER_ICONS[kind](run)}</g>
 ${label ? `<text data-outline x="${ax}" y="32" text-anchor="${anchor}" class="hc-txt" font-size="10" font-weight="700" fill="${C.ink}">${xml(clip(String(label), 17))}</text>` : ''}
-<text x="${ax}" y="46" text-anchor="${anchor}" class="hc-txt" font-size="9.5" fill="${run ? C.ok : '#8f9bab'}">${run ? 'Running' : 'Idle'}</text>
+${status ? `<text x="${ax}" y="46" text-anchor="${anchor}" class="hc-txt" font-size="9.5" fill="${status[1]}">${status[0]}</text>` : ''}
 ${chips.map(([text, color], i) => waterChip(tx, 54 + i * 22, 92, text, color)).join('')}`);
   }
 
@@ -1441,7 +1453,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, filter, consumer, consumerRunning, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
@@ -1733,11 +1745,14 @@ ${rowSvg}`);
     }
     return x;
   }
-  /** Running state of each consumer, by id, from drawn components [{c, p}] (p = resolved props). */
-  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerRunning(p)]));
   /**
-   * Whether a pipe flows: its active expression, or, without one, whether a consumer that
-   * one of its ends feeds (`in` or `hot`) is running.
+   * Whether water flows into each consumer, by id, from drawn components [{c, p}] (p = resolved
+   * props): with flow bound, while flow is above 0; otherwise while active says it runs.
+   */
+  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerFeeding(p)]));
+  /**
+   * Whether a pipe flows: its active expression, or, without one, whether water flows into a
+   * consumer that one of its ends feeds (`in` or `hot`).
    */
   function pipeOn(p, resolve, feeds) {
     if (p.active !== undefined) return !!resolve(p.active);

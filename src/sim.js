@@ -168,6 +168,7 @@
         water('toilet_flow', 'Toilet flow', s.toiletFlow, 'L/min', 1), water('basin_flow', 'Washbasin flow', s.basinFlow, 'L/min', 1),
         water('shower_flow', 'Shower flow', s.showerFlow, 'L/min', 1), water('bath_flow', 'Bathtub flow', s.bathFlow, 'L/min', 1),
         water('garden_flow', 'Garden tap flow', s.gardenFlow, 'L/min', 1), water('washer_flow', 'Washing machine water flow', s.washerFlow, 'L/min', 1),
+        water('dishwasher_flow', 'Dishwasher water flow', s.dishFlow, 'L/min', 1),
         water('washer_today', 'Washing machine water today', s.washerToday * 1000, 'L', 0),
         ['sensor.heating_dishwasher_power', { state: String(Math.round(s.dishPower)), attributes: { friendly_name: 'Dishwasher power', unit_of_measurement: 'W', device_class: 'power' } }],
         ['sensor.heating_washer_power', { state: String(Math.round(s.washerPower)), attributes: { friendly_name: 'Washing machine power', unit_of_measurement: 'W', device_class: 'power' } }],

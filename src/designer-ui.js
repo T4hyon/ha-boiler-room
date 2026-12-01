@@ -1139,7 +1139,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while the consumer runs. These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }

@@ -333,14 +333,19 @@ water filter, water meter and the water consumers. Select **water** as the kind 
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
 | `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
-| `filter` | Inline water filter (e.g. a backwash filter). Optional `label`, `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
+| `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
 
-A consumer animates while it runs and shows *Running* or *Idle*. Chips appear only for the
+A consumer animates while it runs and shows *Running*, or *Idle* when its `active` or `flow`
+reads off or 0. While a bound `active` or `flow` has no value, it shows a grey *–*; with
+neither prop set, it shows no status. Chips appear only for the
 props you set: `flow`, `today` (in L) and `month` (in m³), in any unit the meter accepts.
 A pipe without its own `active` that ends at a consumer's `in` or `hot` port flows while
-the consumer runs, so the feeding pipe needs no expression; pipes further upstream still
-use `active`. For a power sensor, `{ "$": "washer_power", "gt": 5 }` ignores standby power.
+water flows into the consumer, so the feeding pipe needs no expression; pipes further
+upstream still use `active`. With `flow` set, that pipe (and the inlet stubs) follow `flow`
+above 0, so a washing machine bound by its power shows *Running* for the whole cycle but
+water only while it fills; without `flow`, they follow `active`.
+For a power sensor, `{ "$": "washer_power", "gt": 5 }` ignores standby power.
 The hot inlet draws a short red stub only when a pipe is connected to it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
@@ -382,9 +387,9 @@ mains shut-off before opening the well shut-off. The demo's *Water* tab shows a 
 DHW cold feed (a gate leads on to the fresh-water station in the *Heating* tab), but the upstream meter cannot separate hot-water use from other mains draw.
 Behind a backwash filter it also feeds one of each water consumer. They follow simulated
 daily cycles: a shower at 07:00 and 21:30, the washing machine at 10:00 and 17:00 (bound by
-its power, with flow and today's water), the dishwasher at 13:00 and 20:00 (bound by its
-power), the garden tap at 18:00, the bathtub at 19:00, and random toilet flushes and washbasin
-use. Shower, bathtub and washbasin also take hot water through a gate from the *Heating* tab.
+its power, with its intake flow and today's water), the dishwasher at 13:00 and 20:00 (bound
+by its power and intake flow), the garden tap at 18:00, the bathtub at 19:00, and random
+toilet flushes and washbasin use. The pipes to both appliances follow their intake flow. Shower, bathtub and washbasin also take hot water through a gate from the *Heating* tab.
 This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
 make a physical connection safe; verify mains separation and backflow protection against
 local requirements with a qualified installer.
@@ -572,7 +577,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
      grid, the setting belongs to the designer, not the layout file.
 5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
    to switch them. Pipes show flow through their `active` expressions; a pipe without one
-   that feeds a consumer flows while the consumer runs. Every input is listed with a test
+   that feeds a consumer flows while water flows into it (its `flow`, else its `active`).
+   Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.
 6. **Validation**: the list under the properties shows the same errors and warnings as the
    panel, plus parts outside the drawing area, for the drawing on screen and then for the

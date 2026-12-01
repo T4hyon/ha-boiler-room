@@ -46,6 +46,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         ("bath_flow", "Bathtub flow", "bathFlow"),
         ("garden_flow", "Garden tap flow", "gardenFlow"),
         ("washer_flow", "Washing machine water flow", "washerFlow"),
+        ("dishwasher_flow", "Dishwasher water flow", "dishFlow"),
     )]
     ents += [WaterSensor(sim, "washer_today", "Washing machine water today", "washerToday", "L", 0, 1000)]
     ents += [PowerSensor(sim, "dishwasher_power", "Dishwasher power", "dishPower"),

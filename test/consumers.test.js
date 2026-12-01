@@ -79,8 +79,70 @@ test('a consumer runs while active is on or above 0, or water flows', () => {
   assert.equal(run({ flow: 0 }), false);
   assert.match(HC.consumer({ kind: 'washer', active: 1200 }), /Running/);
   assert.match(HC.consumer({ kind: 'washer', active: 1200 }), /class="hc-rot hc-spin"/);
-  assert.match(HC.consumer({ kind: 'dishwasher' }), /Idle/);
+  assert.match(HC.consumer({ kind: 'dishwasher', active: 0 }), /Idle/);
   assert.doesNotMatch(HC.consumer({ kind: 'dishwasher' }), /class="[^"]*(hc-spin|hc-flow)/);
+});
+
+test('a consumer shows Idle only for a real off value, a dash while a bound value is missing, nothing without bindings', () => {
+  const status = (props) => {
+    const m = /<text x="\d+" y="46"[^>]*>([^<]*)<\/text>/.exec(HC.consumer({ kind: 'dishwasher', ...props }));
+    return m ? m[1] : null;
+  };
+  assert.equal(status({ active: 0 }), 'Idle');
+  assert.equal(status({ active: false }), 'Idle');
+  assert.equal(status({ flow: 0 }), 'Idle');
+  assert.equal(status({ active: 1850 }), 'Running');
+  assert.equal(status({ active: null }), '–', 'an unavailable power sensor is unknown, not idle');
+  assert.equal(status({ flow: null }), '–');
+  assert.equal(status({ active: 0, flow: null }), '–', 'a missing flow keeps the state unknown');
+  assert.equal(status({ active: null, flow: 6 }), 'Running');
+  assert.equal(status({}), null, 'no binding: no status');
+  // Bound but without a value resolves to null; a prop that is not set stays absent.
+  const props = Lib.resolveProps({ type: 'consumer', props: { kind: 'dishwasher', active: '$dw_power' } }, () => null);
+  assert.deepEqual(props, { kind: 'dishwasher', active: null });
+  assert.equal(status(props), '–');
+});
+
+test('with flow bound, feed pipes and inlet stubs follow flow; active still keeps the symbol running', () => {
+  assert.equal(HC.consumerFeeding({ active: 2000 }), true, 'only active: the feed follows it');
+  assert.equal(HC.consumerFeeding({ active: 2000, flow: 0 }), false);
+  assert.equal(HC.consumerFeeding({ active: 2000, flow: null }), false);
+  assert.equal(HC.consumerFeeding({ active: 0, flow: 8 }), true);
+  assert.equal(HC.consumerFeeding({}), false);
+  const heating = HC.consumer({ kind: 'washer', active: 2000, flow: 0 });
+  assert.match(heating, /Running/);
+  assert.match(heating, /class="hc-rot hc-spin"/);
+  assert.doesNotMatch(heating, /class="hc-flow"/, 'no water in the inlet stub between intakes');
+  assert.match(HC.consumer({ kind: 'washer', active: 2000, flow: 8 }), /<g opacity="1"><path data-outline d="M0 60H22"(?:(?!<\/g>).)*class="hc-flow"/);
+  const hotStub = (flow) => /<g opacity="1"><path data-outline d="M80 0V22"/.test(HC.consumer({ kind: 'bathtub', dir: 'down', active: true, flow, connected: ['in', 'hot'] }));
+  assert.equal(hotStub(0), false, 'the hot stub stays idle while no water flows');
+  assert.equal(hotStub(12), true);
+  const feeds = Lib.consumerFeeds([
+    { c: { id: 'wm', type: 'consumer' }, p: { active: 2000, flow: 0 } },
+    { c: { id: 'dw', type: 'consumer' }, p: { active: 120 } },
+  ]);
+  const on = (to) => Lib.pipeOn({ from: 'tee.port', to }, (v) => v, feeds);
+  assert.equal(on('wm.in'), false);
+  assert.equal(on('dw.in'), true);
+});
+
+test('a vertical filter puts its label beside the symbol, clear of the pipe, with ports unchanged', () => {
+  const label = (s) => { const m = /<text data-outline x="([\d.]+)" y="([\d.]+)"/.exec(s); return m && [+m[1], +m[2]]; };
+  const width = (s) => +/viewBox="0 0 ([\d.]+) [\d.]+"/.exec(s)[1];
+  assert.deepEqual(label(HC.filter({ label: 'Backwash filter' })), [40, 90], 'under a horizontal filter');
+  assert.equal(width(HC.filter({ dir: 'down' })), 80, 'no label: no extra width');
+  // Rightmost painted x of the rotated symbol: the head (down) or the bowl (up).
+  for (const [dir, edge] of [['down', 50], ['up', 79]]) {
+    const s = HC.filter({ dir, label: 'Backwash filter' });
+    const [x, y] = label(s);
+    assert.ok(x > edge && y < 80, `${dir}: label at ${x},${y}`);
+    assert.ok(width(s) >= x + 90, `${dir}: the viewBox fits the text`);
+    for (const port of ['in', 'out']) {
+      const at = (props) => HC.resolvePort({ type: 'filter', x: 0, y: 0, props }, port);
+      assert.deepEqual(at({ dir, label: 'Backwash filter' }), at({ dir }));
+      assert.ok(at({ dir }).point.every((v) => onGrid(v)), `${dir}.${port} on the grid`);
+    }
+  }
 });
 
 test('consumer chips appear only for bound flow and totals', () => {
@@ -170,9 +232,58 @@ test('the simulator runs consumer cycles and adds them to the mains draw', () =>
   sim.tick();
   assert.equal(sim.s.gardenFlow, 14);
   const bindings = require('../src/sim-bindings.json');
-  for (const slot of ['water_toilet_flow', 'dishwasher_power', 'washer_power', 'water_washer_today', 'water_shower_flow', 'water_bath_flow', 'water_basin_flow', 'water_garden_flow']) {
+  for (const slot of ['water_toilet_flow', 'dishwasher_power', 'water_dishwasher_flow', 'washer_power', 'water_washer_today', 'water_shower_flow', 'water_bath_flow', 'water_basin_flow', 'water_garden_flow']) {
     assert.ok(e[bindings[slot]], slot);
   }
+  sim.minutes = 778; // the dishwasher starts at 13:00 and takes in water
+  sim.tick();
+  assert.equal(sim.entities()['sensor.heating_water_dishwasher_flow'].state, '2.5');
+  assert.equal(sim.entities()['sensor.heating_dishwasher_power'].state, '2000');
+});
+
+test('in the demo, no water pipe flows while no water passes the filter, and appliance feeds follow intake flow', () => {
+  const water = demo.drawings.water;
+  const bindings = require('../src/sim-bindings.json');
+  const filterOut = water.pipes.findIndex((p) => p.from === 'water_filter.out');
+  const washerIn = water.pipes.findIndex((p) => p.to === 'washer.in');
+  const consumers = water.components.filter((c) => c.type === 'consumer');
+  assert.equal(consumers.find((c) => c.id === 'dishwasher').props.flow, '$water_dishwasher_flow');
+  const sim = new HeatingSim();
+  sim.minutes = 0;
+  let stray = 0, runningDry = 0;
+  for (let i = 0; i < 720; i++) {
+    sim.tick();
+    const e = sim.entities();
+    const val = (key) => {
+      const st = e[bindings[key]];
+      if (!st) return null;
+      if (st.state === 'on' || st.state === 'off') return st.state === 'on';
+      const n = parseFloat(st.state);
+      return Number.isFinite(n) ? n : st.state;
+    };
+    const resolved = consumers.map((c) => ({ c, p: Lib.resolveProps(c, val) }));
+    const feeds = Lib.consumerFeeds(resolved);
+    const on = water.pipes.map((p) => Lib.pipeOn(p, (x) => Lib.resolveBinding(x, val), feeds));
+    if (!on[filterOut]) stray += on.filter(Boolean).length;
+    const washer = resolved.find(({ c }) => c.id === 'washer').p;
+    if (HC.consumerRunning(washer) && !on[washerIn]) runningDry++;
+  }
+  assert.equal(stray, 0, 'pipes flow while the filter is idle');
+  assert.ok(runningDry > 0, 'the washing machine runs between intakes without water in its feed pipe');
+});
+
+test('designer period-total samples follow the prop a slot feeds, not its name', () => {
+  const L = { version: 1, components: [
+    { id: 'm', type: 'meter', x: 0, y: 0, props: { reading: '$daily_register', today: '$wasser_heute', month: '$verbrauch_30', showToday: true, showMonth: true } },
+    { id: 'wm', type: 'consumer', x: 0, y: 0, props: { kind: 'washer', today: '$wm_heute', month: { $: 'wm_monat' } } },
+  ], pipes: [] };
+  const t = new D.TestValues().sync(L);
+  assert.equal(t.val('wasser_heute'), 0.148);
+  assert.equal(t.val('verbrauch_30'), 4.28);
+  assert.equal(t.val('daily_register'), 128.437, 'a register stays a register whatever its name');
+  assert.equal(t.val('wm_heute'), 0.148);
+  assert.equal(t.val('wm_monat'), 4.28);
+  assert.match(HC.meter({ reading: t.val('daily_register'), today: t.val('wasser_heute'), showToday: true }), /Today · 148 L/);
 });
 
 test('designer test values give period totals a day-sized volume, not the register', () => {

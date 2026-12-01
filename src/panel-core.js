@@ -284,11 +284,14 @@
     }
     return x;
   }
-  /** Running state of each consumer, by id, from drawn components [{c, p}] (p = resolved props). */
-  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerRunning(p)]));
   /**
-   * Whether a pipe flows: its active expression, or, without one, whether a consumer that
-   * one of its ends feeds (`in` or `hot`) is running.
+   * Whether water flows into each consumer, by id, from drawn components [{c, p}] (p = resolved
+   * props): with flow bound, while flow is above 0; otherwise while active says it runs.
+   */
+  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerFeeding(p)]));
+  /**
+   * Whether a pipe flows: its active expression, or, without one, whether water flows into a
+   * consumer that one of its ends feeds (`in` or `hot`).
    */
   function pipeOn(p, resolve, feeds) {
     if (p.active !== undefined) return !!resolve(p.active);

@@ -1417,7 +1417,8 @@
      "props": {
       "kind": "dishwasher",
       "dir": "down",
-      "active": "$dishwasher_power"
+      "active": "$dishwasher_power",
+      "flow": "$water_dishwasher_flow"
      }
     },
     {
@@ -1603,7 +1604,7 @@
         "gt": 0
        },
        {
-        "$": "washer_power",
+        "$": "water_washer_flow",
         "gt": 0
        },
        {
@@ -1611,7 +1612,7 @@
         "gt": 0
        },
        {
-        "$": "dishwasher_power",
+        "$": "water_dishwasher_flow",
         "gt": 0
        }
       ]
@@ -1720,7 +1721,7 @@
         "gt": 0
        },
        {
-        "$": "washer_power",
+        "$": "water_washer_flow",
         "gt": 0
        },
        {
@@ -1728,7 +1729,7 @@
         "gt": 0
        },
        {
-        "$": "dishwasher_power",
+        "$": "water_dishwasher_flow",
         "gt": 0
        }
       ]
@@ -1751,11 +1752,11 @@
         "gt": 0
        },
        {
-        "$": "washer_power",
+        "$": "water_washer_flow",
         "gt": 0
        },
        {
-        "$": "dishwasher_power",
+        "$": "water_dishwasher_flow",
         "gt": 0
        }
       ]
@@ -1777,7 +1778,7 @@
         "gt": 0
        },
        {
-        "$": "dishwasher_power",
+        "$": "water_dishwasher_flow",
         "gt": 0
        }
       ]

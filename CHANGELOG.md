@@ -13,10 +13,13 @@ All notable changes to Heating Panel are documented here. The format is based on
   bindings: `active` (on/off or a number above 0, e.g. a power sensor) animates the symbol,
   `flow` and the `today`/`month` totals show chips like the water meter, and `label` names it.
   Rotate them like the check valve; the symbol stays upright and the ports stay on the grid.
-- A pipe without its own `active` expression that feeds a consumer flows while the
-  consumer runs, in the panel and in the designer's test mode.
-- Inline water filter (`filter`) with ports `in`/`out`, rotatable, with an optional label,
-  `active` flow binding and `status` dot.
+- A pipe without its own `active` expression that feeds a consumer flows while water
+  flows into it, in the panel and in the designer's test mode: with `flow` bound, while
+  `flow` is above 0; otherwise while `active` says it runs. A consumer shows *Idle* only
+  for a real off or 0, a grey *–* while a bound `active` or `flow` has no value, and no
+  status without either.
+- Inline water filter (`filter`) with ports `in`/`out`, rotatable, with an optional label
+  (beside the symbol when vertical, clear of the pipe), `active` flow binding and `status` dot.
 - Palette search also finds the water parts by German name (e.g. *WC*, *Geschirrspüler*,
   *Waschmaschine*, *Dusche*, *Badewanne*, *Waschbecken*, *Außenhahn*, *Rückspülfilter*).
 - The demo's *Water* tab and simulator include one of each consumer with simulated

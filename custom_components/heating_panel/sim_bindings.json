@@ -51,6 +51,7 @@
  "water_garden_flow": "sensor.heating_water_garden_flow",
  "water_washer_flow": "sensor.heating_water_washer_flow",
  "water_washer_today": "sensor.heating_water_washer_today",
+ "water_dishwasher_flow": "sensor.heating_water_dishwasher_flow",
  "dishwasher_power": "sensor.heating_dishwasher_power",
  "washer_power": "sensor.heating_washer_power"
 }

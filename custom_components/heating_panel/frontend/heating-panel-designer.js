@@ -1705,16 +1705,23 @@
     return null;
   }
 
-  /** How each slot is compared in the layout: map keys, eq values, numeric thresholds. */
+  /** How each slot is compared in the layout: map keys, eq values, numeric thresholds, and the props it feeds. */
   function slotUsage(L) {
     const use = new Map();
-    const get = (k) => { if (!use.has(k)) use.set(k, { keys: new Set(), eqs: new Set(), gt: new Set(), lt: new Set(), scales: new Set(), enums: new Set() }); return use.get(k); };
+    const get = (k) => { if (!use.has(k)) use.set(k, { keys: new Set(), eqs: new Set(), gt: new Set(), lt: new Set(), scales: new Set(), enums: new Set(), props: new Set() }); return use.get(k); };
     const walk = (v, prop) => {
-      if (typeof v === 'string') { if (v[0] === '$' && ENUMS[prop]) ENUMS[prop].forEach((e) => get(v.slice(1)).enums.add(e)); return; }
+      if (typeof v === 'string') {
+        if (v[0] !== '$') return;
+        const u = get(v.slice(1));
+        if (prop) u.props.add(prop);
+        if (ENUMS[prop]) ENUMS[prop].forEach((e) => u.enums.add(e));
+        return;
+      }
       if (Array.isArray(v)) { v.forEach((x) => walk(x, prop)); return; }
       if (!isObj(v)) return;
       if (typeof v.$ === 'string') {
         const u = get(v.$);
+        if (prop) u.props.add(prop);
         if (isObj(v.map)) Object.keys(v.map).forEach((k) => u.keys.add(k));
         if (v.eq !== undefined) u.eqs.add(v.eq);
         const scale = isNum(v.scale) && v.scale > 0 ? v.scale : 1;
@@ -1777,8 +1784,10 @@
     if (/hot|flow|top|collector|boiler/.test(s)) return 60;
     return 45;
   }
-  /** A plausible water volume (m³) for a slot no meter prop sizes: a period total for a today/month slot, else a register. */
-  function guessVolume(slot) {
+  /** A plausible water volume (m³) from the prop the slot feeds (u: its slotUsage), else from its name. */
+  function guessVolume(slot, u) {
+    const prop = ['today', 'month', 'reading'].find((k) => u?.props.has(k));
+    if (prop) return METER_VOLUMES[prop];
     const s = slot.toLowerCase();
     if (/today|daily|day/.test(s)) return 0.148;
     if (/week/.test(s)) return 1.02;
@@ -1797,7 +1806,7 @@
         const u = usage.get(s.key), c = candidates(s.kind, u);
         this.cands.set(s.key, c);
         if (!this.values.has(s.key) || (c && !c.includes(this.values.get(s.key)) && typeof this.values.get(s.key) !== 'number')) {
-          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : s.kind === 'waterVolume' && u?.volume === undefined ? guessVolume(s.key) : c ? c[0] : null);
+          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
         }
       }
       return this;
@@ -2978,7 +2987,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while the consumer runs. These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }
