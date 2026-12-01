@@ -223,6 +223,11 @@
   }
   /** A fraction clamped to 0..1 and rounded to `digits` decimal places (default 12). */
   const roundFraction = (f, digits) => Number(fraction(f, digits));
+  /** A stored fraction as shown: rounded to `digits` decimal places, not clamped (1.2 shows as 1.2). */
+  const fracText = (f, digits) => String(Number(f.toFixed(places(digits))));
+  /** A port reference as shown: a tank side fraction ("buffer.left@0.333333333333") rounded to `digits` places. */
+  const refText = (ref, digits) => (typeof ref === 'string'
+    ? ref.replace(/(\.(?:left|right|top|bottom)@)(\d+(?:\.\d+)?|\.\d+)$/, (m, side, f) => side + fracText(Number(f), digits)) : ref);
 
   // ------------------------------------------------------------------ position stepping
   // Steppers in the properties panel move positions in grid units by default, so ports,
@@ -340,8 +345,9 @@
    * heating rod, then the sensor indicators. [{kind: 'coil' | 'heater' | 'sensor', key, path,
    * f, anchor, x, y, w, h}] where path is the height prop, f its value (or default) and
    * anchor the dragged height (coil: top, the in port; heater and sensor: centre line).
-   * Coils and the heater also carry side ('left' | 'right'); a coil its index n and extent
-   * (turns × pitch). Parts with invalid geometry are left out.
+   * Coils and the heater also carry side ('left' | 'right') and edge, the x of the tank side
+   * they sit on; a coil also its index n and extent (turns × pitch). Parts with invalid
+   * geometry are left out.
    */
   function tankHandles(c) {
     if (!isObj(c) || c.type !== 'tank' || !isNum(c.x) || !isNum(c.y)) return [];
@@ -358,14 +364,15 @@
       // the coil path runs from 6 px outside its side to 18 px inside the opposite side
       const x0 = right ? body.x + 18 : body.x - 6, x1 = right ? body.x + body.w + 6 : body.x + body.w - 18;
       out.push({ kind: 'coil', key: `coil${n + 1}`, n, path: ['coils', n, 'y'], f, anchor: top, side: right ? 'right' : 'left', extent,
-        x: x0, y: top - 5, w: x1 - x0, h: extent + 10 });
+        edge: right ? body.x + body.w : body.x, x: x0, y: top - 5, w: x1 - x0, h: extent + 10 });
     });
     const r = p.heater;
     if (isObj(r) && sideOk(r.side) && (r.y == null || isNum(r.y))) {
       const f = isNum(r.y) ? r.y : T.heaterY, y = body.y + body.h * f, right = r.side === 'right';
       const len = Math.min(body.w * 0.6, 90), ring = 16 + 15; // flange ring centre 16 px outside, radius ~15
       const x0 = right ? body.x + body.w - len : body.x - ring, x1 = right ? body.x + body.w + ring : body.x + len;
-      out.push({ kind: 'heater', key: 'heater', path: ['heater', 'y'], f, anchor: y, side: right ? 'right' : 'left', x: x0, y: y - 15, w: x1 - x0, h: 30 });
+      out.push({ kind: 'heater', key: 'heater', path: ['heater', 'y'], f, anchor: y, side: right ? 'right' : 'left',
+        edge: right ? body.x + body.w : body.x, x: x0, y: y - 15, w: x1 - x0, h: 30 });
     }
     for (const s of sensorHandles(c)) out.push({ kind: 'sensor', path: ['sensorPos', s.key], anchor: s.y + s.h / 2, ...s });
     return out;
@@ -1245,9 +1252,11 @@
      * 'coil1'…, 'heater'). y is the new height of the part's anchor in drawing coordinates
      * (sensor and heating rod: their centre line; coil: its top, the in port). It snaps
      * to the grid unless snap is false and stays inside the tank body (a coil with all its
-     * turns). x, when given, picks the side for a coil or heating rod: left or right of the
-     * body's centre. Returns {f, side} as stored, or null. An off-grid
-     * height (snap off) is rounded to the precision.
+     * turns). x, when given, is the new position of a coil's or heating rod's side edge (its
+     * tankHandles edge plus the pointer's horizontal movement): left or right of the body's
+     * centre picks the side, so only a sideways drag across the centre switches sides.
+     * Returns {f, side} as stored, or null. An off-grid height (snap off) is rounded to the
+     * precision.
      */
     dragTankPart(id, key, y, { snap = true, x } = {}) {
       const c = this.component(id), h = tankHandles(c).find((q) => q.key === key);
@@ -1584,6 +1593,6 @@
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
     TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
-    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, PRECISION, slugify,
+    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

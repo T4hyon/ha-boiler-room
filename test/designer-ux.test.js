@@ -357,3 +357,48 @@ test('precision rounds off-grid fractions; grid positions stay exact', () => {
   ed.grid = 1;
   assert.equal(ed.tankSideRef(t, [131, 211]), `${id}.left@0.337`);
 });
+
+test('a straight up or down drag keeps a coil or the heating rod on its side', () => {
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100); // body x 130..280 (centre 205), y 110..410
+  ed.setProp(id, 'coils', [{ side: 'left', turns: 2, pitch: 20 }]);
+  ed.setProp(id, 'heater', { power: '$rod', side: 'right' });
+  // the designer's drag: the part's anchor and side edge move with the pointer from the grab
+  const grab = (key) => {
+    const h = D.tankHandles(ed.component(id)).find((q) => q.key === key);
+    return (dx, dy) => ed.dragTankPart(id, key, h.anchor + dy, { x: h.edge + dx });
+  };
+  const coil = grab('coil1');
+  for (const dy of [10, 60, 120, -40]) assert.equal(coil(0, dy).side, 'left', `vertical drag by ${dy}`);
+  assert.equal(ed.getProp(id, 'coils.0.side'), 'left');
+  assert.equal(coil(70, 50).side, 'left', 'a sideways wobble short of the centre keeps the side');
+  assert.equal(coil(80, 50).side, 'right', 'across the centre: the other side');
+  assert.equal(ed.getProp(id, 'coils.0.side'), 'right');
+  assert.equal(coil(0, 50).side, 'left', 'back to where it was grabbed: its first side again');
+  const rod = grab('heater');
+  assert.equal(rod(0, 100).side, 'right');
+  assert.equal(ed.getProp(id, 'heater.side'), 'right');
+  assert.equal(rod(-80, 100).side, 'left');
+  assert.equal(ed.getProp(id, 'heater.side'), 'left');
+});
+
+test('fractions and tank side pipe ends show rounded to the precision, unclamped', () => {
+  assert.equal(D.fracText(1 / 3, 3), '0.333');
+  assert.equal(D.fracText(0.333333333333, 6), '0.333333');
+  assert.equal(D.fracText(0.5, 3), '0.5');
+  assert.equal(D.fracText(1.2, 3), '1.2', 'an out-of-range value shows as stored');
+  assert.equal(D.fracText(-0.25, 1), '-0.3');
+  assert.equal(D.fracText(0.0001, 3), '0');
+  assert.equal(D.refText('buffer.left@0.333333333333', 3), 'buffer.left@0.333');
+  assert.equal(D.refText('buffer.top@.5', 3), 'buffer.top@0.5');
+  assert.equal(D.refText('buffer.right@1.25', 1), 'buffer.right@1.3');
+  assert.equal(D.refText('pump.out', 3), 'pump.out');
+  assert.equal(D.refText('buffer.coil1.in', 3), 'buffer.coil1.in');
+  assert.equal(D.refText(undefined, 3), undefined);
+  // only the display is rounded: a grid position keeps its exact fraction
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100);
+  const ref = ed.tankSideRef(ed.component(id), [131, 211]);
+  assert.equal(ref, `${id}.left@0.333333333333`);
+  assert.equal(D.refText(ref, ed.precision), `${id}.left@0.333`);
+});

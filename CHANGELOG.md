@@ -7,10 +7,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
-- Designer: drag tank coils and the heating rod up or down on the drawing, or across the
-  tank to the other side, like sensors.
+- Designer: drag tank coils and the heating rod up or down on the drawing, or sideways
+  across the tank to the other side, like sensors.
 - Designer: a *Precision* setting (decimal places, default 3) for tank heights and tank side
-  positions shown in fields and drag hints. Off-grid positions are stored rounded to it.
+  positions shown in fields, pipe ends and hints. Grid positions stay exact; off-grid
+  positions are stored rounded to it.
 
 ## [0.4.0] - 2026-12-01
 
