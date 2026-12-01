@@ -2,6 +2,8 @@
  * Every component returns a complete <svg> with its own viewBox, so it can be
  * used standalone or nested (<svg x y width height>) inside a larger schematic.
  * Port coordinates (where pipes attach) are listed in HC.ports.
+ * The designer hit-tests and outlines the shapes marked data-outline ("body" = main body);
+ * test/components.test.js checks that every type marks some.
  */
 (function (root) {
   const C = {
