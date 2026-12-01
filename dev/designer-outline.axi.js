@@ -5,7 +5,7 @@ console.log(await page.eval(async () => {
   function check(condition, message) { if (!condition) throw new Error(message); }
   const panel = document.querySelector('heating-panel');
   const layout = {
-    version: 1, width: 520, height: 440,
+    version: 1, width: 520, height: 540,
     components: [
       { id: 'case', type: 'housing', x: 255, y: 16, props: { w: 235, h: 125, label: 'Plant' } },
       { id: 'a', type: 'pump', x: 55, y: 55, props: { on: '$running' } },
@@ -15,21 +15,24 @@ console.log(await page.eval(async () => {
       { id: 'tee', type: 'junction', x: 140, y: 210 },
       { id: 'buffer', type: 'tank', x: 65, y: 246, props: { w: 110, h: 80, ports: { eye: { side: 'right', at: 0.5 } } } },
       { id: 'solar', type: 'pv', x: 300, y: 275 },
+      { id: 'rod', type: 'regulator', x: 400, y: 455 },
     ],
     pipes: [
       { from: 'a.out', to: 'b.in' },
       { pts: [[30, 61], [142, 61]] }, // pump's old viewBox corner
       { pts: [[410, 124], [470, 124]] }, // inside the housing
       { pts: [[224, 265], [224, 340]] }, // tank gutter, outside the body and nozzle
+      { from: 'solar.out', to: 'rod.left', kind: 'wire' },
     ],
   };
+  const powerNozzles = (scope) => [...scope.querySelectorAll('[data-power-nozzle]')].map((el) => el.dataset.powerNozzle).join();
   if (panel) {
     // Mock backend, real panel renderer and embedded designer bundle (including shadow CSS).
     document.getElementById('edit').click();
     document.getElementById('ed-text').value = JSON.stringify(layout);
     document.getElementById('ed-save').click();
     await frame();
-    check(panel.shadowRoot.querySelectorAll('[data-cid="solar"] [data-power-nozzle]').length === 2, 'PV sockets are visible in the panel');
+    check(powerNozzles(panel.shadowRoot.querySelector('[data-cid="solar"]')) === 'out', 'panel marks only the wired PV output');
     panel.shadowRoot.querySelector('[data-action="edit-layout"]').click();
     for (let i = 0; i < 10 && !panel._designerSession; i++) await frame();
     check(panel._designerSession, 'embedded designer opened');
@@ -59,6 +62,7 @@ console.log(await page.eval(async () => {
   check(marker('a.in')?.classList.contains('po'), 'unconnected marker is visible');
   check(svg.querySelector('[data-h="tank-port"][data-k="buffer.port.eye"]'), 'tank keeps its interactive nozzle');
   check(!svg.querySelector('[data-power-nozzle]'), 'editor draws only one marker per PV port');
+  check(marker('solar.out')?.classList.contains('pc') && marker('solar.aux')?.classList.contains('pq'), 'editor marks wired and free PV ports');
   await click([64, 61]);
   check(svg.querySelector('.sel-pipe'), 'a pipe in the pump viewBox gutter is clickable');
   await click([450, 124]);
@@ -107,5 +111,6 @@ console.log(await page.eval(async () => {
   const running = !!pump().querySelector('.hc-spin');
   await click([95, 95]);
   check(!!pump().querySelector('.hc-spin') !== running, 'painted controls still work in test mode');
+  check(powerNozzles(svg.querySelector('[data-component="solar"]')) === 'out', 'test mode marks only the wired PV output');
   return `${panel ? 'Embedded' : 'Standalone'} designer: outline, pipe picking, all-port markers, movement and reconnect passed`;
 }));

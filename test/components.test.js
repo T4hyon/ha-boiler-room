@@ -26,17 +26,27 @@ test('every diagram symbol marks the painted geometry used by the designer', () 
   for (const kind of ['mains', 'well', 'cistern']) assert.match(HC.watersource({ kind }), /<rect data-outline="body"/);
 });
 
-test('the panel adds nozzles only at previously unmarked electrical ports', () => {
-  const expected = { heatpump: { power: [175, 12] }, pv: { out: [105, 156], aux: [30, 124] } };
+test('PV and heat pump draw power nozzles only at the wired ports they are given', () => {
+  const power = { heatpump: ['power'], pv: ['out', 'aux'] };
+  const nozzles = (svg) => [...svg.matchAll(/data-power-nozzle="([^"]+)"/g)].map((hit) => hit[1]);
   for (const type of TYPES) {
-    const m = HC[type]();
-    const names = Object.keys(expected[type] || {});
-    assert.deepEqual([...m.matchAll(/data-power-nozzle="([^"]+)"/g)].map((hit) => hit[1]), names, type);
+    assert.deepEqual(nozzles(HC[type]()), [], `${type} without connection context (gallery, palette)`);
+    const names = power[type] || [];
     for (const name of names) {
-      const point = expected[type][name];
-      assert.deepEqual(HC.resolvePort({ type, x: 0, y: 0 }, name).point, point);
-      assert.ok(m.includes(`data-power-nozzle="${name}"><g transform="translate(${point.join(' ')}) scale(0.65)"`));
+      const svg = HC[type]({ connected: [name, 'flow'] });
+      assert.deepEqual(nozzles(svg), [name], `${type}.${name}`);
+      const { point } = HC.resolvePort({ type, x: 0, y: 0 }, name);
+      assert.ok(svg.includes(`data-power-nozzle="${name}"><g transform="translate(${point.join(' ')}) scale(0.65)"`), `${type}.${name} position`);
     }
-    assert.doesNotMatch(HC[type]({}, { showPowerPorts: false }), /data-power-nozzle/);
+    assert.deepEqual(nozzles(HC[type]({ connected: [...names, 'in', 'out', 'flow', 'return'] })), names, `${type} marks only its power ports`);
   }
+  assert.deepEqual(HC.resolvePort({ type: 'pv', x: 0, y: 0 }, 'aux').point, [30, 124], 'port coordinates are unchanged');
+  assert.deepEqual(HC.resolvePort({ type: 'heatpump', x: 0, y: 0 }, 'power').point, [175, 12]);
+});
+
+test('pipe references list the port names each component uses', () => {
+  const pipes = [{ from: 'sun.out', to: 'rod.left' }, { from: 'buf.left@0.33', to: 'buf.coil1.in' }, { pts: [[0, 0], [1, 1]] }, null, { from: 'bad', to: 7 }];
+  assert.deepEqual([...HC.pipeRefs(pipes)].map(([id, names]) => [id, [...names]]),
+    [['sun', ['out']], ['rod', ['left']], ['buf', ['left@0.33', 'coil1.in']]]);
+  assert.deepEqual([...HC.tankSideRefs(pipes)].map(([id, names]) => [id, [...names]]), [['buf', ['left@0.33']]]);
 });

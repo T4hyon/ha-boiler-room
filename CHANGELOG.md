@@ -10,8 +10,9 @@ All notable changes to Heating Panel are documented here. The format is based on
 - The standalone and Home Assistant designers show every pipe and wire port, connected or
   free. Markers highlight on hover and when reconnecting a pipe end. Only existing tank
   nozzles can be repositioned independently.
-- The Home Assistant panel shows subtle nozzles at the previously unmarked PV outputs and
-  heat pump power input. The layout format and port coordinates are unchanged.
+- The Home Assistant panel and the designer's test mode show a subtle nozzle at each PV
+  output and heat pump power input that a wire attaches to. The layout format and port
+  coordinates are unchanged.
 
 ### Fixed
 

@@ -66,20 +66,17 @@ window.HPDesignerUI = { mount(root, embedded) {
   }
   function art(c) {
     let props = Lib.resolveProps(c, (k) => test.val(k));
-    if (c.type === 'tank' && isObj(props)) {
-      props = view.mode === 'edit' ? { ...props, ports: undefined } // interactive nozzles have their own layer
-        : { ...props, connected: ed.tankSideRefs(c.id) };
-    }
+    if (view.mode !== 'edit') props = { ...props, connected: ed.pipeRefs(c.id) };
+    else if (c.type === 'tank') props = { ...props, ports: undefined }; // interactive nozzles have their own layer
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);
       props.link = !!linkTarget(c);
     }
-    const showPowerPorts = view.mode !== 'edit';
-    const key = `${view.mode}:${c.type}:${JSON.stringify(props)}`;
+    const key = c.type + JSON.stringify(props);
     let m = artCache.get(key);
     if (m === undefined) {
-      try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props, { showPowerPorts }) : null; } catch (e) { m = null; }
+      try { m = Lib.TYPES.includes(c.type) && typeof HC[c.type] === 'function' ? HC[c.type](props) : null; } catch (e) { m = null; }
       if (artCache.size > 400) artCache.clear();
       artCache.set(key, m);
     }

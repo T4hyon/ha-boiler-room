@@ -284,18 +284,20 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
     return p && TANK_SIDES.includes(p.side) && num(p.at) && p.at >= 0 && p.at <= 1 ? p : null;
   }
 
-  /** Inline side connections ("left@0.33") that pipes attach to, as component id -> Set of names. */
-  function tankSideRefs(pipes) {
-    const byTank = new Map();
+  /** Port names that pipe ends reference, as component id -> Set of names. */
+  function pipeRefs(pipes, keep = () => true) {
+    const byId = new Map();
     for (const p of Array.isArray(pipes) ? pipes : []) for (const ref of [p?.from, p?.to]) {
       if (typeof ref !== 'string') continue;
       const dot = ref.indexOf('.'), id = ref.slice(0, dot), name = ref.slice(dot + 1);
-      if (dot < 1 || !tankConnection(name)) continue;
-      if (!byTank.has(id)) byTank.set(id, new Set());
-      byTank.get(id).add(name);
+      if (dot < 1 || !keep(name)) continue;
+      if (!byId.has(id)) byId.set(id, new Set());
+      byId.get(id).add(name);
     }
-    return byTank;
+    return byId;
   }
+  /** Inline side connections ("left@0.33") that pipes attach to, as component id -> Set of names. */
+  const tankSideRefs = (pipes) => pipeRefs(pipes, (name) => tankConnection(name));
 
   /** Draw the nozzle inward from the pipe attachment, keeping existing routes on the outline. */
   function tankNozzle({ point: [x, y], dir }, { label, direction } = {}, scale = 1) {
@@ -310,8 +312,8 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
 ${arrow ? `<path d="${arrow}" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` : ''}</g>
 ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
   }
-  // Unlike the hydraulic ports, these optional electrical ports have no existing stub.
-  const powerNozzles = (type, names) => names.map((name) => {
+  // Unlike the hydraulic ports, these optional electrical ports have no stub; mark the ones a wire uses.
+  const powerNozzles = (type, names, connected) => names.filter((name) => Array.isArray(connected) && connected.includes(name)).map((name) => {
     const port = resolvePort({ type, x: 0, y: 0 }, name);
     return `<g data-power-nozzle="${name}">${tankNozzle(port, {}, 0.65)}</g>`;
   }).join('');
@@ -352,7 +354,7 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
    *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
    *  ports:      named water connections { id: { side, at, label, direction } }, each drawn as a nozzle
-   *  connected:  render-only: inline side connections pipes use (["left@0.33"]), also drawn as nozzles
+   *  connected:  render-only: port names pipes use; inline side connections (["left@0.33"]) are also drawn as nozzles
    */
   function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
     coils = [], heater, showTemps, ports, connected } = {}) {
@@ -592,7 +594,8 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
   }
 
   // ---------- heat pump (monobloc outdoor unit) ----------
-  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4 } = {}, { showPowerPorts = true } = {}) {
+  /** connected: render-only port names pipes use; the power port gets a nozzle when wired. */
+  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected } = {}) {
     const g = uid('hp');
     const running = mode === 'heat';
     const defrost = mode === 'defrost';
@@ -627,11 +630,12 @@ ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="
  ${grille}
  <path d="M-56 0H56M0 -56V56" stroke="#5a6574" stroke-opacity=".5" stroke-width="1"/>
  ${defrost ? `<circle r="56" fill="url(#${g}f)"/><g stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" class="hc-pulse">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><line y1="-16" y2="16"/><line x1="-5" y1="-11" x2="0" y2="-16"/><line x1="5" y1="-11" x2="0" y2="-16"/><line x1="-5" y1="11" x2="0" y2="16"/><line x1="5" y1="11" x2="0" y2="16"/></g>`).join('')}</g>` : ''}
-</g>${showPowerPorts ? powerNozzles('heatpump', ['power']) : ''}`);
+</g>${powerNozzles('heatpump', ['power'], connected)}`);
   }
 
   // ---------- PV panel ----------
-  function pv({ power = 0, sun = 0, peak = 6000 } = {}, { showPowerPorts = true } = {}) {
+  /** connected: render-only port names pipes use; wired outputs get a nozzle. */
+  function pv({ power = 0, sun = 0, peak = 6000, connected } = {}) {
     const g = uid('pv');
     if (!num(power)) power = null;
     const producing = power > 20;
@@ -657,7 +661,7 @@ ${weatherIcon(184, 16, sun)}
 <rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
 <path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
 <text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>
-${showPowerPorts ? powerNozzles('pv', ['out', 'aux']) : ''}`);
+${powerNozzles('pv', ['out', 'aux'], connected)}`);
   }
 
   /**
@@ -1241,6 +1245,6 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

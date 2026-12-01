@@ -299,9 +299,10 @@ nozzle in both the editor and the panel. They do not control pipe flow or routin
 Existing references like `buffer.left@0.33` remain valid in layout version 1. Editing such a
 nozzle in the designer gives it a name and updates the pipes that share that connection.
 The panel draws a nozzle at every named tank port and at every inline side connection a pipe
-uses, one per position. Other symbols keep their existing stubs or connector artwork, with
-subtle nozzles at the previously unmarked power ports of the PV panel (`out`, `aux`) and the
-heat pump (`power`).
+uses, one per position. Other symbols keep their existing stubs or connector artwork. The
+power ports of the PV panel (`out`, `aux`) and the heat pump (`power`) have no stub. The panel
+and the designer's test mode draw a subtle nozzle only where a wire attaches; the editor marks
+every port, connected or free.
 Coil ports still follow the configured side and height in `props.coils` (first coil = `coil1`;
 `in` is the start, `out` the end). Use literal values, not entity bindings, for geometry that
 determines a port. `HC.ports` and `HC.resolvePort` in `src/components.js` define the attachment points.
