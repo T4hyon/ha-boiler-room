@@ -57,7 +57,9 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
   merge** keeps existing items not in the file and overwrites conflicts listed in the
   preview. It keeps existing panel-wide settings and slot labels, filling in missing
   metadata from the file. **Replace** replaces the project's tabs and drawings, including
-  removing drawings not in the file. A bundle with only draft drawings must be merged.
+  removing drawings not in the file. A bundle with only draft drawings (no tabs) must be
+  merged, and the dialog selects **Add / merge** for it: it adds just those drawings as
+  drafts and leaves the current tabs, the demo's included, and panel settings unchanged.
   A bundle with no links leaves assignments untouched. When replacing with a bundle
   that includes links, only slots used by that bundle have their assignments replaced;
   replacing with `bindings.json` replaces all links without changing the project files.
@@ -72,8 +74,8 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
   project: it removes unreadable drafts not in the file. Before it overwrites or removes
   a file that cannot be read, it keeps a copy next to it as `<name>.broken-<timestamp>`.
 - While the demo project created on first start is shown, the dialog suggests
-  **Replace**. A merge into the demo keeps none of its tabs, drawings, header or slot
-  labels, only drafts its tabs do not show.
+  **Replace**. A merge of a bundle with tabs into the demo keeps none of its tabs,
+  drawings, header or slot labels, only drafts its tabs do not show.
 - Project transfer does not follow symbolic links. A linked `panel.json`, drawing file
   or `drawings` folder is refused with its path; replace the link with the real file.
 

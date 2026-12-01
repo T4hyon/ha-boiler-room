@@ -518,6 +518,30 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(path.stem for path in library.glob("*.json")), ["boiler", "mine"])
         self.assertEqual([tab["id"] for tab in mgr.layout["tabs"]], ["boiler"])
 
+    async def test_merge_of_a_drafts_only_bundle_keeps_the_demo_and_adds_the_drafts(self):
+        mgr = self.hass.data[DOMAIN]
+        library = mgr.project_path.parent / "drawings"
+        (library / "draft.json").write_text(json.dumps({"version": 1, "width": 10, "height": 10, "components": []}))
+        bundle = await self.transfer("export", kind="project", drawings=["draft"], include_bindings=False)
+        self.assertEqual(bundle["panel"]["tabs"], [])
+        (library / "draft.json").unlink()
+        before = mgr.project_path.read_bytes()
+
+        conn = FakeConnection()
+        conn.allow_errors = True
+        await self.hass.ws_commands["heating_panel/import"](self.hass, conn, {"id": 1, "bundle": bundle, "mode": "replace"})
+        self.assertIn("Import it with Add / merge", conn.errors[-1][2])
+
+        preview = await self.transfer("import", bundle=bundle, mode="merge")
+        unchanged = {"add": [], "overwrite": [], "remove": []}
+        self.assertEqual((preview["tabs"], preview["panel"]), (unchanged, unchanged))
+        self.assertEqual(preview["drawings"], {**unchanged, "add": ["draft"]})
+        await self.transfer("import", bundle=bundle, mode="merge", token=preview["token"])
+        self.assertEqual(mgr.project_path.read_bytes(), before)
+        self.assertTrue((library / "draft.json").exists())
+        self.assertIs(mgr.layout["demo"], True)
+        self.assertEqual([tab["id"] for tab in mgr.layout["tabs"]], ["home", "heating", "water"])
+
     async def test_transfer_names_the_symbolic_link_it_refuses(self):
         library = self.hass.data[DOMAIN].project_path.parent / "drawings"
         link = library / "linked.json"

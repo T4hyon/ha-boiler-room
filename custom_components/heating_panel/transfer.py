@@ -213,12 +213,14 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
 
     None in drawings marks a current file that could not be read, and problems lists the
     read errors. A merge keeps the current project, so its preview reports the problems.
-    A merge into the demo project keeps nothing of it but drafts its tabs do not show.
+    A bundle without tabs only adds its drawings as drafts and leaves the panel as it is.
+    Any other merge into the demo project keeps nothing of it but drafts its tabs do not show.
     """
     replace = mode == "replace"
+    drafts_only = bundle["format"] == PROJECT_FORMAT and not bundle["panel"]["tabs"]
     old_tabs = _tabs_by_id(panel, [])
     kept_panel, kept_drawings = ({}, {}) if replace else (panel, drawings)
-    if not replace and panel.get("demo") is True:
+    if not replace and not drafts_only and panel.get("demo") is True:
         shown = {tab.get("drawing") for tab in old_tabs.values() if isinstance(tab.get("drawing"), str)}
         kept_panel, kept_drawings = {}, {key: value for key, value in drawings.items() if key not in shown}
     next_tabs, next_panel, next_drawings = old_tabs, panel, drawings
@@ -227,13 +229,15 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
         next_tabs = _tabs_by_id(kept_panel, [])
         next_tabs.update((tab["id"], tab) for tab in incoming["tabs"])
         if not next_tabs:
-            raise ProjectError("A project needs at least one tab, and this import would leave none. Choose a bundle with tabs.")
-        next_panel = {**incoming, **kept_panel}
-        if "slots" in incoming and "slots" in kept_panel:
-            next_panel["slots"] = {**_items(incoming["slots"]), **_items(kept_panel["slots"])}
-        # An imported project is intentional, so it must take precedence over a legacy layout.json.
-        next_panel.pop("demo", None)
-        next_panel["tabs"] = list(next_tabs.values())
+            raise ProjectError("This bundle has only draft drawings and no tabs. Import it with Add / merge "
+                               "into a project that has tabs.")
+        if not drafts_only:
+            next_panel = {**incoming, **kept_panel}
+            if "slots" in incoming and "slots" in kept_panel:
+                next_panel["slots"] = {**_items(incoming["slots"]), **_items(kept_panel["slots"])}
+            # An imported project is intentional, so it must take precedence over a legacy layout.json.
+            next_panel.pop("demo", None)
+            next_panel["tabs"] = list(next_tabs.values())
         next_drawings = {**kept_drawings, **bundle["drawings"]}
         folded = {key.casefold() for key in drawings}
         if any(key not in drawings and key.casefold() in folded for key in bundle["drawings"]):

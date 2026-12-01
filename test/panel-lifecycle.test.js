@@ -103,12 +103,15 @@ test('the import dialog suggests Replace while the demo project is shown', async
   };
   const drawing = { version: 1, width: 100, height: 100, components: [], pipes: [] };
   const project = { version: 1, tabs: [{ id: 'home', drawing: 'home' }], drawings: { home: drawing } };
-  for (const [layout, mode] of [[{ ...project, demo: true }, 'replace'], [project, 'merge']]) {
+  const draftsOnly = JSON.stringify({ format: 'heating_panel.project', panel: { version: 1, tabs: [] }, drawings: { draft: drawing } });
+  for (const [layout, text, mode] of [[{ ...project, demo: true }, '{}', 'replace'], [project, '{}', 'merge'],
+    [{ ...project, demo: true }, draftsOnly, 'merge']]) {
     const panel = open(layout);
     const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
     click('settings');
     await click('transfer');
-    panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => '{}' }] });
+    panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => text }] });
+    await flush();
     await click('preview-import');
     assert.equal(messages.at(-1).mode, mode);
   }

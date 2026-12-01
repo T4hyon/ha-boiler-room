@@ -903,11 +903,20 @@ ${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || 
       }
       if (input.id === 'transfer-mode' || input.id === 'transfer-file') {
         if (input.id === 'transfer-mode') t.mode = input.value;
-        else t.file = input.files[0];
+        else this._preselectImportMode(t, t.file = input.files[0]);
         t.preview = null; t.error = ''; t.message = '';
         this._renderDialog(true);
         this.$(input.id)?.focus();
       }
+    }
+
+    async _preselectImportMode(t, file) {
+      let bundle;
+      try { bundle = JSON.parse(await file.text()); } catch { return; }
+      const tabs = bundle?.format === 'heating_panel.project' ? bundle.panel?.tabs : null;
+      if (this._transfer !== t || t.file !== file || t.busy || !Array.isArray(tabs) || tabs.length) return;
+      t.mode = 'merge';
+      this._renderDialog(true);
     }
 
     async _transferAction(action) {
