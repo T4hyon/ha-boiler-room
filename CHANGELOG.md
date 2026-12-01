@@ -3,6 +3,15 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Ball, globe, diaphragm, control and angle valves with selectable actuators. Their one
+  position input accepts open/closed or 0–100% and governs flow through connected pipes.
+  Both designers list each valve by its English and German names; the Water and Heating
+  demo tabs show examples. Existing zone and check valves stay unchanged.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

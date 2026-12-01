@@ -64,8 +64,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     const t = isObj(c.props) && ed.tabs().find((x) => x.id === c.props.tab);
     return t ? t.title : '';
   }
-  function art(c) {
-    let props = Lib.resolveProps(c, (k) => test.val(k));
+  function art(c, props = Lib.resolveProps(c, (k) => test.val(k))) {
     if (view.mode !== 'edit') props = { ...props, connected: ed.pipeRefs(c.id) };
     else if (c.type === 'tank') props = { ...props, ports: undefined }; // interactive nozzles have their own layer
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
@@ -100,12 +99,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     saveView();
   }
 
-  function symbol(c) {
-    return `<g data-component="${esc(c.id)}" pointer-events="none">${art(c)}</g>`;
+  function symbol(c, props) {
+    return `<g data-component="${esc(c.id)}" pointer-events="none">${art(c, props)}</g>`;
   }
 
   // A screen-sized grab area at the centre of thin parts, behind their visible artwork.
-  const smallParts = new Set(['junction', 'valve2', 'valve3', 'mixer', 'checkvalve']);
+  const smallParts = new Set(['junction', 'valve2', 'valve', 'valve3', 'mixer', 'checkvalve']);
   function grabZone(c) {
     if (!smallParts.has(c.type)) return '';
     const [a, b = a] = ed.portsOf(c);
@@ -131,19 +130,18 @@ window.HPDesignerUI = { mount(root, embedded) {
     const pipes = v.pipes || [];
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
+    const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
+    const { states, valveColors } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    for (const [id, color] of valveColors) valves.get(id).color ??= color;
     pipes.forEach(({ p, i }, k) => {
-      const d = paths[k];
-      const t = p.kind === 'water' || p.t === undefined ? null : test.resolve(p.t);
-      const on = Lib.pipeOn(p, (x) => test.resolve(x), feeds);
-      const sp = p.speed === undefined ? 0.8 : test.resolve(p.speed);
-      const pv = p.pv === undefined ? 1 : test.resolve(p.pv);
-      s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
-        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color: p.kind === 'water' ? HC.WATER : HC.tempColor(t), flow: on ? 1 : 0, speed: sp || 0.8 })}</g>`;
+      const d = paths[k], { color, on, sp, pv } = states[k];
+      s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
+        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color, flow: on ? 1 : 0, speed: sp })}</g>`;
       if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
     });
     for (const c of comps) s += grabZone(c);
     for (const c of comps) if (c.type === 'junction') s += symbol(c);
-    for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c);
+    for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c, valves.get(c.id));
     s += '<g class="shape-outlines" pointer-events="none" aria-hidden="true"/>';
     if (edit) s += tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
@@ -627,10 +625,15 @@ window.HPDesignerUI = { mount(root, embedded) {
     ...Object.fromEntries(HC.CONSUMER_KINDS.map((kind) => [`consumer:${kind}`,
       () => HC.consumer({ kind, label: '' }).replace('viewBox="0 0 200 120"', 'viewBox="0 15 105 90"')])),
   };
-  const palButtons = new Map(D.PALETTE.map((type) => {
+  const palButtons = new Map(D.PALETTE.map((part) => {
+    const [type, variant] = part.split(':');
     let icon = '';
-    try { icon = (THUMB[type] || (() => HC[type]({})))(); } catch (e) { icon = ''; }
-    return [type, `<button class="pal" data-type="${type}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[type])}</span></button>`];
+    try {
+      icon = THUMB[part] ? THUMB[part]() : HC[type](HC.isPositionValve(type)
+        ? { ...D.defaultProps(type, '', variant), position: variant === 'control' ? 60 : true } : {});
+    } catch (e) { icon = ''; }
+    const subtitle = D.SUBTITLES[part];
+    return [part, `<button class="pal" data-type="${part}" title="Click to add, or drag onto the drawing"><span class="ico">${icon.replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ')}</span><span>${esc(D.TITLES[part])}${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span></button>`];
   }));
   $('palette').innerHTML = `<h4>Add</h4><input type="search" id="pal-q" placeholder="Search parts" aria-label="Search parts" autocomplete="off" spellcheck="false"><div id="pal-list"></div>`;
   function renderPalette() {

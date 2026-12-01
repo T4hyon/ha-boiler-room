@@ -12,7 +12,7 @@
     constructor() {
       this.minutes = 9 * 60;
       this.s = { col: 34, bt: 50, bm: 40, bb: 29, dt: 46, db: 31, boil: 28, hpf: 27, hpr: 26,
-        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, ph: 1.6, ps: 3.2,
+        out: 3, flow: 38, ret: 31, cop: 0, sun: 0, pv: 0, vsol: 0, vhc: 0, vboil: 0, radiatorPos: 65, ph: 1.6, ps: 3.2,
         rod: 0, hpPv: 0, tap: 4, fwCirc: 22, fwFlow: 0, fwHot: 25, fwCold: 12, fwRet: 25, vfw: 0,
         waterReading: 128.437, waterToday: .148, waterMainsFlow: 0, waterWellFlow: 0, waterColdFlow: 0,
         toilet: 0, basin: 0, toiletFlow: 0, basinFlow: 0, showerFlow: 0, bathFlow: 0, gardenFlow: 0,
@@ -70,11 +70,12 @@
         s.hpf += (20 - s.hpf) * 0.05; s.hpr += (20 - s.hpr) * 0.05; s.cop = 0;
       }
 
-      // heating circuit (mixer + radiators)
+      // heating circuit (mixer + modulating radiator valve)
+      s.radiatorPos = a.phc ? Math.round(clamp(80 - 5 * s.out, 35, 85)) : 0;
       const pos = a.mix / 100;
       if (a.phc) {
         s.flow = s.ret + (s.bt - s.ret) * pos;
-        s.ret = s.flow - (s.flow - 21) * 0.2;
+        s.ret = s.flow - (s.flow - 21) * 0.2 * (s.radiatorPos / 100);
         const draw = pos * (s.bt - s.ret);
         s.bt -= draw * 0.035; s.bm -= draw * 0.01;
         s.bb += (s.ret - s.bb) * pos * 0.04;
@@ -186,6 +187,7 @@
         t('outdoor', 'Outdoor', s.out), t('flow', 'Heating flow', s.flow), t('return', 'Heating return', s.ret),
         ['sensor.heating_hp_cop', { state: s.cop.toFixed(2), attributes: { friendly_name: 'Heat pump COP' } }],
         ['sensor.heating_pump_solar_speed', { state: String(Math.round(s.vsol)), attributes: { friendly_name: 'Solar pump speed', unit_of_measurement: '%' } }],
+        ['sensor.heating_radiator_valve_position', { state: String(s.radiatorPos), attributes: { friendly_name: 'Radiator valve position', unit_of_measurement: '%' } }],
         ['sensor.heating_pump_heating_speed', { state: String(Math.round(s.vhc)), attributes: { friendly_name: 'Heating pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pump_boiler_speed', { state: String(Math.round(s.vboil)), attributes: { friendly_name: 'Boiler pump speed', unit_of_measurement: '%' } }],
         ['sensor.heating_pressure_heating', { state: s.ph.toFixed(2), attributes: { friendly_name: 'Heating circuit pressure', unit_of_measurement: 'bar', device_class: 'pressure' } }],

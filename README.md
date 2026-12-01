@@ -283,6 +283,8 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `radiator`, `collector` | `in`, `out`, both at the left or right edge. `props.connect`: `same` side or `opposite` sides; `props.side` (`left`/`right`) places the top connection (radiator `in`, collector `out`). Defaults: radiator `opposite` + `left` (in top left, out bottom right), collector `same` + `right` |
 | `tap` | `in` (`props.mirror` moves it to the right) |
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
+| `valve` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the handle stays on top |
+| `anglevalve` | `in` (bottom), `out` (right). `props.dir` rotates the elbow, and `props.mirror: true` reverses its handedness |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `filter` | `in`, `out`, rotated by `props.dir` |
@@ -320,6 +322,41 @@ For a tee or branch, add a component such as
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
 cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
 
+### Two-port valves
+
+In the designer's **Valves** section, choose a preset by its English or German name.
+The four inline presets are a single component (`valve`); change **Type** in the properties
+without losing its position binding or pipe connections.
+
+| Preset | `props.type` | Symbol |
+|---|---|---|
+| Ball valve (Kugelhahn) | `ball` (default) | Hollow ball; the bore turns from across the pipe (closed) to along it (open) |
+| Globe valve (Durchgangsventil / Kegelventil) | `globe` | Filled dot at the seat |
+| Diaphragm valve (Membranventil) | `diaphragm` | Arc over the seat |
+| Control valve (Regelventil) | `control` | Diagonal adjustment arrow and an always-visible percentage |
+| Angle valve (Eckventil) | — | Separate `anglevalve` component with a globe-style seat and ports at 90° |
+
+Both components accept `actuator: "manual"` (lever or handwheel; the default), `"motor"`
+(the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
+The actuator is a drawing option, not a control command. The existing zone (`valve2`)
+and check (`checkvalve`, Rückschlagventil) valves are unchanged.
+
+Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
+The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
+use `current_position` when reported, including while moving, or fall back to `open`/`closed`.
+Binary signals draw fully open or fully closed; intermediate numbers add tint and a
+percentage chip. Unlinked or unavailable valves are neutral grey. An unavailable percentage
+binding shows `–%`, as does a control valve without a value. The symbol follows the attached
+pipe's colour unless you set `color` explicitly.
+
+Pipes connected by port references through one or more of these valves can animate above
+0% and stop when any valve in the run is closed or unknown. Partial openings slow down the
+flow dots. Explicit pipe `active` expressions and water-consumer demand still gate each
+pipe. Pipes without either use the demand elsewhere in the run, or the valve positions
+alone if the run has no demand signal.
+Flow inference stops at other components and junctions. This is a visual aid, not a
+hydraulic calculation or a Home Assistant automation.
+
 ### Domestic water supply and metering
 
 In the designer, open **Water supply** for the three source presets, the check valve,
@@ -331,7 +368,7 @@ water filter, water meter and the water consumers. Select **water** as the kind 
 | `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
 | `watersource` — well | `kind: "well"`; optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) and `pumpOn` (on/off; shows the pump status ring) |
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
-| `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
+| `checkvalve` | Arrow points from `in` to `out`. Use a separate ball valve or zone valve for shut-off. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 | `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |

@@ -35,17 +35,24 @@
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
+    valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
+    'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
     checkvalve: 'Check valve', meter: 'Water meter', filter: 'Water filter',
     consumer: 'Water consumer', 'consumer:toilet': 'Toilet', 'consumer:dishwasher': 'Dishwasher', 'consumer:washer': 'Washing machine',
     'consumer:shower': 'Shower', 'consumer:bathtub': 'Bathtub', 'consumer:basin': 'Washbasin / sink', 'consumer:garden': 'Garden tap',
     gate: 'Gate (pipe to another tab)', tile: 'Tile (tab summary)',
+  };
+  const SUBTITLES = {
+    'valve:ball': 'Kugelhahn', 'valve:globe': 'Durchgangsventil · Kegelventil',
+    'valve:diaphragm': 'Membranventil', 'valve:control': 'Regelventil',
+    anglevalve: 'Eckventil', checkvalve: 'Rückschlagventil',
   };
   /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
   const PALETTE_GROUPS = [
     { id: 'sources', title: 'Heat & energy sources', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator'] },
     { id: 'storage', title: 'Storage & vessels', types: ['tank', 'vessel'] },
     { id: 'pumps', title: 'Pumps', types: ['pump'] },
-    { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2'] },
+    { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`), 'anglevalve', 'checkvalve'] },
     { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
     { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
@@ -53,7 +60,7 @@
     { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
     { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
   ];
-  const PALETTE = PALETTE_GROUPS.flatMap((g) => g.types);
+  const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
   // Extra words the palette search finds a part by.
   const KEYWORDS = {
     boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
@@ -61,7 +68,7 @@
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
-    'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way', meter: 'consumption volume register odometer camera',
+    'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
     'consumer:toilet': 'wc toilette loo flush consumer', 'consumer:dishwasher': 'geschirrspüler spülmaschine appliance consumer',
     'consumer:washer': 'waschmaschine laundry appliance consumer', 'consumer:shower': 'dusche bathroom consumer',
@@ -76,19 +83,24 @@
     return PALETTE_GROUPS.map((g) => ({
       ...g,
       types: g.types.filter((t) => {
-        const text = `${t} ${TITLES[t]} ${KEYWORDS[t] || ''} ${g.title}`.toLowerCase();
+        const text = `${t} ${TITLES[t]} ${SUBTITLES[t] || ''} ${KEYWORDS[t] || ''} ${g.title}`.toLowerCase();
         return words.every((w) => text.includes(w));
       }),
     })).filter((g) => g.types.length);
   }
 
   /** Props for a new component. The main inputs get slots named after the id. */
-  function defaultProps(type, id) {
+  function defaultProps(type, id, variant) {
     const s = (suffix = '') => `$${id}${suffix}`;
     switch (type) {
       case 'pump': return { on: s(), dir: 'right' };
       case 'valve3': return { path: s() };
       case 'valve2': return { open: s() };
+      case 'valve': {
+        const type = HC.VALVE_TYPES.includes(variant) ? variant : 'ball';
+        return { type, actuator: type === 'control' ? 'motor' : 'manual', position: s() };
+      }
+      case 'anglevalve': return { actuator: 'manual', position: s() };
       case 'mixer': return { pos: { $: id, scale: 0.01 } };
       case 'tank': return { w: 150, h: 300, label: 'Tank', sensors: { top: s('_top'), bottom: s('_bottom') } };
       case 'hx': return { label: 'Heat exchanger', primary: s('_primary'), secondary: s('_secondary') };
@@ -117,11 +129,15 @@
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, num, bool (def = value when the prop is absent), enum (opts). Paths are dotted.
    */
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
+    ['dir', 'enum', ['right', 'down', 'left', 'up']]];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
     valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
+    anglevalve: [...VALVE_FIELDS, ['mirror', 'bool', false]],
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
     watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
@@ -155,8 +171,8 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'anglevalve'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -1097,7 +1113,7 @@
       const slotsOf = (id) => Lib.deriveSlots({ version: 1, components: [{ id, type, x: 0, y: 0, props: defaultProps(type, id) || {} }] }).keys();
       const id = this.uniqueId(type === 'junction' ? 'tee' : type, (cand) => ![...slotsOf(cand)].some((k) => used.has(k)));
       const c = { id, type, x: 0, y: 0 };
-      const props = defaultProps(type, id);
+      const props = defaultProps(type, id, variant);
       if (type === 'watersource' && ['mains', 'well', 'cistern'].includes(variant)) props.kind = variant;
       if (type === 'consumer' && HC.CONSUMER_KINDS.includes(variant)) props.kind = variant;
       if (props) c.props = props;
@@ -1690,7 +1706,8 @@
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
   const CONTROL = {
-    pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
+    pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], valve: ['position'], anglevalve: ['position'],
+    mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
     tap: ['flow'], meter: ['flow'], consumer: ['active', 'flow'], filter: ['active'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
     tank: ['heater.power', 'heater.on'], radiator: ['flow'], vessel: ['p'], gauge: ['p'], badge: ['t'],
   };
@@ -1769,6 +1786,7 @@
       }
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
+    if (kind === 'valvePosition') return [100, 35, 0];
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
     if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
@@ -1876,7 +1894,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
