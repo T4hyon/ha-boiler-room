@@ -360,10 +360,13 @@ test('dragging a housing moves its contents and the bends inside it', () => {
   assert.deepEqual(plan.comps.map((c) => c.id).sort(), ['house_solar', 'mag_solar', 'pump_solar']);
   assert.deepEqual(ed.route(3), [[300, 250], [300, 178], [176, 178]]);
   ed.beginGesture();
-  ed.applyDrag(plan, 40, 20); // snapped: the housing (112, 206) lands on (150, 230)
+  ed.applyDrag(plan, 40, 20); // snapped: the housing moves by whole grid steps
   ed.endGesture();
-  assert.deepEqual([ed.component('house_solar').x, ed.component('house_solar').y], [150, 230]);
-  assert.deepEqual([ed.component('pump_solar').x, ed.component('pump_solar').y], [inside[1][0] + 40, inside[1][1] + 20]);
+  assert.deepEqual([ed.component('house_solar').x, ed.component('house_solar').y], [152, 226]);
+  // The vessel's downward port lands on the grid line x = 210; its y follows the housing.
+  assert.deepEqual(['mag_solar', 'pump_solar'].map((id) => [ed.component(id).x, ed.component(id).y]), [[inside[0][0] + 45, inside[0][1] + 20], [inside[1][0] + 40, inside[1][1] + 20]]);
+  const contents = ed.contents(ed.component('house_solar')).map((c) => c.id);
+  assert.ok(['mag_solar', 'pump_solar'].every((id) => contents.includes(id)), 'both parts stay inside the frame');
   assert.deepEqual(ed.pipes[3].via, [[340, 260]], 'the bend stays on the pump outlet line');
   assert.deepEqual(ed.route(3), [[340, 270], [340, 178], [176, 178]], 'the straight run gains no jog');
   assert.deepEqual(ed.pipes[0].via, [[340, 56]], 'bends outside stay');

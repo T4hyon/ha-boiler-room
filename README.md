@@ -489,7 +489,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - With *Snap* on, placing or moving a part puts each port on a grid line across its pipe
      direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
      column from adding a jog. Bends that lay on a moved or copied port's line stay on it;
-     other bends move by whole grid steps. Rotation and mirror fit the new ports too, and a
+     other bends move by whole grid steps, like parts without ports and housings, so a housing
+     keeps its contents. Rotation and mirror fit the new ports too, and a
      full turn or a second mirror puts the part back where it was. Existing drawings are not
      realigned on load; move a part to align it, or turn *Snap* off to keep a free position.
      Click a part’s painted shape to select it. The outline follows the body and its visible

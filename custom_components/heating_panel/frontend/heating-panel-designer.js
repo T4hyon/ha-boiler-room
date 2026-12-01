@@ -1041,7 +1041,7 @@
      * port spacings retain their native artwork; only the remaining endpoints need short joins. */
     portFit(c, tankRefs) {
       const ports = this.portsOf({ ...c, x: 0, y: 0, portAnchors: undefined }, tankRefs);
-      const across = (axis) => ports.find((p) => acrossAxes(p.dir).includes(axis))?.point[axis] ?? 0;
+      const across = (axis) => ports.find((p) => acrossAxes(p.dir).includes(axis))?.point[axis];
       // Tank controls work relative to the body: keep its origin on the grid.
       const anchor = c.type === 'tank' ? [0, 0] : [across(0), across(1)];
       return { ports, anchor };
@@ -1049,18 +1049,22 @@
 
     /**
      * Put the part at (x, y) with its ports on the grid. A move snaps each port from where it
-     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one.
-     * refit (after rotate or mirror) keeps the origin's nearest grid point instead, so a full
-     * rotation or a second mirror returns to the start.
+     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one,
+     * and keeps an axis that no port crosses (all of a portless part) where it was asked to go.
+     * 'place' snaps such an axis to the grid. 'refit' (after rotate or mirror) keeps the origin's
+     * nearest grid point instead, so a full rotation or a second mirror returns to the start.
      */
-    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, refit = false } = {}) {
+    alignComponent(c, x, y, { grid = this.grid, tankRefs, anchors = c.portAnchors, mode = 'move' } = {}) {
       const { ports, anchor } = this.portFit(c, tankRefs);
       const snap = (v) => Math.round(v / grid) * grid;
-      const place = refit ? (v, a) => snap(v) + Math.ceil(a / grid - 0.5) * grid - a : (v, a) => snap(v + a) - a;
+      const place = (v, a) => {
+        if (a === undefined) return mode === 'move' ? v : snap(v);
+        return mode === 'refit' ? snap(v) + Math.ceil(a / grid - 0.5) * grid - a : snap(v + a) - a;
+      };
       c.x = place(x, anchor[0]);
       c.y = place(y, anchor[1]);
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
-      const [wanted, base] = refit ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
+      const [wanted, base] = mode === 'refit' ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
       for (const [k, p] of ports.entries()) {
         const key = HC.portKey(p);
         if (seen.has(key)) continue; // aliases of the same physical port
@@ -1099,7 +1103,7 @@
         const [w, h] = symbolSize(c);
         x -= w / 2; y -= h / 2;
       }
-      if (this.grid > 1) this.alignComponent(c, x, y);
+      if (this.grid > 1) this.alignComponent(c, x, y, { mode: 'place' });
       else { c.x = this.snap(x); c.y = this.snap(y); }
       if (keepInside) {
         const b = bbox(c), { width: W, height: H } = this.cur;
@@ -1320,7 +1324,7 @@
         const changed = o[last] !== value;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
-          if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
+          if (this.grid > 1) this.alignComponent(c, c.x, c.y, { mode: 'refit' });
           else delete c.portAnchors;
         }
       });
@@ -1357,7 +1361,7 @@
         this.setField(id, key, v);
         return v;
       }
-      const offset = this.portFit(c).anchor[key === 'x' ? 0 : 1];
+      const offset = this.portFit(c).anchor[key === 'x' ? 0 : 1] ?? 0;
       const v = gridStep(start + offset, dir, grid) - offset;
       this.edit(() => this.alignComponent(c, key === 'x' ? v : c.x, key === 'y' ? v : c.y, { grid }));
       return c[key];

@@ -163,6 +163,37 @@ test('moving the whole demo drawing with Snap on, twice, adds no bend to any pip
   }
 });
 
+test('snapped drags and copies of the demo Solar station keep its parts inside the housing', () => {
+  const members = ['mag_solar', 'pump_solar'];
+  // A moved frame may also cover a neighbour; what matters is that no member is left out.
+  const holds = (ed, house, ids) => {
+    const inside = ed.contents(ed.component(house)).map((c) => c.id);
+    return ids.every((id) => inside.includes(id));
+  };
+  for (const grid of [10, 20]) {
+    let ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab: 'heating' });
+    ed.grid = grid;
+    assert.ok(holds(ed, 'house_solar', members));
+    for (const [dx, dy] of [[13, 17], [grid, 0], [-27, 33]]) {
+      ed.beginGesture();
+      ed.applyDrag(ed.dragPlan(['house_solar']), dx, dy);
+      ed.endGesture();
+      assert.ok(holds(ed, 'house_solar', members), `drag by ${dx}, ${dy} on grid ${grid}`);
+    }
+    ed.moveBy(['house_solar'], 0, grid, { snap: true });
+    assert.ok(holds(ed, 'house_solar', members), `nudge on grid ${grid}`);
+
+    ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab: 'heating' });
+    ed.grid = grid;
+    const [house, ...copies] = ed.duplicate(['house_solar', ...members]);
+    assert.ok(holds(ed, house, copies), `the copies start inside ${house} on grid ${grid}`);
+    for (let i = 0; i < 2; i++) {
+      ed.moveBy([house], 3 * grid, grid, { snap: true });
+      assert.ok(holds(ed, house, copies), `the copied station moves whole on grid ${grid}`);
+    }
+  }
+});
+
 test('with Snap off, stepping X in the properties moves only X and keeps the endpoints', () => {
   const ed = new D.Editor({ ...D.blankLayout(), components: [
     { id: 'pump', type: 'pump', x: 100, y: 123 },
