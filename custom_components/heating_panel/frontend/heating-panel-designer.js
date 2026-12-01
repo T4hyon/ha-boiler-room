@@ -866,22 +866,17 @@
       return n;
     }
 
+    /** Inline side connections ("left@0.33") that pipes attach to on tank id. */
+    tankSideRefs(id) {
+      if (this._legacyPorts?.version !== this.version) this._legacyPorts = { version: this.version, byTank: HC.tankSideRefs(this.pipes) };
+      return [...(this._legacyPorts.byTank.get(id) || [])];
+    }
+
     /** Include connected legacy tank nozzles, without changing their references. */
     portsOf(c) {
       const ports = portList(c);
       if (c?.type !== 'tank') return ports;
-      if (this._legacyPorts?.version !== this.version) {
-        const byTank = new Map();
-        for (const p of this.pipes) for (const ref of [p?.from, p?.to]) {
-          if (typeof ref !== 'string') continue;
-          const dot = ref.indexOf('.'), id = ref.slice(0, dot), name = ref.slice(dot + 1);
-          if (dot < 1 || !HC.tankConnection(name)) continue;
-          if (!byTank.has(id)) byTank.set(id, new Set());
-          byTank.get(id).add(name);
-        }
-        this._legacyPorts = { version: this.version, byTank };
-      }
-      for (const name of this._legacyPorts.byTank.get(c.id) || []) {
+      for (const name of this.tankSideRefs(c.id)) {
         const r = HC.resolvePort(c, name);
         if (r) ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
       }
@@ -1682,7 +1677,10 @@ window.HPDesignerUI = { mount(root, embedded) {
   const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
     let props = Lib.resolveProps(c, (k) => test.val(k));
-    if (view.mode === 'edit' && c.type === 'tank' && isObj(props)) props = { ...props, ports: undefined }; // interactive nozzles have their own layer
+    if (c.type === 'tank' && isObj(props)) {
+      props = view.mode === 'edit' ? { ...props, ports: undefined } // interactive nozzles have their own layer
+        : { ...props, connected: ed.tankSideRefs(c.id) };
+    }
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);

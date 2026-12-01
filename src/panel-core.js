@@ -1066,6 +1066,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c) {
       const p = resolveProps(c, (key) => this._val(key));
+      if (c.type === 'tank') p.connected = [...(HC.tankSideRefs(this._drawing.pipes).get(c.id) || [])];
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';

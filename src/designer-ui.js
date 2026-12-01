@@ -51,7 +51,10 @@ window.HPDesignerUI = { mount(root, embedded) {
   const outlined = (c) => ['tank', 'vessel', 'hx', 'radiator'].includes(c.type);
   function art(c) {
     let props = Lib.resolveProps(c, (k) => test.val(k));
-    if (view.mode === 'edit' && c.type === 'tank' && isObj(props)) props = { ...props, ports: undefined }; // interactive nozzles have their own layer
+    if (c.type === 'tank' && isObj(props)) {
+      props = view.mode === 'edit' ? { ...props, ports: undefined } // interactive nozzles have their own layer
+        : { ...props, connected: ed.tankSideRefs(c.id) };
+    }
     if (c.type === 'meter') props = Lib.meterSample(props, null).props;
     if (Lib.LINK_TYPES.includes(c.type) && isObj(props)) {
       props.target = targetTitle(c);

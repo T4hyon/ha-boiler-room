@@ -253,3 +253,24 @@ test('setup mode: one slot list for all tabs; a slot names the drawings that use
   assert.equal(panel._cur.id, 'home', 'in setup mode a tile selects instead of navigating');
   assert.match(panel.$('side').innerHTML, /tile_1 · tile/);
 });
+
+test('the live panel draws a nozzle at every connected tank port, inline and named alike', () => {
+  const tank = { id: 'buf', type: 'tank', x: 100, y: 0, props: { ports: { flow: { side: 'right', at: 0.5, label: 'VL' } } } };
+  const layout = {
+    version: 1, width: 400, height: 360,
+    components: [tank, { id: 'a', type: 'junction', x: 20, y: 110 }, { id: 'b', type: 'junction', x: 20, y: 200 }, { id: 'c', type: 'junction', x: 350, y: 160 }],
+    pipes: [
+      { from: 'a.port', to: 'buf.left@0.33' }, { from: 'buf.left@.330', to: 'b.port' }, { from: 'buf.port.flow', to: 'c.port' },
+      { from: 'a.port', to: 'b.port' }, { from: 'c.port', to: 'a.port' },
+    ],
+  };
+  const panel = open({ layout: structuredClone(layout) });
+  assert.deepEqual(panel._errors, []);
+  const props = panel._props(panel._drawing.components[0]);
+  assert.deepEqual(props.connected, ['left@0.33', 'left@.330']);
+  assert.deepEqual(props.ports, tank.props.ports, 'no port definitions are added');
+  const nozzles = [...panel.$('card').innerHTML.matchAll(/<g transform="translate\(([-\d.e]+) ([-\d.e]+)\) scale\([\d.]+\)">\s*<g transform="rotate\(/g)].map((m) => [+m[1], +m[2]]);
+  const at = (name) => window.HC.resolvePort({ ...tank, x: 0, y: 0 }, name).point;
+  assert.deepEqual(nozzles, [at('port.flow'), at('left@0.33')]);
+  assert.deepEqual(panel._drawing.pipes.map((p) => p.to), ['buf.left@0.33', 'b.port', 'c.port', 'b.port', 'a.port'], 'references stay as written');
+});

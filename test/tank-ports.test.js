@@ -180,6 +180,38 @@ test('tank ports are static: expression-like keys keep every sibling nozzle in p
   }
 });
 
+const nozzleAt = (svg) => [...svg.matchAll(/<g transform="translate\(([-\d.e]+) ([-\d.e]+)\) scale\([\d.]+\)">\s*<g transform="rotate\(/g)].map((m) => [+m[1], +m[2]]);
+
+test('the tank draws one nozzle per attachment for named ports and inline connections that pipes use', () => {
+  const d = drawing(), props = d.components[0].props;
+  props.ports = { flow: { side: 'right', at: 0.5, label: 'VL' }, same: { side: 'top', at: 0.5 } };
+  const at = (name) => HC.resolvePort({ type: 'tank', x: 0, y: 0, props }, name).point;
+  const connected = [...HC.tankSideRefs(d.pipes).get('buffer')];
+  assert.deepEqual(connected, ['left@0.33', 'left@.330', 'top@0.5']);
+  assert.deepEqual(nozzleAt(HC.tank({ ...props, connected })), [at('port.flow'), at('port.same'), at('left@0.33')],
+    'equivalent spellings and a named port at the same attachment give one nozzle each');
+  assert.deepEqual(nozzleAt(HC.tank(props)), [at('port.flow'), at('port.same')]);
+  assert.deepEqual(nozzleAt(HC.tank({ connected: ['left@0.5', 'coil1.in', 'port.missing'] })), [HC.resolvePort({ type: 'tank', x: 0, y: 0, props: {} }, 'left@0.5').point]);
+});
+
+test('promoting one inline connection keeps every connected nozzle drawn (demo buffer)', () => {
+  const demo = require('../src/demo-project.json');
+  const ed = new Editor(structuredClone(demo), { tab: 'heating' });
+  const drawn = () => {
+    const c = ed.component('buffer');
+    assert.deepEqual(ed.tankSideRefs('buffer'), [...(HC.tankSideRefs(ed.pipes).get('buffer') || [])]);
+    return nozzleAt(HC.tank({ ...Lib.resolveProps(c, () => null), connected: ed.tankSideRefs('buffer') })).length;
+  };
+  const original = ed.layout(), pipes = structuredClone(ed.pipes);
+  assert.equal(drawn(), 8);
+  assert.deepEqual(ed.layout(), original, 'drawing nozzles adds no port definitions and changes no references');
+  const ref = ed.editTankPort('buffer.right@0.72', { label: 'VL' });
+  assert.equal(ref, 'buffer.port.p1');
+  assert.equal(drawn(), 8);
+  const moved = (p) => [p.from, p.to].includes('buffer.right@0.72') || [p.from, p.to].includes(ref);
+  assert.deepEqual(ed.pipes.filter((p) => !moved(p)), pipes.filter((p) => !moved(p)), 'other inline references are left as they were');
+});
+
 test('shared tank renderer shows named nozzles and optional escaped captions/arrows', () => {
   const c = drawing().components[0];
   c.props.ports = {

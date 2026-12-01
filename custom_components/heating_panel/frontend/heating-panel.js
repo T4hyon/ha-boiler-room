@@ -285,6 +285,19 @@ ${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : '
     return p && TANK_SIDES.includes(p.side) && num(p.at) && p.at >= 0 && p.at <= 1 ? p : null;
   }
 
+  /** Inline side connections ("left@0.33") that pipes attach to, as component id -> Set of names. */
+  function tankSideRefs(pipes) {
+    const byTank = new Map();
+    for (const p of Array.isArray(pipes) ? pipes : []) for (const ref of [p?.from, p?.to]) {
+      if (typeof ref !== 'string') continue;
+      const dot = ref.indexOf('.'), id = ref.slice(0, dot), name = ref.slice(dot + 1);
+      if (dot < 1 || !tankConnection(name)) continue;
+      if (!byTank.has(id)) byTank.set(id, new Set());
+      byTank.get(id).add(name);
+    }
+    return byTank;
+  }
+
   /** Draw the nozzle inward from the pipe attachment, keeping existing routes on the outline. */
   function tankNozzle({ point: [x, y], dir }, { label, direction } = {}, scale = 1) {
     const angle = { right: 0, down: 90, left: 180, up: 270 }[dir];
@@ -334,9 +347,11 @@ ${typeof label === 'string' && label ? `<text x="${left ? -8 : 8}" y="${angle ==
    *  coils:      0–2 (or more) [{ y, turns, pitch, side: 'left'|'right', t, active }]; y/turns/pitch default sensibly
    *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
+   *  ports:      named water connections { id: { side, at, label, direction } }, each drawn as a nozzle
+   *  connected:  render-only: inline side connections pipes use (["left@0.33"]), also drawn as nozzles
    */
   function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
-    coils = [], heater, showTemps, ports } = {}) {
+    coils = [], heater, showTemps, ports, connected } = {}) {
     const g = uid('tk');
     const X = TANK_X, Y = TANK_Y, { rx, ry } = tankBody({ w, h }) || { rx: 0, ry: 0 };
     let style = sensorStyle;
@@ -413,10 +428,12 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
       }
     });
 
-    const nozzles = Object.keys(ports || {}).map((id) => {
-      const p = tankConnection(`port.${id}`, ports);
-      if (!p) return '';
-      const r = resolvePort({ type: 'tank', x: 0, y: 0, props: { w, h, ports } }, `port.${id}`);
+    const attached = new Set();
+    const nozzles = [...Object.keys(ports || {}).map((id) => `port.${id}`), ...(Array.isArray(connected) ? connected : [])].map((name) => {
+      const p = tankConnection(name, ports), at = p && `${p.side}@${p.at}`;
+      if (!p || attached.has(at)) return '';
+      attached.add(at);
+      const r = resolvePort({ type: 'tank', x: 0, y: 0, props: { w, h, ports } }, name);
       return r ? tankNozzle(r, p) : '';
     }).join('');
     return svg(`0 0 ${w + (style === 'side' ? 100 : 80)} ${h + 20}`, `
@@ -1216,7 +1233,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
-    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, routePorts, tankDefaults, tankBody, tankConnection, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2288,6 +2305,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c) {
       const p = resolveProps(c, (key) => this._val(key));
+      if (c.type === 'tank') p.connected = [...(HC.tankSideRefs(this._drawing.pipes).get(c.id) || [])];
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
