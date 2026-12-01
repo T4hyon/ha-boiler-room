@@ -1,6 +1,7 @@
 {
   "name": "Heating Panel",
   "content_in_root": false,
-  "render_readme": true,
+  "zip_release": true,
+  "filename": "heating_panel.zip",
   "homeassistant": "2024.12.0"
 }

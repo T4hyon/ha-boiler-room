@@ -18,6 +18,7 @@ from functools import wraps
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+INTEGRATION_MANIFEST = ROOT / "custom_components/heating_panel/manifest.json"
 sys.path.insert(0, str(ROOT))
 
 
@@ -169,6 +170,12 @@ class ConfigEntry:
             self._on_unload.pop()()
 
 
+async def async_get_integration(hass, domain):
+    manifest = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))
+    assert domain == manifest["domain"]
+    return types.SimpleNamespace(manifest=manifest)
+
+
 _module("voluptuous", Required=lambda key: key, Optional=lambda key, **kw: key, Any=lambda *a: a, In=lambda choices: choices)
 _module("homeassistant")
 _module("homeassistant.components")
@@ -192,6 +199,7 @@ _module(
 _module("homeassistant.config_entries", ConfigEntry=ConfigEntry)
 _module("homeassistant.exceptions", HomeAssistantError=type("HomeAssistantError", (Exception,), {}))
 _module("homeassistant.core", HomeAssistant=HomeAssistant, ServiceCall=ServiceCall, callback=_identity)
+_module("homeassistant.loader", async_get_integration=async_get_integration)
 _module("homeassistant.helpers")
 _module("homeassistant.helpers.config_validation", config_entry_only_config_schema=lambda domain: None)
 _module("homeassistant.helpers.entity_registry", async_get=lambda hass: types.SimpleNamespace(async_get=hass.registered_entities.get))
@@ -342,6 +350,13 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         conn = FakeConnection()
         await self.hass.ws_commands[f"heating_panel/{command}"](self.hass, conn, {"id": 1, **msg})
         return conn.last_result
+
+    def test_panel_module_url_uses_manifest_version(self):
+        manifest = json.loads(INTEGRATION_MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(
+            self.panel().config["_panel_custom"]["module_url"],
+            f"/heating_panel_static/heating-panel.js?v={manifest['version']}",
+        )
 
     async def test_partial_export_import_with_shared_drawings_and_missing_links(self):
         mgr = self.hass.data[DOMAIN]

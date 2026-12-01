@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from . import websocket
 from .const import (
@@ -30,7 +31,6 @@ from .const import (
     PANEL_URL_PATH,
     PLATFORMS,
     URL_BASE,
-    VERSION,
 )
 from .manager import PanelManager
 from .sim import HeatingSim
@@ -67,11 +67,13 @@ async def _async_register_panel(hass: HomeAssistant, title: str) -> None:
             )
         return
 
+    integration = await async_get_integration(hass, DOMAIN)
+    version = integration.manifest["version"]
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_COMPONENT,
-        module_url=f"{URL_BASE}/heating-panel.js?v={VERSION}",
+        module_url=f"{URL_BASE}/heating-panel.js?v={version}",
         sidebar_title=title,
         sidebar_icon="mdi:radiator",
         require_admin=False,
