@@ -1796,11 +1796,6 @@
     if (/year/.test(s)) return 52.6;
     return FREE.waterVolume;
   }
-  /** A slot's off and on values among its candidates: false or the lowest number, and true or the highest. */
-  function offOn(c) {
-    const nums = c.filter(isNum);
-    return [c.includes(false) ? false : nums.length ? Math.min(...nums) : c[0], c.includes(true) ? true : nums.length ? Math.max(...nums) : c[c.length - 1]];
-  }
   class TestValues {
     constructor() { this.values = new Map(); this.cands = new Map(); this.slots = new Map(); }
     /** Refresh slots and candidates from the layout; keeps values already chosen. */
@@ -1833,18 +1828,35 @@
     controlSlots(c, owner = isObj(c) ? c.id : null) {
       if (isObj(c) && c.type === 'consumer') {
         const props = isObj(c.props) ? c.props : {};
-        const slots = CONTROL.consumer.map((k) => firstSlot(props[k])).filter((s) => typeof s === 'string' && !!this.cands.get(s));
-        if (slots.length) return [...new Set(slots)];
+        const slots = [...new Set(CONTROL.consumer.map((k) => firstSlot(props[k])))].filter((s) => typeof s === 'string' && this.ends(c, s));
+        if (slots.length) return slots;
       }
       const slot = this.controlSlot(c, owner);
       return slot ? [slot] : [];
     }
-    /** Switch the slots of one click: a single slot cycles; several switch on together, or off when any is on. Returns their new values. */
-    press(slots) {
-      if (slots.length === 1) return [this.cycle(slots[0])];
-      const ends = slots.map((s) => offOn(this.cands.get(s)));
-      const on = slots.every((s, i) => this.val(s) === ends[i][0]);
-      slots.forEach((s, i) => this.values.set(s, ends[i][on ? 1 : 0]));
+    /**
+     * For a consumer slot bound to its active or flow: the value that makes that prop read as
+     * stopped (a candidate, else false), the one that makes it read as running (the last such
+     * candidate), and the reader. null when the slot cannot switch the consumer both ways.
+     */
+    ends(c, slot) {
+      if (!isObj(c) || c.type !== 'consumer' || !isObj(c.props)) return null;
+      const prop = CONTROL.consumer.find((k) => firstSlot(c.props[k]) === slot);
+      if (!prop) return null;
+      const reads = (v) => HC.consumerRunning({ [prop]: Lib.resolveBinding(c.props[prop], (k) => (k === slot ? v : null)) });
+      const pool = [...(this.cands.get(slot) || []), false];
+      const off = pool.find((v) => !reads(v)), on = pool.findLast(reads);
+      return off === undefined || on === undefined ? null : { off, on, reads };
+    }
+    /**
+     * Switch the slots of one click on c. A consumer's slots switch on together when all read as
+     * stopped, else off together; other slots cycle. Returns their new values.
+     */
+    press(slots, c) {
+      const ends = slots.map((s) => this.ends(c, s));
+      if (!ends.every(Boolean)) return slots.map((s) => this.cycle(s));
+      const on = slots.every((s, i) => !ends[i].reads(this.val(s)));
+      slots.forEach((s, i) => this.values.set(s, on ? ends[i].on : ends[i].off));
       return slots.map((s) => this.val(s));
     }
     /** The slot a click on this component switches (one with values to cycle through). owner: its key in slot owners. */
@@ -2253,7 +2265,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slots = c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
       if (slots.length) {
-        const values = test.press(slots);
+        const values = test.press(slots, c);
         testRev++;
         flash(slots.map((s, i) => `${s} → ${fmtValue(values[i])}`).join(', '));
         schedule();

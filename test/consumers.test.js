@@ -214,9 +214,9 @@ test('a consumer active slot compared with a threshold gets numeric test values,
     return L.pipes.map((p) => Lib.pipeOn(p, (x) => t.resolve(x), feeds));
   };
   assert.deepEqual(lit(), [false, false]);
-  t.press(slots);
+  t.press(slots, L.components[0]);
   assert.deepEqual(lit(), [true, true]);
-  t.press(slots);
+  t.press(slots, L.components[0]);
   assert.deepEqual(lit(), [false, false]);
 });
 
@@ -233,14 +233,39 @@ test('a test-mode click on a demo appliance switches its power and intake flow t
     return [HC.consumerRunning(resolved.find(({ c }) => c.id === 'washer').p), on((p) => p.to === 'washer.in'), on((p) => p.to === 'tee_riser.port')];
   };
   assert.deepEqual(state(), [false, false, false]);
-  const [power, flow] = t.press(slots);
+  const [power, flow] = t.press(slots, washer);
   assert.equal(power, true);
   assert.ok(flow > 0 && flow <= 20, `a plausible flow: ${flow} L/min`);
   assert.deepEqual(state(), [true, true, true], 'symbol, feed pipe and riser switch together');
-  assert.deepEqual(t.press(slots), [false, 0]);
+  assert.deepEqual(t.press(slots, washer), [false, 0]);
   assert.deepEqual(state(), [false, false, false]);
   t.set('water_washer_flow', 3);
-  assert.deepEqual(t.press(slots), [false, 0], 'any input on: the click switches both off');
+  assert.deepEqual(t.press(slots, washer), [false, 0], 'any input on: the click switches both off');
+});
+
+test('a consumer click reads mapped and compared bindings to find off and on, whatever the key order', () => {
+  const state = (c, t) => { const p = Lib.resolveProps(c, (k) => t.val(k)); return [HC.consumerRunning(p), HC.consumerFeeding(p)]; };
+  for (const map of [{ run: true, off: false }, { off: false, run: true }]) {
+    const wm = { id: 'wm', type: 'consumer', x: 0, y: 0, props: { kind: 'washer', active: { $: 'wm_state', map }, flow: '$wm_flow' } };
+    const t = new D.TestValues().sync({ version: 1, components: [wm], pipes: [] });
+    const slots = t.controlSlots(wm);
+    assert.deepEqual(slots, ['wm_state', 'wm_flow']);
+    const first = state(wm, t)[0];
+    t.press(slots, wm);
+    assert.deepEqual(state(wm, t), first ? [false, false] : [true, true], JSON.stringify(map));
+    t.press(slots, wm);
+    assert.deepEqual(state(wm, t), first ? [true, true] : [false, false], JSON.stringify(map));
+    t.press(slots, wm);
+    assert.deepEqual(state(wm, t), first ? [false, false] : [true, true], JSON.stringify(map));
+  }
+  const dw = { id: 'dw', type: 'consumer', x: 0, y: 0, props: { kind: 'dishwasher', active: { $: 'dw_mode', eq: 'run' } } };
+  const t = new D.TestValues().sync({ version: 1, components: [dw], pipes: [] });
+  assert.deepEqual(t.controlSlots(dw), ['dw_mode']);
+  t.set('dw_mode', 'run');
+  t.press(['dw_mode'], dw);
+  assert.deepEqual(state(dw, t), [false, false], 'an eq binding switches off too');
+  t.press(['dw_mode'], dw);
+  assert.deepEqual([t.val('dw_mode'), ...state(dw, t)], ['run', true, true]);
 });
 
 test('the demo water tab has every consumer kind and a filter, all on the grid and valid', () => {

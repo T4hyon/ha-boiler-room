@@ -381,7 +381,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
       const slots = c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
       if (slots.length) {
-        const values = test.press(slots);
+        const values = test.press(slots, c);
         testRev++;
         flash(slots.map((s, i) => `${s} → ${fmtValue(values[i])}`).join(', '));
         schedule();
