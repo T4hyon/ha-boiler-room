@@ -764,6 +764,107 @@ ${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: fl
 ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
   }
 
+  // ---------- values with units (gates, tiles) ----------
+  const xml = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  /** Power in W as "850 W" or "1.25 kW". */
+  const fw = (w) => (!num(w) ? '– W' : Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`);
+  /**
+   * A value for display. Numbers are internal units: unit '°C' shows in the display
+   * temperature unit, 'bar' in the display pressure unit, 'W' as W or kW; any other unit is
+   * appended as given. Booleans read on/off; text is shown as is; null is a dash.
+   */
+  function fmtValue(v, unit) {
+    if (unit === '°C') return ft(num(v) ? v : null);
+    if (unit === 'bar') return `${fpv(num(v) ? v : null)} ${pUnit()}`;
+    if (unit === 'W') return fw(v);
+    if (v == null || (typeof v === 'number' && !isFinite(v))) return unit ? `– ${unit}` : '–';
+    if (typeof v === 'boolean') return v ? 'on' : 'off';
+    if (typeof v !== 'number') return String(v);
+    const d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+    const s = String(Number(v.toFixed(d)));
+    return unit ? `${s}${unit === '%' ? '' : ' '}${unit}` : s;
+  }
+  /** Shorten text to about n characters. */
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s);
+  /**
+   * Status colour: true/'ok'/'on' green, 'warn' amber, 'alarm'/'fault' red, false/'off'/unknown
+   * grey, or a colour: #hex, or rgb()/rgba() of numbers only.
+   */
+  function statusColor(s) {
+    if (s === true) return C.ok;
+    if (typeof s === 'string') {
+      if (/^(#[0-9a-f]{3,8}|rgba?\([\d.,%\s]+\))$/i.test(s)) return s;
+      const k = s.toLowerCase();
+      if (['ok', 'on', 'good', 'running', 'heat', 'heating'].includes(k)) return C.ok;
+      if (['warn', 'warning'].includes(k)) return C.warn;
+      if (['alarm', 'fault', 'error', 'problem'].includes(k)) return C.fault;
+    }
+    return '#5b6573';
+  }
+
+  // ---------- gate: off-page connector to another view ----------
+  const GATE_DIRS = ['right', 'down', 'left', 'up'];
+  const gateSize = (dir, w) => (dir === 'up' || dir === 'down' ? [num(w) && w > 40 ? w : 130, 64] : [num(w) && w > 60 ? w : 150, 44]);
+  /**
+   * Tag-shaped connector where a pipe leaves this view. The port sits on the blunt end, the
+   * point shows dir (the way the pipe continues). label defaults to target (the title of
+   * the target view); value + unit (or temperature t) is shown under it; t also colours the
+   * pipe stub, unless kind is 'water' (a cold-water pipe: the stub has the water colour).
+   * link: drawn as a link (the panel opens the target view on click).
+   */
+  function gate({ label = '', target = '', value, unit, t, kind, dir = 'right', w, link = false } = {}) {
+    if (!GATE_DIRS.includes(dir)) dir = 'right';
+    const [W, H] = gateSize(dir, w);
+    const col = xml(kind === 'water' ? WATER : t === undefined ? '#6b7685' : tempColor(t));
+    const title = String(label || target || 'View');
+    let sub = value !== undefined ? fmtValue(value, unit) : t !== undefined ? ft(num(t) ? t : null) : '';
+    if (target && label && label !== target) sub = sub ? `${sub} · ${target}` : String(target);
+    const edge = link ? 'stroke="#03a9f4" stroke-opacity=".85"' : 'stroke="#9aa6b5" stroke-opacity=".5"';
+    const body = (d) => `<path d="${d}" fill="#000" opacity=".3" transform="translate(2 3)"/><path d="${d}" fill="#1f2630" ${edge} stroke-width="1.5" stroke-linejoin="round"/>`;
+    let art, tx, anchor = 'start', y1, y2, chars;
+    if (dir === 'right' || dir === 'left') {
+      const d = `M14 6H${W - 22}L${W - 4} 22L${W - 22} 38H14Z`;
+      art = `<g${dir === 'left' ? ` transform="translate(${W} 0) scale(-1 1)"` : ''}><path d="M0 22H15" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="14" y="6" width="5" height="32" fill="${col}"/></g>`;
+      tx = dir === 'right' ? 26 : 24; y1 = 19; y2 = 33; chars = Math.floor((W - 50) / 6.6);
+    } else {
+      const down = dir === 'down';
+      const d = down ? `M8 12H${W - 8}V44L${W / 2} 58L8 44Z` : `M8 52H${W - 8}V20L${W / 2} 6L8 20Z`;
+      art = `<path d="${down ? `M${W / 2} 0V13` : `M${W / 2} 51V64`}" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="8" y="${down ? 12 : 47}" width="${W - 16}" height="5" fill="${col}"/>`;
+      tx = W / 2; anchor = 'middle'; y1 = down ? 32 : 34; y2 = down ? 44 : 46; chars = Math.floor((W - 20) / 6.6);
+    }
+    return svg(`0 0 ${W} ${H}`, `${art}
+<text x="${tx}" y="${y1}" text-anchor="${anchor}" class="hc-txt" font-size="11.5" font-weight="700" fill="${C.ink}">${xml(clip(title, chars))}${link ? ' ›' : ''}</text>
+${sub ? `<text x="${tx}" y="${y2}" text-anchor="${anchor}" class="hc-txt" font-size="9.5" fill="#a9b4c2">${xml(clip(sub, chars + 2))}</text>` : ''}`);
+  }
+
+  // ---------- tile: summary card for an overview ----------
+  /**
+   * Card with a title, up to six rows { label, value, unit } and an optional status dot
+   * (see statusColor). title defaults to target (the title of the target view). link:
+   * drawn as a link (the panel opens the target view on click).
+   */
+  function tile({ title = '', target = '', rows = [], status, w = 240, link = false } = {}) {
+    const W = num(w) && w >= 120 ? w : 240;
+    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === 'object').slice(0, 6);
+    const H = Math.max(70, 64 + list.length * 24);
+    const name = String(title || target || 'View');
+    const dot = status !== undefined, color = dot ? statusColor(status) : null;
+    const tx = dot ? 36 : 16;
+    const rowSvg = list.map((r, k) => {
+      const y = 70 + k * 24;
+      return `<text x="16" y="${y}" class="hc-txt" font-size="12" fill="#a9b4c2">${xml(clip(String(r.label == null ? '' : r.label), Math.floor((W - 32) / 13)))}</text>
+<text x="${W - 16}" y="${y}" text-anchor="end" class="hc-txt" font-size="13" font-weight="700" fill="${C.ink}">${xml(fmtValue(r.value, r.unit))}</text>`;
+    }).join('');
+    return svg(`0 0 ${W} ${H}`, `
+<rect x="3" y="4" width="${W - 3}" height="${H - 4}" rx="12" fill="#000" opacity=".3"/>
+<rect x=".75" y=".75" width="${W - 3}" height="${H - 4}" rx="12" fill="#1c2129" stroke="${link ? '#03a9f4' : '#3e4754'}" stroke-opacity="${link ? 0.55 : 1}" stroke-width="1.5"/>
+${dot ? `<circle cx="20" cy="25" r="6" fill="${xml(color)}"${color === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
+<text x="${tx}" y="30" class="hc-txt" font-size="15" font-weight="700" fill="${C.ink}">${xml(clip(name, Math.floor((W - tx - 30) / 8.5)))}</text>
+${link ? `<path d="M${W - 24} 19l7 7-7 7" fill="none" stroke="#a9b4c2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+<path d="M12 44H${W - 14}" stroke="#3e4754" stroke-width="1"/>
+${rowSvg}`);
+  }
+
   // A tee is anchored at its centre, not at the top-left of the dot.
   function junction() {
     return svg('0 0 12 12', '<circle r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
@@ -798,7 +899,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     regulator: { left: [0, 36, 'left', 'optional'], right: [110, 36, 'right', 'optional'] },
     tap: { in: [0, 30, 'left'] },
     junction: { port: [0, 0, null] },
-    badge: {}, gauge: {}, housing: {},
+    gate: { port: [0, 22, 'left', 'optional'] },
+    badge: {}, gauge: {}, housing: {}, tile: {},
   };
 
   // Find the tank outline at the requested height or width, including rounded corners.
@@ -862,6 +964,11 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const turns = pumpTurns(p.dir);
       for (let i = 0; i < turns; i++) [px, py] = [80 - py, px];
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
+    } else if (type === 'gate') {
+      if (p.dir != null && !GATE_DIRS.includes(p.dir)) return null;
+      if (p.w != null && !num(p.w)) return null;
+      const [W, H] = gateSize(p.dir, p.w);
+      [px, py, dir] = { right: [0, 22, 'left'], left: [W, 22, 'right'], down: [W / 2, 0, 'up'], up: [W / 2, H, 'down'] }[p.dir || 'right'];
     } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
@@ -1071,6 +1178,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, routePorts, tankDefaults,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1092,28 +1200,133 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'gate', 'tile'];
+  /** Component types that open another tab (their props.tab). */
+  const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+  // ---------------------------------------------------------------- projects, tabs, drawings
+  // A layout is either
+  //  - one drawing (a plain layout.json: width, height, components, pipes, ...), shown as one
+  //    tab, or
+  //  - a project (panel.json): tabs [{id, title, icon, drawing}], the home tab, navigation
+  //    settings, header and slot labels, plus a library of drawings {id: drawing}. The
+  //    integration reads each drawing from drawings/<id>.json and hands the panel the
+  //    project with "drawings" filled in. Several tabs may show the same drawing; drawings
+  //    no tab shows are drafts. Slots and their entity assignments are shared by all tabs.
+  const TAB_ID = /^[A-Za-z0-9_-]+$/;
+  /** Id of the single tab of a plain layout. */
+  const MAIN_TAB = 'main';
+  /** Keys of a drawing that a project keeps once for all tabs instead. */
+  const PROJECT_KEYS = ['header', 'slots'];
+
+  const isProject = (L) => isObj(L) && 'tabs' in L;
+  /** The drawings of a project ({} if none); a plain layout has none. */
+  const drawingsOf = (L) => (isProject(L) && isObj(L.drawings) ? L.drawings : {});
+
+  /**
+   * The tabs of a layout: [{id, title, icon, drawingId, drawing}]. A plain layout is one tab
+   * ("main", drawingId null) showing the layout itself. drawing is null when the tab names
+   * a drawing that does not exist. Entries that are not objects are skipped.
+   */
+  function layoutViews(L) {
+    if (!isObj(L)) return [];
+    if (!isProject(L)) return [{ id: MAIN_TAB, title: '', icon: undefined, drawingId: null, drawing: L, single: true }];
+    const drawings = drawingsOf(L);
+    return (Array.isArray(L.tabs) ? L.tabs : []).filter(isObj).map((t) => {
+      const d = typeof t.drawing === 'string' && Object.hasOwn(drawings, t.drawing) && isObj(drawings[t.drawing]) ? drawings[t.drawing] : null;
+      return { id: t.id, title: String(t.title || (d && d.title) || t.id || ''), icon: t.icon, drawingId: t.drawing, drawing: d };
+    });
+  }
+  /** Id of the tab shown first: "home" if it names a tab, else the first tab. */
+  function homeView(L) {
+    const views = layoutViews(L);
+    const home = views.find((v) => v.id === L.home) || views[0];
+    return home ? home.id : null;
+  }
+  /** Owner key of a component in slot owner sets: "<drawing id>.<id>" in a project, else the id. */
+  const ownerKey = (L, drawingId, id) => (isProject(L) ? `${drawingId}.${id}` : id);
 
   function validateLayout(L) {
     const { fatal, errors, warnings } = prepareLayout(L);
     return { fatal, errors, warnings };
   }
 
-  function prepareLayout(L) {
+  const checkPipeSizes = (obj, keys, report) => {
+    for (const key of keys) if (Object.hasOwn(obj, key) && (!isNum(obj[key]) || obj[key] < 0)) report(`"${key}" must be a non-negative number.`);
+  };
+  function checkPipeStyle(obj, errors) {
+    if (!('pipeStyle' in obj)) return;
+    const style = obj.pipeStyle;
+    if (!isObj(style)) errors.push('"pipeStyle" must be an object.');
+    else checkPipeSizes(style, ['cornerRadius', 'hopRadius', 'bridgeMerge'], (message) => errors.push(`pipeStyle: ${message}`));
+  }
+
+  /** Problems of the layout or project itself (version, tabs, home), not of its drawings. */
+  function layoutProblems(L) {
     const errors = [], warnings = [];
-    if (!L || typeof L !== 'object' || Array.isArray(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
+    if (!isObj(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
     if (L.version !== 1) errors.push(`"version": expected 1, found ${JSON.stringify(L.version)}.`);
+    if (!isProject(L)) return { fatal: false, errors, warnings };
+    if (!Array.isArray(L.tabs) || !L.tabs.length) return { fatal: true, errors: errors.concat('"tabs" must be a non-empty list.'), warnings };
+    if ('drawings' in L && !isObj(L.drawings)) errors.push('"drawings" must be an object of drawings by id.');
+    for (const key of ['components', 'pipes', 'pipeStyle', 'chips']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
+    const ids = new Set(), drawings = drawingsOf(L);
+    L.tabs.forEach((t, i) => {
+      if (!isObj(t)) return errors.push(`tabs[${i}]: not an object.`);
+      if (typeof t.id !== 'string' || !TAB_ID.test(t.id)) errors.push(`tabs[${i}]: "id" must be letters, digits, "_" or "-" (it is part of the address).`);
+      else if (ids.has(t.id)) errors.push(`tabs[${i}]: duplicate tab id "${t.id}".`);
+      else ids.add(t.id);
+      if (typeof t.drawing !== 'string' || !t.drawing) errors.push(`tabs[${i}]${t.id ? ` "${t.id}"` : ''}: "drawing" must name a drawing.`);
+      else if (!TAB_ID.test(t.drawing)) errors.push(`tabs[${i}]${t.id ? ` "${t.id}"` : ''}: "drawing" must be letters, digits, "_" or "-" (it is the file name).`);
+      else if (!Object.hasOwn(drawings, t.drawing) || !isObj(drawings[t.drawing])) errors.push(`tab "${t.id}": no drawing "${t.drawing}" (drawings/${t.drawing}.json).`);
+    });
+    if (L.home != null && !ids.has(L.home)) errors.push(`"home": no tab "${L.home}".`);
+    return { fatal: !ids.size, errors, warnings };
+  }
+
+  /**
+   * Validate and route a whole layout or project. Returns {fatal, errors, warnings, views};
+   * each view (tab) has {id, title, icon, drawingId, drawing, fatal, errors, warnings, pipes}.
+   * Each drawing is checked once, however many tabs show it, and its messages name it.
+   * A plain layout also returns its pipes at the top.
+   */
+  function prepareLayout(L) {
+    const top = layoutProblems(L);
+    if (top.fatal) return { ...top, views: [] };
+    const views = layoutViews(L).filter((v) => !isProject(L) || TAB_ID.test(v.id));
+    const ids = views.map((v) => v.id);
+    const errors = [...top.errors], warnings = [...top.warnings];
+    const done = new Map();
+    const out = views.map((v) => {
+      if (!v.drawing) return { ...v, fatal: true, errors: [], warnings: [], pipes: [] };
+      if (!done.has(v.drawing)) {
+        const self = views.filter((w) => w.drawing === v.drawing).map((w) => w.id);
+        const r = prepareDrawing(v.drawing, { viewIds: ids, self });
+        const at = v.single ? '' : `drawing "${v.drawingId}": `;
+        errors.push(...r.errors.map((e) => at + e));
+        warnings.push(...r.warnings.map((w) => at + w));
+        done.set(v.drawing, r);
+      }
+      return { ...v, ...done.get(v.drawing) };
+    });
+    const single = out.length === 1 && out[0].single ? out[0] : null;
+    return { fatal: single ? single.fatal : !out.some((v) => !v.fatal), errors, warnings, views: out, ...(single ? { pipes: single.pipes } : {}) };
+  }
+
+  /**
+   * Validate and route one drawing.
+   * ctx.viewIds: the ids of the tabs that gates and tiles may open; ctx.self: the tab id(s)
+   * showing this drawing (a link to one of them goes nowhere).
+   */
+  function prepareDrawing(L, { viewIds = [MAIN_TAB], self = MAIN_TAB } = {}) {
+    const selves = Array.isArray(self) ? self : self == null ? [] : [self];
+    const errors = [], warnings = [];
+    if (!isObj(L)) return { fatal: true, errors: ['Layout must be a JSON object.'], warnings };
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
-    const checkPipeSizes = (obj, keys, report) => {
-      for (const key of keys) if (Object.hasOwn(obj, key) && (!isNum(obj[key]) || obj[key] < 0)) report(`"${key}" must be a non-negative number.`);
-    };
-    if ('pipeStyle' in L) {
-      const style = L.pipeStyle;
-      if (!style || typeof style !== 'object' || Array.isArray(style)) errors.push('"pipeStyle" must be an object.');
-      else checkPipeSizes(style, ['cornerRadius', 'hopRadius', 'bridgeMerge'], (message) => errors.push(`pipeStyle: ${message}`));
-    }
+    checkPipeStyle(L, errors);
     const components = new Map();
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
@@ -1124,6 +1337,12 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if (LINK_TYPES.includes(c.type) && c.id) {
+        const target = isObj(c.props) ? c.props.tab : undefined;
+        if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
+        else if (!viewIds.includes(target)) errors.push(`component "${c.id}": unknown target tab ${JSON.stringify(target)}.`);
+        else if (selves.includes(target)) warnings.push(`component "${c.id}": links to the tab it is shown in.`);
+      }
     });
     if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
     // Ports that must be connected (junctions and required fixed ports), keyed by
@@ -1269,6 +1488,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       default: return n;
     }
   }
+  /** The unit (°C, bar, W) that toInternal turns a value in unit u into; other units unchanged. */
+  const internalUnit = (u) => (/^(°C|°F|K)$/.test(u) ? '°C' : /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(u) ? 'bar' : u === 'kW' ? 'W' : u);
 
   // Water quantities use m³ and L/min. A bare number already uses the internal unit.
   function waterValue(n, unit, kind) {
@@ -1327,7 +1548,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     on: 'binary', flow: 'binary', active: 'binary', mode: 'binary', auto: 'binary',
     speed: 'percent', pos: 'percent', sun: 'percent', pv: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
   };
-  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip']);
+  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip', 'status']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
@@ -1347,7 +1568,12 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
   };
 
-  function deriveSlots(L) {
+  /**
+   * Slots (inputs) of a layout or project: Map key -> {key, kind, owners, optional, label}.
+   * In a project, the drawings shown in tabs count (all drawings with drafts: true), each
+   * once; owners are "<drawing id>.<component id>" (or ".pipe <i>"), "chips" or "header".
+   */
+  function deriveSlots(L, { drafts = false } = {}) {
     const slots = new Map();
     const add = (key, kind, owner, optional) => {
       let s = slots.get(key);
@@ -1371,21 +1597,33 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       if (v.tc) return walk(v.tc, 'tc', owner, opt);
       for (const [k, x] of Object.entries(v)) walk(x, k, owner, opt || OPTIONAL_PROPS.has(k));
     };
-    for (const c of L.components || []) for (const [k, v] of Object.entries(c?.props || {})) {
-      const special = (TYPE_PROP_KIND[c.type] || {})[k];
-      const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
-      walk(v, k, c.id, optional, special);
+    if (!isObj(L)) return slots;
+    const project = isProject(L);
+    const drawings = new Map();
+    if (!project) drawings.set(null, L);
+    else if (drafts) for (const [id, d] of Object.entries(drawingsOf(L))) { if (isObj(d)) drawings.set(id, d); }
+    else for (const v of layoutViews(L)) if (v.drawing) drawings.set(v.drawingId, v.drawing);
+    for (const [drawingId, D] of drawings) {
+      const own = (id) => (project ? `${drawingId}.${id}` : id);
+      const comps = Array.isArray(D.components) ? D.components.filter(isObj) : [];
+      for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
+        const special = (TYPE_PROP_KIND[c.type] || {})[k];
+        const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        walk(v, k, own(c.id), optional, special);
+      }
+      for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
+      (Array.isArray(D.pipes) ? D.pipes : []).forEach((p, i) => {
+        if (!isObj(p)) return;
+        if (p.kind !== 'water') walk(p.t, 't', own(`pipe ${i}`), false);
+        walk(p.active, 'active', own(`pipe ${i}`), false);
+        walk(p.speed, 'speed', own(`pipe ${i}`), true); walk(p.pv, 'pv', own(`pipe ${i}`), true);
+      });
+      for (const [k] of Array.isArray(D.chips) ? D.chips.filter(Array.isArray) : []) add(k, 'any', 'chips', true);
     }
-    for (const c of L.components || []) if (c?.more && !slots.has(c.more)) add(c.more, 'any', c.id, true);
-    (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
-      if (!p) return;
-      if (p.kind !== 'water') walk(p.t, 't', `pipe ${i}`, false);
-      walk(p.active, 'active', `pipe ${i}`, false);
-      walk(p.speed, 'speed', `pipe ${i}`, true); walk(p.pv, 'pv', `pipe ${i}`, true);
-    });
-    for (const [k, v] of Object.entries(L.header || {})) walk(v, k, 'header', true);
-    for (const [k] of L.chips || []) add(k, 'any', 'chips', true);
-    for (const [k, o] of Object.entries(L.slots || {})) { const s = slots.get(k); if (s) Object.assign(s, o); }
+    // A drawing's own slot labels apply too; the project's win.
+    const labels = project ? Object.assign({}, ...[...drawings.values()].map((D) => (isObj(D.slots) ? D.slots : {})), isObj(L.slots) ? L.slots : {}) : L.slots;
+    for (const [k, v] of Object.entries(isObj(L.header) ? L.header : {})) walk(v, k, 'header', true);
+    for (const [k, o] of Object.entries(isObj(labels) ? labels : {})) { const s = slots.get(k); if (s && isObj(o)) Object.assign(s, o); }
     return slots;
   }
 
@@ -1394,13 +1632,43 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     menu: 'M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z',
     setup: 'M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z',
     lock: 'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z',
+    settings: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
+    back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   };
+  /** Navigation settings of a project and their defaults (panel.json "settings", changed in the settings window). */
+  const NAV_SETTINGS = [
+    ['tabs', 'Tabs', 'A tab bar at the top of the panel (with two or more tabs).'],
+    ['gates', 'Gates', 'Clicking a gate at a pipe end opens the tab it names.'],
+    ['tiles', 'Tiles', 'Clicking a summary tile opens its tab.'],
+  ];
   const CSS = `
-:host{display:block;height:100%;background:var(--primary-background-color,#111418);color:var(--primary-text-color,#e6ebf1);
+:host{display:flex;flex-direction:column;height:100%;background:var(--primary-background-color,#111418);color:var(--primary-text-color,#e6ebf1);
  font-family:var(--paper-font-body1_-_font-family,Roboto,'Segoe UI',Helvetica,Arial,sans-serif);--hp-accent:var(--primary-color,#03a9f4)}
 *{box-sizing:border-box}
-.toolbar{height:56px;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;background:var(--app-header-background-color,#1c1f24);
+.toolbar{height:56px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;background:var(--app-header-background-color,#1c1f24);
  color:var(--app-header-text-color,#fff);border-bottom:1px solid var(--divider-color,rgba(255,255,255,.08))}
+.tabs{flex:none;display:flex;overflow-x:auto;scrollbar-width:none;padding:0 8px;background:var(--app-header-background-color,#1c1f24);border-bottom:1px solid var(--divider-color,rgba(255,255,255,.08))}
+.tabs[hidden]{display:none} .tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 16px;border:0;border-bottom:2px solid transparent;background:transparent;
+ color:var(--app-header-text-color,#fff);opacity:.72;font:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.tab:hover{opacity:1;background:rgba(255,255,255,.04)}
+.tab.active{opacity:1;color:var(--hp-accent);border-bottom-color:var(--hp-accent)}
+.tab ha-icon{--mdc-icon-size:20px}
+.crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:1400px;margin:-4px auto 10px;font-size:14px}
+.crumbs[hidden]{display:none}
+.crumbs .icon-btn{width:36px;height:36px} .crumbs .icon-btn svg{width:20px;height:20px}
+.crumb{border:0;background:transparent;color:var(--hp-accent);font:inherit;cursor:pointer;padding:4px 6px;border-radius:6px}
+.crumb:hover{background:rgba(255,255,255,.06)} .crumbs .here{padding:4px 6px;font-weight:500} .crumbs .sep{opacity:.5}
+.dlg-wrap{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
+.dlg-wrap[hidden]{display:none}
+.dlg{width:min(440px,100%);max-height:100%;overflow:auto;background:var(--card-background-color,#1e2329);color:inherit;border-radius:var(--ha-dialog-border-radius,24px);box-shadow:0 12px 48px rgba(0,0,0,.6);padding:20px 24px}
+.dlg h2{margin:0 0 4px;font-size:22px;font-weight:400} .dlg .sub{font-size:13px;opacity:.7;margin-bottom:12px}
+.dlg .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.07)}
+.dlg .row .txt{flex:1} .dlg .row b{display:block;font-weight:500} .dlg .row small{opacity:.65;font-size:12px}
+.switch{width:36px;height:20px;flex:none;border-radius:10px;border:0;background:#555d69;position:relative;cursor:pointer;padding:0}
+.switch:after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .2s}
+.switch.on{background:var(--hp-accent)} .switch.on:after{left:19px}
+.dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px} .dlg .warn{font-size:12px;color:#ffd27a;margin-top:8px}
 .title{font-size:20px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icon-btn{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer}
 .icon-btn:hover{background:rgba(255,255,255,.08)} .icon-btn svg{width:22px;height:22px;fill:currentColor}
@@ -1411,12 +1679,13 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
 .pill.on i{background:var(--hp-accent)} .pill.on i:after{left:14px}
 .ro{display:flex;align-items:center;gap:4px;font-size:12px;opacity:.7} .ro svg{width:14px;height:14px;fill:currentColor}
 .clock{font-size:13px;opacity:.75;font-variant-numeric:tabular-nums}
-.body{display:flex;height:calc(100% - 56px)}
+.body{display:flex;flex:1;min-height:0}
 .content{flex:1;padding:16px;overflow:auto;position:relative}
 .card{background:#151b23;border-radius:var(--ha-card-border-radius,12px);border:1px solid rgba(255,255,255,.07);padding:8px;max-width:1400px;margin:0 auto;overflow-x:auto}
 .card>svg{display:block;width:100%;height:auto;min-width:760px}
 .hc-flow-js{animation:none}
-.comp{cursor:pointer} .comp:hover{filter:drop-shadow(0 0 6px rgba(255,255,255,.35))}
+.comp{cursor:pointer} .comp:hover,.comp.link:focus-visible{filter:drop-shadow(0 0 6px rgba(255,255,255,.35))} .comp:focus{outline:none}
+.comp.link:hover{filter:drop-shadow(0 0 7px rgba(3,169,244,.55))}
 .pipe.idle{opacity:.45}
 .outline{fill:none;stroke-width:2.5;pointer-events:none}
 .outline.missing{stroke:#ff6b6b;stroke-dasharray:8 6} .outline.ok{stroke:#3ddc84;stroke-opacity:.45} .outline.sel{stroke:var(--hp-accent);stroke-width:3.5}
@@ -1463,13 +1732,25 @@ aside[hidden]{display:none}
       this.attachShadow({ mode: 'open' });
       this._setup = false; this._sel = null; this._pick = null; this._q = ''; this._all = false;
       this._sig = {}; this._motion = new Map();
+      this._views = []; this._req = null; this._trail = []; this._shown = null; this._settingsOpen = false;
       this.shadowRoot.innerHTML = `<style>${CSS}</style>
-<div class="toolbar" id="tb"></div>
-<div class="body"><div class="content" id="content"><div id="banner"></div><div class="card" id="card"></div>
+<div class="toolbar" id="tb"></div><nav class="tabs" id="tabs" hidden></nav>
+<div class="body"><div class="content" id="content"><div class="crumbs" id="crumbs" hidden></div><div id="banner"></div><div class="card" id="card"></div>
 <div class="chips" id="chips"></div><div class="note" id="note"></div><div class="pop" id="pop" hidden></div></div>
-<aside id="side" hidden></aside></div>`;
+<aside id="side" hidden></aside></div>
+<div class="dlg-wrap" id="dlg" hidden></div>`;
       this.$ = (id) => this.shadowRoot.getElementById(id);
       this.shadowRoot.addEventListener('click', (e) => this._onClick(e));
+      this.shadowRoot.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this._settingsOpen) { this._settingsOpen = false; return this._renderDialog(); }
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const comp = e.composedPath().find((n) => n.classList && n.classList.contains('link'));
+        if (!comp) return;
+        e.preventDefault();
+        const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === comp.dataset.cid);
+        const link = this._linkOf(c);
+        if (link) this._go(link, { via: true });
+      });
       this.shadowRoot.addEventListener('input', (e) => {
         if (e.target.id === 'q') { this._q = e.target.value; this._renderPickList(); }
         if (e.target.id === 'all') { this._all = e.target.checked; this._renderPickList(); }
@@ -1480,6 +1761,19 @@ aside[hidden]{display:none}
     get hass() { return this._hass; }
     set narrow(n) { this._narrow = n; this._sig = {}; this._schedule(); }
     set panel(p) { this._panel = p; }
+    /** HA passes the panel route: prefix "/heating", path "/<tab id>" (empty for the home tab). */
+    set route(r) {
+      this._route = r;
+      const seg = String((r && r.path) || '').split('/').filter(Boolean)[0];
+      let id = null;
+      try { id = seg ? decodeURIComponent(seg) : null; } catch (e) { id = seg; }
+      const st = typeof history !== 'undefined' ? history.state : null;
+      if (st && Array.isArray(st.heatingPanelTrail)) this._trail = st.heatingPanelTrail.filter((v) => typeof v === 'string');
+      else if (id !== this._req) this._trail = [];
+      this._req = id;
+      this._viewChanged();
+    }
+    get route() { return this._route; }
 
     async _connect() {
       const token = this._connectToken = {};
@@ -1513,21 +1807,97 @@ aside[hidden]{display:none}
       this._cfg = cfg || {};
       HC.setUnits(this._cfg.units || {});
       const L = this._cfg.layout;
-      const v = L ? prepareLayout(L) : { fatal: true, errors: [], warnings: [] };
+      const v = L ? prepareLayout(L) : { fatal: true, errors: [], warnings: [], views: [] };
       this._layoutOk = !v.fatal;
       this._errors = [...(this._cfg.errors || []), ...v.errors];
       this._warnings = v.warnings;
       this._slots = this._layoutOk ? deriveSlots(L) : new Map();
+      this._multi = isProject(L);
+      this._home = this._layoutOk ? homeView(L) : null;
+      this._views = (v.views || []).map((view) => {
+        const pipes = view.pipes || [];
+        const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
+      });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
-      if (this._sel && (!this._layoutOk || !L.components.some((c) => c?.id === this._sel))) this._sel = null;
-      const paths = HC.routeWithHops(v.pipes || [], { ...L?.pipeStyle });
-      this._pipes = (v.pipes || []).map(({ p, i }, k) => ({ p, i, d: paths[k] }));
+      const cur = this._cur;
+      if (this._sel && !(cur && cur.ok && cur.drawing.components.some((c) => c?.id === this._sel))) this._sel = null;
+      this._shown = cur ? cur.id : null;
       this._sig = {};
       this._openMeter = null;
       const pop = this.$('pop'); if (pop) pop.hidden = true;
-      this.$('card').hidden = !this._layoutOk;
+      this.$('card').hidden = !(cur && cur.ok);
       this._renderSide();
+      if (this._settingsOpen) this._renderDialog();
       this._schedule();
+    }
+
+    // ---- tabs and navigation ----
+    /** The tab on screen: the one the address names, else the home tab. */
+    get _cur() {
+      return this._views.find((v) => v.id === this._req) || this._views.find((v) => v.id === this._home) || this._views[0] || null;
+    }
+    get _pipes() { const cur = this._cur; return cur ? cur.pipes : []; }
+    get _drawing() { const cur = this._cur; return cur && cur.ok ? cur.drawing : null; }
+    _view(id) { return this._views.find((v) => v.id === id) || null; }
+    _viewTitle(id) { const v = this._view(id); return v ? v.title || v.id : id; }
+    _own(id) { return this._multi && this._cur ? `${this._cur.drawingId}.${id}` : id; }
+    /** The panel's address prefix from HA's route ("/heating"), or null outside HA's router. */
+    get _prefix() { return this._route && typeof this._route.prefix === 'string' ? this._route.prefix : null; }
+    get _settings() { return { tabs: true, gates: true, tiles: true, ...((this._cfg && this._cfg.settings) || {}) }; }
+    /** The tab a click on this gate or tile opens, or null. */
+    _linkOf(c) {
+      if (!c || !LINK_TYPES.includes(c.type) || this._setup) return null;
+      const target = isObj(c.props) ? c.props.tab : null;
+      const cur = this._cur;
+      if (!this._settings[c.type === 'gate' ? 'gates' : 'tiles'] || !this._view(target) || (cur && target === cur.id)) return null;
+      return target;
+    }
+    /** Open a tab. via: arrived through a gate or tile (adds the current tab to the breadcrumb). */
+    _go(id, { via = false } = {}) {
+      const cur = this._cur;
+      if (!this._view(id) || (cur && cur.id === id && !via)) return;
+      // Each step is one history entry, so crumb k from the end is history.go(-k).
+      const trail = via && cur ? [...this._trail, cur.id].slice(-8) : [];
+      const prefix = this._prefix;
+      if (prefix != null && typeof history !== 'undefined') {
+        history.pushState({ heatingPanelTrail: trail }, '', `${prefix}/${encodeURIComponent(id)}`);
+        window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+      }
+      this._req = id; this._trail = trail;
+      this._viewChanged();
+    }
+    /** Back k steps along the breadcrumb (in HA: k entries back in the browser history). */
+    _back(k = 1) {
+      const target = this._trail[this._trail.length - k];
+      if (target == null) return;
+      // Update the trail here too in HA: its router does not set the route again when the
+      // address stays the same (a crumb back to the tab already on screen).
+      this._req = target; this._trail = this._trail.slice(0, -k);
+      this._viewChanged();
+      if (this._prefix != null && typeof history !== 'undefined') history.go(-k);
+    }
+    _viewChanged() {
+      const cur = this._cur, id = cur ? cur.id : null;
+      if (id !== this._shown) {
+        this._shown = id;
+        this._sel = null;
+        const pop = this.$('pop'); if (pop) pop.hidden = true;
+        this.$('card').hidden = !(cur && cur.ok);
+        if (this._setup) this._renderSide();
+      }
+      this._sig = {};
+      this._schedule();
+    }
+    async _setSetting(key, value) {
+      const before = this._cfg.settings;
+      this._cfg = { ...this._cfg, settings: { ...this._settings, [key]: value } };
+      this._sig = {}; this._renderDialog(); this._schedule();
+      try { await this._hass.callWS({ type: 'heating_panel/set_settings', [key]: value }); } catch (e) {
+        this._cfg = { ...this._cfg, settings: before };
+        this._sig = {}; this._renderDialog(); this._schedule();
+        alertInPanel(this, `Could not save the setting: ${e.message || e.code || e}`);
+      }
     }
 
     get _bindings() { return (this._cfg && this._cfg.bindings) || {}; }
@@ -1589,33 +1959,101 @@ aside[hidden]{display:none}
     _render() {
       if (!this._hass || !this._cfg) return;
       this._renderToolbar();
+      this._renderTabs();
+      this._renderCrumbs();
       this._renderBanner();
-      if (this._layoutOk) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; }
+      if (this._layoutOk && this._drawing) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; this._sig.card = this._sig.chips = ''; }
       this._renderNote();
+    }
+
+    _renderTabs() {
+      const show = this._settings.tabs && this._views.length > 1;
+      const cur = this._cur;
+      const icons = typeof customElements !== 'undefined' && !!customElements.get('ha-icon');
+      const sig = JSON.stringify([show, cur && cur.id, this._views.map((v) => [v.id, v.title, v.icon]), icons]);
+      this._once('tabs', sig, () => {
+        const el = this.$('tabs');
+        el.hidden = !show;
+        el.innerHTML = show ? this._views.map((v) => `<button class="tab ${cur && v.id === cur.id ? 'active' : ''}" data-view="${esc(v.id)}" role="tab" aria-selected="${cur && v.id === cur.id}">${icons && v.icon ? `<ha-icon icon="${esc(v.icon)}"></ha-icon>` : ''}${esc(v.title || v.id)}</button>`).join('') : '';
+        const active = el.querySelector && el.querySelector('.tab.active');
+        if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
+
+    /** Breadcrumb: the tabs passed through gates and tiles, or Home › tab when the tab bar is off. */
+    _renderCrumbs() {
+      const cur = this._cur;
+      const trail = this._trail.filter((id) => this._view(id));
+      const homeLink = !trail.length && !this._settings.tabs && cur && cur.id !== this._home && this._view(this._home);
+      const show = this._views.length > 1 && (trail.length > 0 || !!homeLink);
+      const sig = JSON.stringify([show, trail, cur && cur.id, homeLink, this._views.map((v) => v.title)]);
+      this._once('crumbs', sig, () => {
+        const el = this.$('crumbs');
+        el.hidden = !show;
+        if (!show) { el.innerHTML = ''; return; }
+        const sep = '<span class="sep">›</span>';
+        const crumbs = trail.length
+          ? trail.map((id, k) => `<button class="crumb" data-back="${trail.length - k}">${esc(this._viewTitle(id))}</button>`)
+          : [`<button class="crumb" data-view="${esc(this._home)}">${esc(this._viewTitle(this._home))}</button>`];
+        el.innerHTML = `${trail.length ? `<button class="icon-btn" data-back="1" title="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="${ICON.back}"/></svg></button>` : ''}${crumbs.join(sep)}${sep}<span class="here">${esc(cur.title || cur.id)}</span>`;
+      });
+    }
+
+    /** Settings window (admin): which ways of navigating between tabs are on. */
+    _renderDialog() {
+      const el = this.$('dlg');
+      if (!this._settingsOpen) { el.hidden = true; el.innerHTML = ''; return; }
+      const s = this._settings, n = this._views.length;
+      const allOff = NAV_SETTINGS.every(([k]) => !s[k]);
+      el.hidden = false;
+      el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Panel settings</h2>
+${this._cfg.project ? `<div class="sub">Navigation between tabs. The project has ${n} tab${n === 1 ? '' : 's'}. Saved in <code>panel.json</code> for all users.</div>
+${NAV_SETTINGS.map(([k, label, help]) => `<div class="row"><span class="txt"><b>${esc(label)}</b><small>${esc(help)}</small></span><button class="switch ${s[k] ? 'on' : ''}" role="switch" aria-checked="${!!s[k]}" aria-label="${esc(label)}" data-setting="${k}"></button></div>`).join('')}
+${allOff && n > 1 ? '<div class="warn">With all three off, only the home view is reachable (and views opened by their address).</div>' : ''}`
+    : `<div class="sub"><code>${esc(this._cfg.layout_file || 'layout.json')}</code> is one drawing, shown as one tab. Tabs, gates and tiles need a project: <code>panel.json</code> with one file per drawing in <code>drawings/</code>. In the designer, <b>+ Tab</b> turns the layout into a project; save it into the same folder and reload the layout. The panel then reads <code>panel.json</code> instead of the layout file.</div>`}
+${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : ''}
+<div class="sub" style="margin-top:12px">Title, read-only mode and units: Settings → Devices &amp; services → Heating Panel → Configure.</div>
+<div class="foot"><button class="pill primary" data-action="settings-close">Close</button></div></div>`;
+    }
+    /** Notice (HTML) when panel.json hides the layout file next to it, else ''. */
+    _ignoredNotice() {
+      const f = this._cfg && this._cfg.ignored_layout_file;
+      if (!f) return '';
+      return `<code>${esc(f)}</code> is not shown: <code>${esc(this._cfg.layout_file || 'panel.json')}</code> exists, and the panel reads that instead. To show the layout file, remove <code>panel.json</code> and reload the layout; to keep the project, go on editing it in the designer (<i>Open folder…</i>).`;
     }
     _once(part, sig, fn) { if (this._sig[part] === sig) return; this._sig[part] = sig; fn(); }
 
     _renderToolbar() {
       const L = this._cfg.layout || {}, H = L.header || {};
       const clock = H.clock ? this._r(H.clock) : null, auto = H.auto ? this._r(H.auto) : null;
-      const sig = JSON.stringify([this._cfg.title, clock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin]);
+      // The clock ticks on its own, so the buttons are not replaced (and clicks not lost) every minute.
+      const showClock = clock != null && !this._setup;
+      const sig = JSON.stringify([this._cfg.title, showClock, auto, this._setup, this._narrow, this._readOnly, this._isAdmin]);
       this._once('tb', sig, () => {
         this.$('tb').innerHTML = `
 ${this._narrow ? `<button class="icon-btn" data-action="menu" title="Menu"><svg viewBox="0 0 24 24"><path d="${ICON.menu}"/></svg></button>` : ''}
 <div class="title">${esc(this._cfg.title || 'Heating')}${this._setup ? ' · Setup' : ''}</div>
-${clock != null && !this._setup ? `<span class="clock">${esc(clock)}</span>` : ''}
+${showClock ? '<span class="clock" id="clock"></span>' : ''}
 ${this._readOnly && !this._setup ? `<span class="ro" title="Read-only: the panel shows values but switches nothing"><svg viewBox="0 0 24 24"><path d="${ICON.lock}"/></svg>Read-only</span>` : ''}
 ${auto != null && !this._setup && !this._readOnly ? `<button class="pill ${auto ? 'on' : ''}" data-action="auto"><i></i>Auto</button>` : ''}
+${this._isAdmin && !this._setup ? `<button class="icon-btn" data-action="settings" title="Panel settings" aria-label="Panel settings"><svg viewBox="0 0 24 24"><path d="${ICON.settings}"/></svg></button>` : ''}
 ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done">Done</button>'
     : `<button class="icon-btn" data-action="setup" title="Setup: assign entities"><svg viewBox="0 0 24 24"><path d="${ICON.setup}"/></svg></button>`) : ''}`;
       });
+      const el = showClock && this.$('clock');
+      if (el && el.textContent !== String(clock)) el.textContent = String(clock);
     }
 
     _renderBanner() {
       const missing = this._layoutOk ? this._missingRequired() : [];
-      const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup]);
+      const cur = this._cur;
+      const lost = this._req != null && this._layoutOk && !this._view(this._req) ? this._req : null;
+      const ignored = this._setup ? this._ignoredNotice() : '';
+      const sig = JSON.stringify([this._errors, this._warnings, missing.length, this._setup, lost, cur && cur.id, ignored]);
       this._once('banner', sig, () => {
         let h = '';
+        if (ignored) h += `<div class="banner warn">${ignored}</div>`;
+        if (lost) h += `<div class="banner warn">There is no tab "${esc(lost)}"; showing ${esc(cur ? cur.title || cur.id : 'the home tab')}.</div>`;
         if (this._errors.length) h += `<div class="banner err"><b>Layout problems</b> (fix <code>${esc(this._cfg.layout_file || 'layout.json')}</code>, then reload):<ul>${this._errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${this._isAdmin ? '<button class="pill" data-action="reload">Reload layout</button>' : ''}</div>`;
         if (this._warnings.length) h += `<div class="banner warn"><b>Layout warnings</b> in <code>${esc(this._cfg.layout_file || 'layout.json')}</code>:<ul>${this._warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
         if (missing.length && !this._setup) h += `<div class="banner warn">${missing.length} required input${missing.length > 1 ? 's are' : ' is'} not assigned yet. The affected parts are shown without values.${this._isAdmin ? ' <button class="pill" data-action="setup">Open setup</button>' : ''}</div>`;
@@ -1623,12 +2061,35 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       });
     }
 
+    /**
+     * Unit of a gate or tile value. A value bound directly to a slot is in internal units, so
+     * its unit (given, else its entity's) becomes °C, bar or W where the panel converts it.
+     */
+    _valueUnit(raw, unit) {
+      if (typeof raw !== 'string' || raw[0] !== '$') return unit;
+      if (unit == null) { const st = this._state(raw.slice(1)); unit = st && st.attributes.unit_of_measurement; }
+      return unit ? internalUnit(String(unit)) : undefined;
+    }
+    /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
+    _props(c) {
+      const p = this._r(c.props || {});
+      if (!LINK_TYPES.includes(c.type) || !isObj(p)) return p;
+      const raw = isObj(c.props) ? c.props : {};
+      p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
+      p.link = !!this._linkOf(c);
+      if (c.type === 'gate') p.unit = this._valueUnit(raw.value, p.unit);
+      if (c.type === 'tile' && Array.isArray(p.rows)) {
+        p.rows = p.rows.map((row, k) => (isObj(row) && Array.isArray(raw.rows) && isObj(raw.rows[k]) ? { ...row, unit: this._valueUnit(raw.rows[k].value, row.unit) } : row));
+      }
+      return p;
+    }
+
     _renderSchematic() {
-      const L = this._cfg.layout;
+      const L = this._drawing;
       const now = Date.now();
       let next = Infinity;
-      const comps = L.components.filter((c) => c && typeof c === 'object' && !Array.isArray(c)).map((c) => {
-        if (c.type !== 'meter') return { c, p: this._r(c.props || {}) };
+      const comps = L.components.filter(isObj).map((c) => {
+        if (c.type !== 'meter') return { c, p: this._props(c) };
         const { props, deadline } = this._meter(c, now);
         if (deadline > now) next = Math.min(next, deadline);
         const { timestamp, error, scan, ...p } = props;
@@ -1639,7 +2100,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const pipes = this._pipes.map((x) => ({ ...x, t: x.p.kind === 'water' || x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
-      const sig = JSON.stringify([comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
+      const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
         const pipeSvg = pipes.map(({ p, i, d, t, on, sp, pv }) => p.kind === 'wire'
           ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
@@ -1661,7 +2122,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           }
           const st = status && status[c.id];
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
-          return `<g class="comp" data-cid="${esc(c.id)}">${art}${outline}</g>`;
+          const link = this._linkOf(c);
+          const label = link ? ` role="link" tabindex="0" aria-label="${esc(`Open ${this._viewTitle(link)}`)}"` : '';
+          return `<g class="comp${link ? ' link' : ''}" data-cid="${esc(c.id)}"${label}>${art}${outline}</g>`;
         }).join('');
         this.$('card').innerHTML = `<svg viewBox="0 0 ${L.width} ${L.height}" xmlns="http://www.w3.org/2000/svg">${housings}${pipeSvg}${junctionSvg}${compSvg}</svg>`;
         this._bindMotion();
@@ -1670,16 +2133,17 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     }
     _compStatus() {
       const st = {};
-      for (const c of this._cfg.layout.components) {
-        if (!c || ['housing', 'junction'].includes(c.type)) continue;
-        const mine = [...this._slots.values()].filter((s) => s.owners.has(c.id));
+      for (const c of this._drawing.components) {
+        if (!isObj(c) || ['housing', 'junction'].includes(c.type)) continue;
+        const mine = [...this._slots.values()].filter((s) => s.owners.has(this._own(c.id)));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }
       return st;
     }
 
     _renderChips() {
-      const chips = (this._cfg.layout.chips || []).map(([k, label]) => [k, label, this._val(k), this._state(k)]);
+      const D = this._drawing;
+      const chips = (Array.isArray(D.chips) ? D.chips : []).filter(Array.isArray).map(([k, label]) => [k, label, this._val(k), this._state(k)]);
       const sig = JSON.stringify(chips.map((c) => [c[0], c[1], c[2]]));
       this._once('chips', sig, () => {
         this.$('chips').innerHTML = chips.map(([k, label, v, st]) => {
@@ -1726,8 +2190,8 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         return;
       }
       if (this._sel) {
-        const c = this._cfg.layout.components.find((x) => x?.id === this._sel);
-        const mine = slots.filter((s) => s.owners.has(this._sel));
+        const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === this._sel);
+        const mine = slots.filter((s) => s.owners.has(this._own(this._sel)));
         body = `${head}<div class="side-body"><button class="linkbtn" data-action="all">‹ All inputs</button>
 <div class="sec">${esc(c ? `${c.id} · ${c.type}` : this._sel)}</div>${mine.length ? mine.map(row).join('') : '<div class="empty">This component has no inputs.</div>'}</div>`;
       } else {
@@ -1754,10 +2218,21 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
     }
 
     _usedBy(s) {
-      const own = [...s.owners];
-      const comps = own.filter((o) => !/^pipe \d+$/.test(o) && o !== 'chips' && o !== 'header');
-      const pipes = own.length - comps.length - own.filter((o) => o === 'chips' || o === 'header').length;
-      return `Used by ${comps.join(', ') || 'no component'}${pipes ? ` and ${pipes} pipe${pipes > 1 ? 's' : ''}` : ''}`;
+      // Owners are component ids, "pipe <i>", "chips" or "header"; in a project prefixed "<drawing id>.".
+      const groups = new Map();
+      for (const o of s.owners) {
+        if (o === 'chips' || o === 'header') continue;
+        const dot = this._multi ? o.indexOf('.') : -1;
+        const view = dot > 0 ? o.slice(0, dot) : '', name = dot > 0 ? o.slice(dot + 1) : o;
+        if (!groups.has(view)) groups.set(view, { comps: [], pipes: 0 });
+        const g = groups.get(view);
+        if (/^pipe \d+$/.test(name)) g.pipes++; else g.comps.push(name);
+      }
+      const part = ({ comps, pipes }) => `${comps.join(', ') || 'no component'}${pipes ? ` and ${pipes} pipe${pipes > 1 ? 's' : ''}` : ''}`;
+      if (!groups.size) return 'Used by no component';
+      if (!this._multi) return `Used by ${part(groups.get(''))}`;
+      const title = (id) => { const d = drawingsOf(this._cfg.layout)[id]; return (isObj(d) && d.title) || id; };
+      return `Used by ${[...groups].map(([id, g]) => `${title(id)}: ${part(g)}`).join('; ')}`;
     }
 
     async _setBinding(slot, entityId) {
@@ -1767,8 +2242,8 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
     // ---- popover (read-only info) ----
     _showPop(compId, ev) {
       const pop = this.$('pop'), content = this.$('content');
-      const slots = [...this._slots.values()].filter((s) => s.owners.has(compId) || s.key === compId);
-      const c = this._cfg.layout.components.find((x) => x?.id === compId);
+      const slots = [...this._slots.values()].filter((s) => s.owners.has(this._own(compId)) || s.key === compId);
+      const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === compId);
       const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       if (c?.type === 'meter') {
         pop.innerHTML = `<h4>${esc(title)}</h4><div class="meter-rows"></div><div class="meter-history"></div>`;
@@ -1841,7 +2316,14 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
         if (act === 'reload') return this._hass.callWS({ type: 'heating_panel/reload' }).catch((err) => alertInPanel(this, err.message || err));
         if (act === 'back') { this._pick = null; return this._renderSide(); }
         if (act === 'all') { this._sel = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
+        if (act === 'settings') { this._settingsOpen = true; return this._renderDialog(); }
+        if (act === 'settings-close') { this._settingsOpen = false; return this._renderDialog(); }
       }
+      const dlg = this.$('dlg');
+      if (this._settingsOpen && path[0] === dlg) { this._settingsOpen = false; return this._renderDialog(); }
+      const sw = pick('setting'); if (sw) return this._setSetting(sw.dataset.setting, !this._settings[sw.dataset.setting]);
+      const tab = pick('view'); if (tab) return this._go(tab.dataset.view);
+      const back = pick('back'); if (back) return this._back(+back.dataset.back || 1);
       const pk = pick('pick'); if (pk) { this._pick = pk.dataset.pick; this._q = ''; this._all = false; return this._renderSide(); }
       const ch = pick('choose'); if (ch) { const slot = this._pick; this._pick = null; return this._setBinding(slot, ch.dataset.choose); }
       const cl = pick('clear'); if (cl) { this._pick = null; return this._setBinding(cl.dataset.clear, null); }
@@ -1856,7 +2338,9 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       if (comp) {
         const cid = comp.dataset.cid;
         if (this._setup) { this._sel = cid; this._pick = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
-        const c = this._cfg.layout.components.find((x) => x?.id === cid);
+        const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === cid);
+        const link = this._linkOf(c);
+        if (link) return this._go(link, { via: true });
         const ent = c && c.more && this._bindings[c.more];
         if (c?.type === 'meter' || this._readOnly || !ent) return this._showPop(cid, e);
         return this._fire('hass-more-info', { entityId: ent });
@@ -1933,5 +2417,8 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   }
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
-  root.HeatingPanelLib = { validateLayout, prepareLayout, deriveSlots, resolveBinding, waterValue, meterSample, meterDays, KINDS, TYPES };
+  root.HeatingPanelLib = {
+    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding,
+    isProject, drawingsOf, waterValue, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

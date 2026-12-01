@@ -1,8 +1,9 @@
 """Heating panel: animated heating schematic as a Home Assistant sidebar panel.
 
 Set up under Settings → Devices & services → Add integration → "Heating Panel".
-The drawing lives in a JSON file in /config (default heating_panel/layout.json);
-entities are assigned to the layout's inputs in the panel's setup mode.
+The drawings live in JSON files in /config/heating_panel/: a project (panel.json with
+tabs, plus drawings/<id>.json) or a plain layout.json shown as one tab. Entities are
+assigned to the inputs in the panel's setup mode, once for all tabs.
 """
 from __future__ import annotations
 

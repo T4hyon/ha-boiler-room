@@ -16,7 +16,9 @@ visible steps, then verify with screenshots before moving on.
 ## Architecture
 
 ```
-/config/heating_panel/layout.json   the drawing (components, pipes, slots). NO entity ids.
+/config/heating_panel/panel.json    project: tabs -> drawing ids, home, nav settings, header
+/config/heating_panel/drawings/*.json  one drawing per file (components, pipes, slots). NO entity ids.
+  (or a plain layout.json = one drawing, used while panel.json is absent or is the demo project, "demo": true)
             +
 bindings (slot -> entity_id)        assigned in the panel's setup mode, stored via HA Store
             +
@@ -29,8 +31,8 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 - **Layout and bindings are separate on purpose**, so layouts are shareable (no personal
   entity ids) and editing the drawing never loses entity assignments.
 - Websocket API (`websocket.py`): `heating_panel/get`, `/subscribe` (initial snapshot and
-  updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin).
-  Service `heating_panel.reload`.
+  updates to layout, bindings, and options), `/set_binding` (admin), `/reload` (admin),
+  `/set_settings` (admin; navigation settings in panel.json). Service `heating_panel.reload`.
 - Config entry + options flow (`config_flow.py`), `single_config_entry`. No YAML config.
 
 ### Frontend files (`src/`)
@@ -41,10 +43,10 @@ integration (Python) ──websocket──▶ <heating-panel> web component ─�
 | `panel-core.js` | `<heating-panel>`: binding resolver, slot derivation, setup mode, validation, motion engine. |
 | `sim.js` | Toy simulator for the preview. **Must mirror `custom_components/heating_panel/sim.py`.** |
 | `states.js` | Gallery catalogue (component × state). |
-| `demo-layout.json`, `sim-bindings.json` | Demo system; copied into the integration by the build. |
+| `demo-project.json`, `sim-bindings.json` | Demo project (one bundle) and simulator bindings; the build ships them as `default_project/` and `sim_bindings.json`. |
 | `*-template.html`, `build.js` | `node src/build.js` → `custom_components/.../frontend/heating-panel.js`, `dist/preview.html`, `dist/gallery.html`, `dist/designer.html`, `dist/svg/*`. |
 
-`frontend/heating-panel.js`, `default_layout.json` and `sim_bindings.json` in the integration
+`frontend/heating-panel.js`, `default_project/` and `sim_bindings.json` in the integration
 are **generated**. Edit `src/`, then rebuild.
 
 ## Design decisions (and why)
@@ -118,8 +120,8 @@ See README.md for the full reference. Key points:
    flow**: a graph from ports/pipes; pumps give direction, valves open/close paths. The
    computed active pipes and directions replace most manual `active` expressions (keep them
    as an optional override). This also powers the designer's test mode.
-4. **Designer embedded in the panel**: save directly to `layout.json` via websocket instead
-   of copy and paste. Warn when the file changed underneath an open editor.
+4. **Designer embedded in the panel**: save the project (`panel.json` + `drawings/`) or
+   layout file directly via websocket. Warn when the file changed underneath an open editor.
 5. **Automation (part 2)**: rules like "pump X on when sensor A > …, off when sensor B
    reaches …", hysteresis, minimum run times, interlocks, priorities, fallback on
    `unavailable`, defined behaviour after restart. Run in the integration (Python), not

@@ -3,6 +3,8 @@
 An animated hydraulic schematic of your heating system as a Home Assistant sidebar panel:
 pumps with speed rings, valves, buffer and DHW tanks with temperature gradients, solar
 thermal, PV, boilers and heat pumps, with pipes that show flow direction and temperature.
+Large systems can be split into tabs (for example *Home*, *Central station*, *Substation*),
+linked by gates at pipe ends and summary tiles.
 
 > Status: early prototype (v0.3). Tested in Home Assistant Core 2026.11.3 using the demo
 > simulator and a separate unassigned layout. No live heating devices have been tested.
@@ -10,16 +12,21 @@ thermal, PV, boilers and heat pumps, with pipes that show flow direction and tem
 ## How it works
 
 ```
-/config/heating_panel/layout.json   the drawing: components, pipes, inputs ("slots")
-            +                        no entity ids, so layouts can be shared
-entity assignments                  chosen in the panel's setup mode, stored by HA
+/config/heating_panel/panel.json         tabs, home tab, navigation settings, header
+/config/heating_panel/drawings/<id>.json one file per drawing: components, pipes, inputs ("slots")
+            +                             no entity ids, so drawings can be shared
+entity assignments                       chosen in the panel's setup mode, stored by HA
             ↓
 heating_panel integration ──websocket──▶ panel in the browser ──▶ SVG
 ```
 
-- **Layout file**: plain JSON in your config folder. Edit it by hand, then press
-  *Reload layout file* (or call `heating_panel.reload`). Every open panel updates
-  immediately, with no restart.
+- **Project files**: plain JSON in your config folder. Edit them in the
+  [designer](#layout-designer) or by hand, then press *Reload layout file* (or call
+  `heating_panel.reload`). Every open panel updates immediately, with no restart.
+- **Plain layout**: a single `layout.json` (one drawing) still works as before and is shown
+  as one tab, as long as there is no `panel.json` of your own next to it (the demo
+  `panel.json` gives way to it). See
+  [Tabs, drawings and navigation](#tabs-drawings-and-navigation) for turning it into a project.
 - **Slots**: every `"$name"` in the layout is an input. The panel works out what kind of
   entity each slot needs (temperature, on/off, %, power…) and offers a filtered picker.
 - **Read-only option**: the panel shows values but switches nothing. Use it for the
@@ -32,7 +39,12 @@ heating_panel integration ──websocket──▶ panel in the browser ──�
 1. Copy `custom_components/heating_panel` into `/config/custom_components/`.
 2. Restart Home Assistant.
 3. *Settings → Devices & services → Add integration → Heating Panel.*
-   On first start, `/config/heating_panel/layout.json` is created from the demo layout.
+   On first start (no `panel.json` and no `layout.json` yet), the demo project is created in
+   `/config/heating_panel/`: `panel.json` with a *Home* tab of tiles, a *Heating* tab
+   with the schematic and a *Water* tab with the domestic water supply, and their drawings
+   in `drawings/`. Its `panel.json` is marked
+   `"demo": true`: once you put a `layout.json` (or the configured layout file) there, the
+   panel shows that instead. A project you save in the designer has no demo mark.
 4. Open **Heating** in the sidebar, click the wrench (admin only) and assign your entities.
 
 Marketplace (HACS) installation will follow once the project is published.
@@ -42,7 +54,7 @@ Marketplace (HACS) installation will follow once the project is published.
 | Option | Default | Meaning |
 |---|---|---|
 | Sidebar title | `Heating` | Name in the sidebar and panel header |
-| Layout file | `heating_panel/layout.json` | Path relative to `/config` |
+| Layout file | `heating_panel/layout.json` | Path relative to `/config`. Its folder also holds `panel.json` and `drawings/`; while a `panel.json` without the demo mark exists, the layout file is not read |
 | Read-only | on | Clicking a component shows its values instead of opening controls |
 | Temperature unit | auto | `°C`, `°F` or `K` for all labels; auto = Home Assistant unit system |
 | Pressure unit | auto | `bar` or `psi`; auto = Home Assistant unit system |
@@ -51,6 +63,73 @@ Marketplace (HACS) installation will follow once the project is published.
 Incoming values are converted to °C and bar internally (from °F, K, mbar, hPa, kPa, Pa, psi), so
 colours and limits work regardless of how a sensor reports. **Limits in the layout file
 (`min`, `max`, `relief`, `scaleMax`) are always in bar; temperatures in °C.**
+
+## Tabs, drawings and navigation
+
+A **project** splits the panel into tabs. It is stored in the folder of the layout file
+(default `/config/heating_panel/`):
+
+```jsonc
+// panel.json
+{
+  "version": 1,
+  "home": "home",                                   // the tab the panel opens first
+  "tabs": [
+    { "id": "home", "title": "Home", "icon": "mdi:home-thermometer", "drawing": "home" },
+    { "id": "central", "title": "Central station", "icon": "mdi:fire", "drawing": "central" },
+    { "id": "sub", "title": "Substation", "drawing": "substation" }
+  ],
+  "settings": { "tabs": true, "gates": true, "tiles": true },   // written by the settings window
+  "header": { "clock": "$sim_time", "auto": "$auto" },          // optional, for all tabs
+  "slots": { "buffer_top": { "label": "Buffer top" } }          // optional label overrides
+}
+```
+
+![Demo project in the panel: the Home tab with summary tiles, the tab bar (Home, Heating, Water) at the top](docs/panel-tabs.jpg)
+![The Heating tab, opened through a tile: breadcrumb back to Home, and the Cold water gate to the Water tab at the end of the cold-water pipe](docs/panel-gate.jpg)
+
+Each tab shows a **drawing** from the library, `drawings/<id>.json`, which has the
+format of a plain layout (below) plus an optional `title`. Several tabs may show the same
+drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters, digits,
+`_` and `-`.
+
+- **Inputs are shared**: a `$slot` is assigned once in setup mode and shows the same entity
+  in every tab. A pump drawn in two tabs with the same `$slot` is the same pump.
+- **Addresses**: each tab has its own address, `/heating/<tab id>` (`/heating` opens the
+  home tab), so tabs can be bookmarked and the browser's back button works.
+- **Tabs** appear at the top of the panel, like the tabs of Home Assistant's dashboards
+  and Energy page, when there are two or more.
+- **Gates** (`gate`) mark where a pipe continues in another tab. Connect a pipe to the
+  gate's `port`; the gate shows the target tab's title (or its own `label`) and a live
+  reading (`value` with an optional `unit`, or a temperature `t` that also colours the stub).
+  On a cold-water pipe, `"kind": "water"` draws the stub in the water colour instead.
+  `dir` sets the way it points (`right`, `down`, `left`, `up`).
+- **Tiles** (`tile`) summarise a tab, typically on the home tab: a `title` (default: the
+  target tab's title), up to six `rows` `{ "label", "value", "unit" }` and an optional
+  `status` dot (`true`/`false`, `"ok"`, `"warn"`, `"alarm"`, or a colour such as
+  `{ "tc": "$buffer_top" }`).
+- Clicking a gate or tile opens its tab (`props.tab`); a breadcrumb with a back arrow then
+  leads back the same way.
+- **Panel settings** (cog icon, admins): switch the tab bar, gate links and tile links on
+  or off. With the tab bar off, other tabs show a *Home › tab* breadcrumb. The settings are
+  saved in `panel.json` and apply to all users. A plain layout has a single tab, so there
+  the window only explains how to make it a project.
+
+`unit` of a gate or tile value: `°C`, `bar` and `W` follow the panel's display units (and
+`W` becomes `kW` from 1000 W). For a value bound to a `$slot`, the units the panel converts
+do too: `°F` and `K` show as temperatures, `mbar`, `hPa`, `kPa`, `Pa` and `psi` as pressures,
+and `kW` as power. Any other text is shown as is. Left out, the unit of the assigned entity
+is used.
+
+**From a plain layout to a project:** open the layout in the [designer](#layout-designer),
+add a tab (*+ Tab*) and save into the same folder (*Save*, or *Download* and copy the files
+there). The layout becomes drawing `main` (`drawings/main.json`) shown by tab `main`, and
+its `header` and `slots` move into `panel.json`. `layout.json` stays as it is: once your
+`panel.json` exists, the panel reads that instead, and setup mode and the settings window
+show a notice that the layout file is not shown. To go back, delete `panel.json`.
+
+Each drawing is a file of its own: `panel.json` has no `"drawings"`, and drawings are read
+only from `drawings/<id>.json`.
 
 ## Layout format
 
@@ -75,6 +154,8 @@ colours and limits work regardless of how a sensor reports. **Limits in the layo
   "chips": [["pump_fw", "Fresh-water pump"]]       // quick-access buttons under the drawing
 }
 ```
+
+This is the format of a plain `layout.json` and of each drawing in `drawings/`.
 
 **Component types:** see the port table below. `more` names the slot whose entity opens
 when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
@@ -136,7 +217,8 @@ coordinates in order, for example `"via": [[300, 195]]`.
 | `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` (all wires, optional) |
 | `vessel` | `port` (bottom) |
 | `junction` | `port`, with no preferred direction |
-| `badge`, `gauge`, `housing` | No ports |
+| `gate` | `port` on its blunt end, opposite `props.dir` (optional: a gate may stand alone) |
+| `badge`, `gauge`, `housing`, `tile` | No ports |
 
 Tank fractions run from 0 to 1, measured from the top for side ports and from the left for
 top/bottom ports. Coil ports follow the configured side and height of the coil in `props.coils`
@@ -198,15 +280,15 @@ or leave the rate blank; an absent rate is not a measured zero.
 The simulator has separate mains and well shut-offs and a **mains-only** meter. A
 non-return valve after the meter, on the mains branch upstream of the join, keeps well
 water from flowing back into the mains. Try it in the preview: close the
-mains shut-off before opening the well shut-off. The demo shows both a cold tap and the
-DHW cold feed, but the upstream meter cannot separate hot-water use from other mains draw.
+mains shut-off before opening the well shut-off. The demo's *Water* tab shows both a cold tap and the
+DHW cold feed (a gate leads on to the fresh-water station in the *Heating* tab), but the upstream meter cannot separate hot-water use from other mains draw.
 This is a schematic, not a plumbing design or a backflow interlock. The diagram does not
 make a physical connection safe; verify mains separation and backflow protection against
 local requirements with a qualified installer.
 
 ### Pipe corners and bridges
 
-Set `pipeStyle` at the top level to style all pipes and wires. Settings are non-negative
+Set `pipeStyle` at the top level of a layout or drawing to style all of its pipes and wires. Settings are non-negative
 numbers in drawing units, not entity bindings. A pipe or wire can override each setting:
 
 | Layout (`pipeStyle`) | Per pipe | Default and effect |
@@ -219,7 +301,7 @@ These settings change the drawn path (including flow dots), not port connections
 
 A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal route before styling. Existing
 layouts remain valid. Absolute endpoints need not name a port, which is useful for an
-intentional free end such as the demo's incoming cold-water line. An absolute endpoint at
+intentional free end such as an incoming supply line. An absolute endpoint at
 a junction or exactly on a port still counts as a connection. Auto-routed pipes do not leave
 or enter a junction along a side that another attached pipe already uses. Absolute pipes
 claim their sides first, then routed pipes whose leg next to the junction (up to the nearest
@@ -235,8 +317,9 @@ the tank's geometry and are never required. The panel shows warnings in a yellow
 
 ## Layout designer
 
-A standalone editor for `layout.json`. It needs no Home Assistant and no server: it is a
-single HTML file that also works offline from disk.
+A standalone editor for projects (`panel.json` + `drawings/`) and plain `layout.json` files.
+It needs no Home Assistant and no server: it is a single HTML file that also works offline
+from disk.
 
 ```bash
 node src/build.js        # writes dist/designer.html
@@ -247,20 +330,44 @@ The designer opens with the demo system (or with your last drawing, which it kee
 browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a file ask first
 when the drawing has changes that you have not downloaded or copied yet.
 
-![Designer: grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch and sensor positions](docs/designer.jpg)
+![Designer: tab bar above the drawing (Home, Heating, + Tab); grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch, the inputs it shares with the Home drawing and sensor positions](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
 
-1. **Import**: *Open…* reads a `layout.json` file (you can also drop the file onto the
-   page), *Paste…* takes the JSON text, *Demo* loads the demo system, *New* starts empty.
-2. **Draw**:
+1. **Import**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder of your
+   Home Assistant config, for example through the Samba share add-on: it reads `panel.json`
+   and `drawings/*.json`, or `layout.json` when there is no project yet. *Open…* reads one
+   `layout.json` (you can also drop the file onto the page); a project needs
+   *Open folder…*, because its drawings are separate files. *Paste…* takes the JSON text, *Demo* loads the demo
+   project, *New* starts an empty plain layout.
+2. **Tabs and drawings**: the bar above the drawing lists the tabs (⌂ = home tab). Click a
+   tab to edit its drawing. *+ Tab* adds a tab with a new drawing of its own (a plain
+   layout becomes a project with tab and drawing `main`). With nothing selected, the side
+   panel shows:
+   - *Tab*: title, id (the address, `/heating/<id>`), icon, the **drawing** it shows (any
+     drawing of the library), *Set as home*, *Move* left/right and *Delete tab…*. A deleted
+     tab's drawing stays in the library.
+   - *Drawing*: title, id (the file name), size, chips and pipe style of the drawing.
+   - *Drawing library*: every drawing with the tabs that show it, or *draft*. *Open*,
+     *Duplicate* (a variant with the same inputs) and, for drafts, *Delete…*. *New drawing*
+     adds a draft; a draft can get a tab with *Add a tab for this drawing*.
+   - *All tabs*: header and slot labels.
+
+   New parts get input names that no drawing uses yet, so they never share an entity by
+   accident. To show the same device in two tabs, type the existing `$slot`, or copy the
+   part (<kbd>Ctrl</kbd>+<kbd>C</kbd>) and paste it into the other drawing
+   (<kbd>Ctrl</kbd>+<kbd>V</kbd>): it keeps its id, position (moved inside the drawing if
+   needed) and inputs. Pasting into the drawing it came from works like *Duplicate*. The
+   properties of a part list inputs that other drawings use too (*also used in: …*).
+   Gates and tiles have a *tab* picker; *Open "…"* jumps to the target tab.
+3. **Draw**:
    - Add parts from the palette: click one, or drag it onto the drawing. The palette is
      grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
      *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
      exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
      cistern, check valve, water meter), *Sensors & displays* (temperature badge,
-     pressure gauge) and *Piping & layout* (junction, housing). All sections start open;
-     click a section title to fold it. *Search parts* filters all sections by name (also
+     pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
+     tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
    - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
    - Connect by dragging from a port dot to another port. Open ports are amber. Drop on
@@ -273,7 +380,7 @@ when the drawing has changes that you have not downloaded or copied yet.
    - Dragging a housing also moves the parts and bends inside its frame.
    - Pipes with an absolute route (`pts`) keep their points when parts move; edit them in
      the pipe's raw JSON.
-3. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,
+4. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,
    bindings (`$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`), tank sensors,
    coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
    nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
@@ -289,22 +396,36 @@ when the drawing has changes that you have not downloaded or copied yet.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
      style) up or down on the drawing; it snaps to the grid unless *Snap* is off.
-4. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
+5. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test
-   value you can change. Test values are not exported.
-5. **Validation**: the list under the properties shows the same errors and warnings as the
-   panel, plus parts outside the drawing area. Click a message to select the part.
-6. **Export**: *Download* saves `layout.json`, *Copy* puts the JSON on the clipboard.
+   value you can change. Click a gate or tile to open its tab. Test values are not exported.
+6. **Validation**: the list under the properties shows the same errors and warnings as the
+   panel, plus parts outside the drawing area, for the drawing on screen and then for the
+   other drawings. Click a message to select the part or open the drawing.
+7. **Export**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
+   `panel.json` and one file per drawing back into the folder and removes the files of
+   drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not
+   saved into a folder that has a `panel.json` of your own, because the panel would not
+   read it (the demo `panel.json` does not count). Saving a project drops the demo mark and
+   keeps the navigation settings (`settings`) of the `panel.json` already in the folder,
+   because they belong to the panel's settings window.
+   *Download* saves the same files: `layout.json`, or for a project `panel.json` and one
+   `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
+   opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water meter), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+valve, water meter, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
 
-**Load it into Home Assistant:** save the file as `/config/heating_panel/layout.json` (for
-example with the File editor add-on), then press *Reload layout file* in the panel's setup
-mode or call `heating_panel.reload`. Entities are not assigned in the designer: new parts
+**Load it into Home Assistant:** with *Open folder…* / *Save* the files are already in
+place. Otherwise put the downloaded files there, for example with the File editor add-on:
+`/config/heating_panel/layout.json` (a plain layout), or `/config/heating_panel/panel.json`
+and each drawing as `/config/heating_panel/drawings/<id>.json` (a project). A plain layout
+replaces the demo project; next to a `panel.json` of your own it is not shown (delete that
+`panel.json` to show it). Then press *Reload layout file* in the panel's setup mode or call
+`heating_panel.reload`. Entities are not assigned in the designer: new parts
 get slot names such as `$pump_1`, and you assign entities to them in the panel's setup
 mode. Duplicated parts get fresh slot names (`$pump_2`, `$burner_2`), so each copy is
 assigned on its own. Renaming a slot in the designer means assigning it again in Home Assistant.
@@ -341,11 +462,11 @@ has not been tested.
 ```
 custom_components/heating_panel/   integration (Python) + frontend/heating-panel.js (generated)
 src/components.js                  SVG component library: state → SVG
-src/panel-core.js                  <heating-panel> web component: slots, setup mode, motion engine
+src/panel-core.js                  <heating-panel> web component: tabs, slots, setup mode, motion engine
 src/designer-model.js              designer editing model (no DOM; shared with the tests)
 src/designer-ui.js                 designer page: drawing, pointer input, panels
 src/sim.js                         simulator for the preview (mirrors sim.py)
-src/demo-layout.json               demo system, also shipped as default_layout.json
+src/demo-project.json              demo project (one bundle), shipped as default_project/ (panel.json + drawings/)
 dev/                               docker-compose test server
 ```
 
@@ -354,6 +475,7 @@ dev/                               docker-compose test server
 - [ ] First test against a real system (read-only)
 - [x] Port-referenced pipes (`from`/`to` ports, automatic routing, junctions)
 - [x] Standalone layout designer (static web app; import/export)
+- [x] Tabs with a drawing library, gates, tiles and panel settings
 - [ ] Housing `members` and topology-derived flow
 - [ ] Designer embedded in the panel (save directly)
 - [ ] Automation rules (part 2)

@@ -20,6 +20,9 @@ PRESSURE_UNITS = ["auto", "bar", "psi"]
 DEFAULT_TITLE = "Heating"
 DEFAULT_LAYOUT_FILE = "heating_panel/layout.json"
 
+# Navigation settings of a project (panel.json "settings"): how users move between its tabs.
+DEFAULT_SETTINGS = {"tabs": True, "gates": True, "tiles": True}
+
 STORAGE_KEY = f"{DOMAIN}.bindings"
 STORAGE_VERSION = 1
 SIGNAL_UPDATED = f"{DOMAIN}_updated"

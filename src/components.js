@@ -763,6 +763,107 @@ ${pipePath('M10 75H116A14 14 0 0 1 144 75H250', { color: tempColor(tH), flow: fl
 ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${name}</text>` : ''}`);
   }
 
+  // ---------- values with units (gates, tiles) ----------
+  const xml = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  /** Power in W as "850 W" or "1.25 kW". */
+  const fw = (w) => (!num(w) ? '– W' : Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`);
+  /**
+   * A value for display. Numbers are internal units: unit '°C' shows in the display
+   * temperature unit, 'bar' in the display pressure unit, 'W' as W or kW; any other unit is
+   * appended as given. Booleans read on/off; text is shown as is; null is a dash.
+   */
+  function fmtValue(v, unit) {
+    if (unit === '°C') return ft(num(v) ? v : null);
+    if (unit === 'bar') return `${fpv(num(v) ? v : null)} ${pUnit()}`;
+    if (unit === 'W') return fw(v);
+    if (v == null || (typeof v === 'number' && !isFinite(v))) return unit ? `– ${unit}` : '–';
+    if (typeof v === 'boolean') return v ? 'on' : 'off';
+    if (typeof v !== 'number') return String(v);
+    const d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+    const s = String(Number(v.toFixed(d)));
+    return unit ? `${s}${unit === '%' ? '' : ' '}${unit}` : s;
+  }
+  /** Shorten text to about n characters. */
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1))}…` : s);
+  /**
+   * Status colour: true/'ok'/'on' green, 'warn' amber, 'alarm'/'fault' red, false/'off'/unknown
+   * grey, or a colour: #hex, or rgb()/rgba() of numbers only.
+   */
+  function statusColor(s) {
+    if (s === true) return C.ok;
+    if (typeof s === 'string') {
+      if (/^(#[0-9a-f]{3,8}|rgba?\([\d.,%\s]+\))$/i.test(s)) return s;
+      const k = s.toLowerCase();
+      if (['ok', 'on', 'good', 'running', 'heat', 'heating'].includes(k)) return C.ok;
+      if (['warn', 'warning'].includes(k)) return C.warn;
+      if (['alarm', 'fault', 'error', 'problem'].includes(k)) return C.fault;
+    }
+    return '#5b6573';
+  }
+
+  // ---------- gate: off-page connector to another view ----------
+  const GATE_DIRS = ['right', 'down', 'left', 'up'];
+  const gateSize = (dir, w) => (dir === 'up' || dir === 'down' ? [num(w) && w > 40 ? w : 130, 64] : [num(w) && w > 60 ? w : 150, 44]);
+  /**
+   * Tag-shaped connector where a pipe leaves this view. The port sits on the blunt end, the
+   * point shows dir (the way the pipe continues). label defaults to target (the title of
+   * the target view); value + unit (or temperature t) is shown under it; t also colours the
+   * pipe stub, unless kind is 'water' (a cold-water pipe: the stub has the water colour).
+   * link: drawn as a link (the panel opens the target view on click).
+   */
+  function gate({ label = '', target = '', value, unit, t, kind, dir = 'right', w, link = false } = {}) {
+    if (!GATE_DIRS.includes(dir)) dir = 'right';
+    const [W, H] = gateSize(dir, w);
+    const col = xml(kind === 'water' ? WATER : t === undefined ? '#6b7685' : tempColor(t));
+    const title = String(label || target || 'View');
+    let sub = value !== undefined ? fmtValue(value, unit) : t !== undefined ? ft(num(t) ? t : null) : '';
+    if (target && label && label !== target) sub = sub ? `${sub} · ${target}` : String(target);
+    const edge = link ? 'stroke="#03a9f4" stroke-opacity=".85"' : 'stroke="#9aa6b5" stroke-opacity=".5"';
+    const body = (d) => `<path d="${d}" fill="#000" opacity=".3" transform="translate(2 3)"/><path d="${d}" fill="#1f2630" ${edge} stroke-width="1.5" stroke-linejoin="round"/>`;
+    let art, tx, anchor = 'start', y1, y2, chars;
+    if (dir === 'right' || dir === 'left') {
+      const d = `M14 6H${W - 22}L${W - 4} 22L${W - 22} 38H14Z`;
+      art = `<g${dir === 'left' ? ` transform="translate(${W} 0) scale(-1 1)"` : ''}><path d="M0 22H15" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="14" y="6" width="5" height="32" fill="${col}"/></g>`;
+      tx = dir === 'right' ? 26 : 24; y1 = 19; y2 = 33; chars = Math.floor((W - 50) / 6.6);
+    } else {
+      const down = dir === 'down';
+      const d = down ? `M8 12H${W - 8}V44L${W / 2} 58L8 44Z` : `M8 52H${W - 8}V20L${W / 2} 6L8 20Z`;
+      art = `<path d="${down ? `M${W / 2} 0V13` : `M${W / 2} 51V64`}" stroke="${col}" stroke-width="7"/>${body(d)}<rect x="8" y="${down ? 12 : 47}" width="${W - 16}" height="5" fill="${col}"/>`;
+      tx = W / 2; anchor = 'middle'; y1 = down ? 32 : 34; y2 = down ? 44 : 46; chars = Math.floor((W - 20) / 6.6);
+    }
+    return svg(`0 0 ${W} ${H}`, `${art}
+<text x="${tx}" y="${y1}" text-anchor="${anchor}" class="hc-txt" font-size="11.5" font-weight="700" fill="${C.ink}">${xml(clip(title, chars))}${link ? ' ›' : ''}</text>
+${sub ? `<text x="${tx}" y="${y2}" text-anchor="${anchor}" class="hc-txt" font-size="9.5" fill="#a9b4c2">${xml(clip(sub, chars + 2))}</text>` : ''}`);
+  }
+
+  // ---------- tile: summary card for an overview ----------
+  /**
+   * Card with a title, up to six rows { label, value, unit } and an optional status dot
+   * (see statusColor). title defaults to target (the title of the target view). link:
+   * drawn as a link (the panel opens the target view on click).
+   */
+  function tile({ title = '', target = '', rows = [], status, w = 240, link = false } = {}) {
+    const W = num(w) && w >= 120 ? w : 240;
+    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === 'object').slice(0, 6);
+    const H = Math.max(70, 64 + list.length * 24);
+    const name = String(title || target || 'View');
+    const dot = status !== undefined, color = dot ? statusColor(status) : null;
+    const tx = dot ? 36 : 16;
+    const rowSvg = list.map((r, k) => {
+      const y = 70 + k * 24;
+      return `<text x="16" y="${y}" class="hc-txt" font-size="12" fill="#a9b4c2">${xml(clip(String(r.label == null ? '' : r.label), Math.floor((W - 32) / 13)))}</text>
+<text x="${W - 16}" y="${y}" text-anchor="end" class="hc-txt" font-size="13" font-weight="700" fill="${C.ink}">${xml(fmtValue(r.value, r.unit))}</text>`;
+    }).join('');
+    return svg(`0 0 ${W} ${H}`, `
+<rect x="3" y="4" width="${W - 3}" height="${H - 4}" rx="12" fill="#000" opacity=".3"/>
+<rect x=".75" y=".75" width="${W - 3}" height="${H - 4}" rx="12" fill="#1c2129" stroke="${link ? '#03a9f4' : '#3e4754'}" stroke-opacity="${link ? 0.55 : 1}" stroke-width="1.5"/>
+${dot ? `<circle cx="20" cy="25" r="6" fill="${xml(color)}"${color === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
+<text x="${tx}" y="30" class="hc-txt" font-size="15" font-weight="700" fill="${C.ink}">${xml(clip(name, Math.floor((W - tx - 30) / 8.5)))}</text>
+${link ? `<path d="M${W - 24} 19l7 7-7 7" fill="none" stroke="#a9b4c2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+<path d="M12 44H${W - 14}" stroke="#3e4754" stroke-width="1"/>
+${rowSvg}`);
+  }
+
   // A tee is anchored at its centre, not at the top-left of the dot.
   function junction() {
     return svg('0 0 12 12', '<circle r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
@@ -797,7 +898,8 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
     regulator: { left: [0, 36, 'left', 'optional'], right: [110, 36, 'right', 'optional'] },
     tap: { in: [0, 30, 'left'] },
     junction: { port: [0, 0, null] },
-    badge: {}, gauge: {}, housing: {},
+    gate: { port: [0, 22, 'left', 'optional'] },
+    badge: {}, gauge: {}, housing: {}, tile: {},
   };
 
   // Find the tank outline at the requested height or width, including rounded corners.
@@ -861,6 +963,11 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
       const turns = pumpTurns(p.dir);
       for (let i = 0; i < turns; i++) [px, py] = [80 - py, px];
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
+    } else if (type === 'gate') {
+      if (p.dir != null && !GATE_DIRS.includes(p.dir)) return null;
+      if (p.w != null && !num(p.w)) return null;
+      const [W, H] = gateSize(p.dir, p.w);
+      [px, py, dir] = { right: [0, 22, 'left'], left: [W, 22, 'right'], down: [W / 2, 0, 'up'], up: [W / 2, H, 'down'] }[p.dir || 'right'];
     } else if (['valve2', 'checkvalve', 'meter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
@@ -1070,6 +1177,7 @@ ${name ? `<text x="70" y="19.5" class="hc-txt" font-size="10" fill="#8f9bab">${n
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, routePorts, tankDefaults,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

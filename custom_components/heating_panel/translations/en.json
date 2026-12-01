@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Heating panel",
-        "description": "Adds an animated heating schematic to the sidebar. The drawing is a JSON file in your config folder; if it does not exist yet, a demo layout is created there.",
+        "description": "Adds an animated heating schematic to the sidebar. The drawings are JSON files in your config folder; if there are none yet, a demo project is created there.",
         "data": {
           "title": "Sidebar title",
           "layout_file": "Layout file (relative to /config)",
@@ -42,7 +42,7 @@
   "services": {
     "reload": {
       "name": "Reload layout",
-      "description": "Re-read the layout JSON file and update all open heating panels."
+      "description": "Re-read panel.json and its drawings (or the layout file) and update all open heating panels."
     }
   }
 }

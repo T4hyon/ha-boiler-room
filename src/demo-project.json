@@ -1,0 +1,1349 @@
+{
+ "version": 1,
+ "demo": true,
+ "home": "home",
+ "tabs": [
+  {
+   "id": "home",
+   "title": "Home",
+   "icon": "mdi:home-thermometer",
+   "drawing": "home"
+  },
+  {
+   "id": "heating",
+   "title": "Heating",
+   "icon": "mdi:radiator",
+   "drawing": "heating"
+  },
+  {
+   "id": "water",
+   "title": "Water",
+   "icon": "mdi:water-pump",
+   "drawing": "water"
+  }
+ ],
+ "header": {
+  "clock": "$sim_time",
+  "auto": "$auto"
+ },
+ "slots": {
+  "sim_time": {
+   "label": "Clock (simulator)"
+  },
+  "auto": {
+   "label": "Auto mode switch"
+  }
+ },
+ "drawings": {
+  "home": {
+   "version": 1,
+   "title": "Home",
+   "width": 1350,
+   "height": 362,
+   "components": [
+    {
+     "id": "tile_heating",
+     "type": "tile",
+     "x": 30,
+     "y": 30,
+     "props": {
+      "tab": "heating",
+      "rows": [
+       {
+        "label": "Flow",
+        "value": "$flow"
+       },
+       {
+        "label": "Return",
+        "value": "$return"
+       },
+       {
+        "label": "Outdoor",
+        "value": "$outdoor"
+       }
+      ],
+      "status": "$pump_heating",
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_buffer",
+     "type": "tile",
+     "x": 360,
+     "y": 30,
+     "props": {
+      "tab": "heating",
+      "title": "Buffer tank",
+      "rows": [
+       {
+        "label": "Top",
+        "value": "$buffer_top"
+       },
+       {
+        "label": "Middle",
+        "value": "$buffer_mid"
+       },
+       {
+        "label": "Bottom",
+        "value": "$buffer_bottom"
+       }
+      ],
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_dhw",
+     "type": "tile",
+     "x": 690,
+     "y": 30,
+     "props": {
+      "tab": "heating",
+      "title": "Hot water",
+      "rows": [
+       {
+        "label": "DHW tank top",
+        "value": "$dhw_top"
+       },
+       {
+        "label": "Fresh water",
+        "value": "$fw_hot"
+       },
+       {
+        "label": "Tap flow",
+        "value": "$fw_flow"
+       }
+      ],
+      "status": {
+       "$": "fw_flow",
+       "gt": 0
+      },
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_water",
+     "type": "tile",
+     "x": 1020,
+     "y": 30,
+     "props": {
+      "tab": "water",
+      "rows": [
+       {
+        "label": "Mains flow",
+        "value": "$water_mains_flow"
+       },
+       {
+        "label": "Today",
+        "value": "$water_today"
+       },
+       {
+        "label": "Meter reading",
+        "value": "$water_reading"
+       }
+      ],
+      "status": {
+       "$": "water_mains_flow",
+       "gt": 0
+      },
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_sources",
+     "type": "tile",
+     "x": 30,
+     "y": 196,
+     "props": {
+      "tab": "heating",
+      "title": "Heat sources",
+      "rows": [
+       {
+        "label": "Oil boiler",
+        "value": "$boiler"
+       },
+       {
+        "label": "Heat pump flow",
+        "value": "$hp_flow"
+       },
+       {
+        "label": "Heat pump COP",
+        "value": "$hp_cop"
+       }
+      ],
+      "status": {
+       "any": [
+        "$burner",
+        "$heat_pump"
+       ]
+      },
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_solar",
+     "type": "tile",
+     "x": 360,
+     "y": 196,
+     "props": {
+      "tab": "heating",
+      "title": "Solar & PV",
+      "rows": [
+       {
+        "label": "Collector",
+        "value": "$collector"
+       },
+       {
+        "label": "PV power",
+        "value": "$pv_power"
+       },
+       {
+        "label": "Heating rod",
+        "value": "$rod_power"
+       }
+      ],
+      "status": "$pump_solar",
+      "w": 300
+     }
+    },
+    {
+     "id": "tile_pressure",
+     "type": "tile",
+     "x": 690,
+     "y": 196,
+     "props": {
+      "tab": "heating",
+      "title": "Pressure",
+      "rows": [
+       {
+        "label": "Heating circuit",
+        "value": "$pressure_heating"
+       },
+       {
+        "label": "Solar circuit",
+        "value": "$pressure_solar"
+       }
+      ],
+      "w": 300
+     }
+    }
+   ],
+   "pipes": []
+  },
+  "heating": {
+   "version": 1,
+   "title": "Heating",
+   "width": 1310,
+   "height": 850,
+   "components": [
+    {
+     "id": "house_solar",
+     "type": "housing",
+     "x": 112,
+     "y": 206,
+     "props": {
+      "w": 256,
+      "h": 158,
+      "label": "Solar station",
+      "labelPos": "bottom"
+     }
+    },
+    {
+     "id": "house_fws",
+     "type": "housing",
+     "x": 158,
+     "y": 440,
+     "props": {
+      "w": 360,
+      "h": 182,
+      "label": "Fresh-water station",
+      "labelPos": "bottom",
+      "labelAlign": "right"
+     }
+    },
+    {
+     "id": "collector",
+     "type": "collector",
+     "x": 20,
+     "y": 20,
+     "more": "collector",
+     "props": {
+      "tTop": "$collector",
+      "tBot": "$buffer_bottom",
+      "sun": {
+       "$": "sun",
+       "scale": 0.01
+      },
+      "flow": "$pump_solar"
+     }
+    },
+    {
+     "id": "pump_solar",
+     "type": "pump",
+     "x": 260,
+     "y": 250,
+     "more": "pump_solar",
+     "props": {
+      "on": "$pump_solar",
+      "speed": {
+       "$": "pump_solar_speed",
+       "scale": 0.01
+      },
+      "dir": "up"
+     }
+    },
+    {
+     "id": "buffer",
+     "type": "tank",
+     "x": 420,
+     "y": 180,
+     "more": "buffer_top",
+     "props": {
+      "w": 150,
+      "h": 300,
+      "label": "800 l Buffer",
+      "sensors": {
+       "top": "$buffer_top",
+       "mid": "$buffer_mid",
+       "bottom": "$buffer_bottom"
+      },
+      "coils": [
+       {
+        "y": 0.6,
+        "turns": 3,
+        "pitch": 16,
+        "t": "$collector",
+        "active": "$pump_solar"
+       }
+      ],
+      "heater": {
+       "power": "$rod_power",
+       "maxPower": 3000,
+       "y": 0.42,
+       "side": "right"
+      }
+     }
+    },
+    {
+     "id": "dhw",
+     "type": "tank",
+     "x": 20,
+     "y": 470,
+     "more": "dhw_top",
+     "props": {
+      "w": 110,
+      "h": 240,
+      "label": "DHW 300 l",
+      "sensors": {
+       "top": "$dhw_top",
+       "bottom": "$dhw_bottom"
+      },
+      "coils": [
+       {
+        "y": 0.55,
+        "turns": 3,
+        "pitch": 15,
+        "side": "right",
+        "t": "$hp_flow",
+        "active": {
+         "all": [
+          "$heat_pump",
+          {
+           "$": "valve_hp",
+           "eq": "dhw"
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "boiler",
+     "type": "boiler",
+     "x": 760,
+     "y": 250,
+     "more": "burner",
+     "props": {
+      "on": "$burner",
+      "flow": "$pump_boiler",
+      "speed": {
+       "$": "pump_boiler_speed",
+       "scale": 0.01
+      },
+      "tFlow": "$boiler",
+      "tRet": {
+       "avg": [
+        "$buffer_mid",
+        "$buffer_bottom"
+       ]
+      },
+      "side": "left",
+      "fuel": "oil",
+      "label": "Oil boiler 14 kW"
+     }
+    },
+    {
+     "id": "pump_boiler",
+     "type": "pump",
+     "x": 660,
+     "y": 230,
+     "more": "pump_boiler",
+     "props": {
+      "on": "$pump_boiler",
+      "speed": {
+       "$": "pump_boiler_speed",
+       "scale": 0.01
+      },
+      "dir": "left"
+     }
+    },
+    {
+     "id": "heatpump",
+     "type": "heatpump",
+     "x": 1000,
+     "y": 560,
+     "more": "heat_pump",
+     "props": {
+      "mode": {
+       "$": "heat_pump",
+       "map": {
+        "true": "heat",
+        "false": "off"
+       }
+      },
+      "cop": "$hp_cop",
+      "tFlow": "$hp_flow",
+      "tRet": "$hp_return",
+      "tOut": "$outdoor"
+     }
+    },
+    {
+     "id": "valve_hp",
+     "type": "valve3",
+     "x": 840,
+     "y": 520,
+     "more": "valve_hp",
+     "props": {
+      "path": {
+       "$": "valve_hp",
+       "map": {
+        "buffer": "A",
+        "dhw": "B"
+       }
+      },
+      "color": {
+       "tc": "$hp_flow"
+      }
+     }
+    },
+    {
+     "id": "mixer",
+     "type": "mixer",
+     "x": 760,
+     "y": 40,
+     "more": "mixer",
+     "props": {
+      "pos": {
+       "$": "mixer",
+       "scale": 0.01
+      },
+      "tA": "$buffer_top",
+      "tB": "$return"
+     }
+    },
+    {
+     "id": "pump_heating",
+     "type": "pump",
+     "x": 900,
+     "y": 136,
+     "more": "pump_heating",
+     "props": {
+      "on": "$pump_heating",
+      "speed": {
+       "$": "pump_heating_speed",
+       "scale": 0.01
+      },
+      "dir": "right"
+     }
+    },
+    {
+     "id": "radiator",
+     "type": "radiator",
+     "x": 1080,
+     "y": 140,
+     "more": "flow",
+     "props": {
+      "tIn": "$flow",
+      "tOut": "$return",
+      "flow": "$pump_heating"
+     }
+    },
+    {
+     "id": "pv",
+     "type": "pv",
+     "x": 1070,
+     "y": 300,
+     "more": "pv_power",
+     "props": {
+      "power": "$pv_power",
+      "sun": {
+       "$": "sun",
+       "scale": 0.01
+      }
+     }
+    },
+    {
+     "id": "b_out",
+     "type": "badge",
+     "x": 1170,
+     "y": 10,
+     "more": "outdoor",
+     "props": {
+      "t": "$outdoor",
+      "name": "Outdoor"
+     }
+    },
+    {
+     "id": "mag_solar",
+     "type": "vessel",
+     "x": 123,
+     "y": 226,
+     "more": "pressure_solar",
+     "props": {
+      "label": "25 l",
+      "color": "white",
+      "p": "$pressure_solar",
+      "min": 2.5,
+      "max": 4.5,
+      "relief": 6,
+      "scaleMax": 8
+     }
+    },
+    {
+     "id": "mag_heating",
+     "type": "vessel",
+     "x": 548,
+     "y": 556,
+     "more": "pressure_heating",
+     "props": {
+      "label": "35 l",
+      "p": "$pressure_heating",
+      "min": 1,
+      "max": 2.5,
+      "relief": 3,
+      "scaleMax": 4
+     }
+    },
+    {
+     "id": "fws",
+     "type": "hx",
+     "x": 250,
+     "y": 470,
+     "more": "fw_flow",
+     "props": {
+      "mirror": true,
+      "label": "Fresh water",
+      "primary": {
+       "$": "fw_pump_speed",
+       "gt": 0
+      },
+      "secondary": {
+       "any": [
+        {
+         "$": "fw_flow",
+         "gt": 0
+        },
+        "$pump_circ"
+       ]
+      },
+      "tPin": "$buffer_top",
+      "tPout": "$fw_return",
+      "tSin": "$fw_cold",
+      "tSout": "$fw_hot",
+      "speedP": {
+       "$": "fw_pump_speed",
+       "scale": 0.01
+      }
+     }
+    },
+    {
+     "id": "pump_fw",
+     "type": "pump",
+     "x": 430,
+     "y": 489,
+     "more": "fw_pump_speed",
+     "props": {
+      "on": {
+       "$": "fw_pump_speed",
+       "gt": 0
+      },
+      "speed": {
+       "$": "fw_pump_speed",
+       "scale": 0.01
+      },
+      "dir": "up"
+     }
+    },
+    {
+     "id": "pump_circ",
+     "type": "pump",
+     "x": 165,
+     "y": 480,
+     "more": "pump_circ",
+     "props": {
+      "on": "$pump_circ",
+      "dir": "down"
+     }
+    },
+    {
+     "id": "tap",
+     "type": "tap",
+     "x": 100,
+     "y": 400,
+     "more": "fw_flow",
+     "props": {
+      "flow": "$fw_flow",
+      "t": "$fw_hot",
+      "mirror": true
+     }
+    },
+    {
+     "id": "tee_solar",
+     "type": "junction",
+     "x": 300,
+     "y": 380
+    },
+    {
+     "id": "tee_radiator",
+     "type": "junction",
+     "x": 1290,
+     "y": 226
+    },
+    {
+     "id": "tee_hp_return",
+     "type": "junction",
+     "x": 680,
+     "y": 800
+    },
+    {
+     "id": "tee_vessel",
+     "type": "junction",
+     "x": 525,
+     "y": 720
+    },
+    {
+     "id": "tee_fw_hot",
+     "type": "junction",
+     "x": 205,
+     "y": 430
+    },
+    {
+     "id": "tee_fw_cold",
+     "type": "junction",
+     "x": 236,
+     "y": 585
+    },
+    {
+     "id": "gate_mains",
+     "type": "gate",
+     "x": 250,
+     "y": 650,
+     "more": "fw_cold",
+     "props": {
+      "tab": "water",
+      "label": "Cold water",
+      "t": "$fw_cold",
+      "kind": "water",
+      "dir": "right"
+     }
+    }
+   ],
+   "pipes": [
+    {
+     "from": "collector.out",
+     "to": "buffer.coil1.in",
+     "via": [
+      [
+       340,
+       56
+      ]
+     ],
+     "t": "$collector",
+     "active": "$pump_solar",
+     "speed": {
+      "$": "pump_solar_speed",
+      "scale": 0.01
+     }
+    },
+    {
+     "from": "buffer.coil1.out",
+     "to": "tee_solar.port",
+     "t": "$buffer_bottom",
+     "active": "$pump_solar"
+    },
+    {
+     "from": "tee_solar.port",
+     "to": "pump_solar.in",
+     "t": "$buffer_bottom",
+     "active": "$pump_solar"
+    },
+    {
+     "from": "pump_solar.out",
+     "to": "collector.in",
+     "t": "$buffer_bottom",
+     "active": "$pump_solar"
+    },
+    {
+     "from": "boiler.flow",
+     "to": "pump_boiler.in",
+     "t": "$boiler",
+     "active": "$pump_boiler"
+    },
+    {
+     "from": "pump_boiler.out",
+     "to": "buffer.right@0.266666666667",
+     "t": "$boiler",
+     "active": "$pump_boiler"
+    },
+    {
+     "from": "buffer.right@0.72",
+     "to": "boiler.return",
+     "t": {
+      "avg": [
+       "$buffer_mid",
+       "$buffer_bottom"
+      ]
+     },
+     "active": "$pump_boiler"
+    },
+    {
+     "from": "buffer.top@0.5",
+     "to": "mixer.A",
+     "t": "$buffer_top",
+     "active": {
+      "all": [
+       "$pump_heating",
+       {
+        "$": "mixer",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "mixer.AB",
+     "to": "pump_heating.in",
+     "t": "$flow",
+     "active": "$pump_heating"
+    },
+    {
+     "from": "pump_heating.out",
+     "to": "radiator.in",
+     "t": "$flow",
+     "active": "$pump_heating"
+    },
+    {
+     "from": "radiator.out",
+     "to": "tee_radiator.port",
+     "t": "$return",
+     "active": "$pump_heating"
+    },
+    {
+     "from": "tee_radiator.port",
+     "to": "mixer.B",
+     "t": "$return",
+     "active": {
+      "all": [
+       "$pump_heating",
+       {
+        "$": "mixer",
+        "lt": 100
+       }
+      ]
+     }
+    },
+    {
+     "from": "heatpump.flow",
+     "to": "valve_hp.AB",
+     "t": "$hp_flow",
+     "active": "$heat_pump"
+    },
+    {
+     "from": "valve_hp.A",
+     "to": "buffer.right@0.366666666667",
+     "via": [
+      [
+       700,
+       570
+      ]
+     ],
+     "t": "$hp_flow",
+     "active": {
+      "all": [
+       "$heat_pump",
+       {
+        "$": "valve_hp",
+        "eq": "buffer"
+       }
+      ]
+     }
+    },
+    {
+     "from": "buffer.right@0.633333333333",
+     "to": "tee_hp_return.port",
+     "t": "$hp_return",
+     "active": {
+      "all": [
+       "$heat_pump",
+       {
+        "$": "valve_hp",
+        "eq": "buffer"
+       }
+      ]
+     }
+    },
+    {
+     "from": "valve_hp.B",
+     "to": "dhw.coil1.in",
+     "via": [
+      [
+       960,
+       780
+      ],
+      [
+       220,
+       780
+      ]
+     ],
+     "t": "$hp_flow",
+     "active": {
+      "all": [
+       "$heat_pump",
+       {
+        "$": "valve_hp",
+        "eq": "dhw"
+       }
+      ]
+     }
+    },
+    {
+     "from": "dhw.coil1.out",
+     "to": "tee_hp_return.port",
+     "via": [
+      [
+       190,
+       800
+      ]
+     ],
+     "t": "$hp_return",
+     "active": {
+      "all": [
+       "$heat_pump",
+       {
+        "$": "valve_hp",
+        "eq": "dhw"
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_hp_return.port",
+     "to": "heatpump.return",
+     "via": [
+      [
+       990,
+       800
+      ]
+     ],
+     "t": "$hp_return",
+     "active": "$heat_pump"
+    },
+    {
+     "from": "pv.out",
+     "to": "heatpump.power",
+     "kind": "wire",
+     "active": "$heat_pump",
+     "pv": {
+      "$": "hp_pv_share",
+      "scale": 0.01
+     }
+    },
+    {
+     "from": "tee_radiator.port",
+     "to": "tee_vessel.port",
+     "via": [
+      [
+       1290,
+       830
+      ]
+     ],
+     "t": "$return",
+     "active": {
+      "all": [
+       "$pump_heating",
+       {
+        "$": "mixer",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_vessel.port",
+     "to": "buffer.bottom@0.5",
+     "t": "$return",
+     "active": {
+      "all": [
+       "$pump_heating",
+       {
+        "$": "mixer",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_solar.port",
+     "to": "mag_solar.port",
+     "t": "$buffer_bottom",
+     "active": false
+    },
+    {
+     "from": "tee_vessel.port",
+     "to": "mag_heating.port",
+     "t": "$return",
+     "active": false
+    },
+    {
+     "from": "buffer.left@0.3",
+     "to": "fws.primaryIn",
+     "via": [
+      [
+       425,
+       280
+      ]
+     ],
+     "t": "$buffer_top",
+     "active": {
+      "$": "fw_pump_speed",
+      "gt": 0
+     },
+     "speed": {
+      "$": "fw_pump_speed",
+      "scale": 0.01
+     }
+    },
+    {
+     "from": "fws.primaryOut",
+     "to": "pump_fw.in",
+     "t": "$fw_return",
+     "active": {
+      "$": "fw_pump_speed",
+      "gt": 0
+     },
+     "speed": {
+      "$": "fw_pump_speed",
+      "scale": 0.01
+     }
+    },
+    {
+     "from": "pump_fw.out",
+     "to": "buffer.bottom@0.133333333333",
+     "t": "$fw_return",
+     "active": {
+      "$": "fw_pump_speed",
+      "gt": 0
+     },
+     "speed": {
+      "$": "fw_pump_speed",
+      "scale": 0.01
+     }
+    },
+    {
+     "from": "pv.aux",
+     "to": "buffer.heater",
+     "via": [
+      [
+       640,
+       485
+      ]
+     ],
+     "kind": "wire",
+     "active": {
+      "$": "rod_power",
+      "gt": 20
+     },
+     "speed": {
+      "$": "rod_power",
+      "scale": 0.0005
+     },
+     "pv": 1
+    },
+    {
+     "from": "fws.secondaryOut",
+     "to": "tee_fw_hot.port",
+     "via": [
+      [
+       242,
+       430
+      ]
+     ],
+     "t": "$fw_hot",
+     "active": {
+      "any": [
+       {
+        "$": "fw_flow",
+        "gt": 0
+       },
+       "$pump_circ"
+      ]
+     }
+    },
+    {
+     "from": "tee_fw_hot.port",
+     "to": "tap.in",
+     "t": "$fw_hot",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_fw_hot.port",
+     "to": "pump_circ.in",
+     "t": "$fw_circ",
+     "active": "$pump_circ"
+    },
+    {
+     "from": "pump_circ.out",
+     "to": "tee_fw_cold.port",
+     "t": "$fw_circ",
+     "active": "$pump_circ"
+    },
+    {
+     "from": "gate_mains.port",
+     "to": "tee_fw_cold.port",
+     "kind": "water",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_fw_cold.port",
+     "to": "fws.secondaryIn",
+     "t": "$fw_cold",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    }
+   ],
+   "chips": [
+    [
+     "pressure_heating",
+     "Pressure"
+    ],
+    [
+     "pump_solar",
+     "Solar pump"
+    ],
+    [
+     "burner",
+     "Oil burner"
+    ],
+    [
+     "pump_boiler",
+     "Boiler pump"
+    ],
+    [
+     "heat_pump",
+     "Heat pump"
+    ],
+    [
+     "pv_power",
+     "PV"
+    ],
+    [
+     "valve_hp",
+     "HP valve"
+    ],
+    [
+     "mixer",
+     "Mixer"
+    ],
+    [
+     "pump_heating",
+     "Heating pump"
+    ],
+    [
+     "rod_power",
+     "Heating rod"
+    ],
+    [
+     "fw_flow",
+     "Hot water tap"
+    ],
+    [
+     "pump_circ",
+     "Circulation"
+    ]
+   ]
+  },
+  "water": {
+   "version": 1,
+   "title": "Water",
+   "width": 920,
+   "height": 430,
+   "components": [
+    {
+     "id": "house_water",
+     "type": "housing",
+     "x": 28,
+     "y": 100,
+     "props": {
+      "w": 865,
+      "h": 275,
+      "label": "Domestic cold water"
+     }
+    },
+    {
+     "id": "water_mains",
+     "type": "watersource",
+     "x": 44,
+     "y": 125,
+     "props": {
+      "kind": "mains",
+      "t": "$fw_cold",
+      "active": {
+       "$": "water_mains_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_well",
+     "type": "watersource",
+     "x": 44,
+     "y": 265,
+     "props": {
+      "kind": "well",
+      "level": 2.8,
+      "pumpOn": {
+       "$": "water_well_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_mains_valve",
+     "type": "valve2",
+     "x": 218,
+     "y": 136,
+     "more": "water_mains_open",
+     "props": {
+      "open": "$water_mains_open",
+      "color": "#79c9f3",
+      "motor": false
+     }
+    },
+    {
+     "id": "water_well_valve",
+     "type": "valve2",
+     "x": 218,
+     "y": 238,
+     "more": "water_well_open",
+     "props": {
+      "open": "$water_well_open",
+      "color": "#79c9f3",
+      "motor": false
+     }
+    },
+    {
+     "id": "water_check",
+     "type": "checkvalve",
+     "x": 566,
+     "y": 146,
+     "props": {
+      "active": {
+       "$": "water_mains_flow",
+       "gt": 0
+      }
+     }
+    },
+    {
+     "id": "water_meter",
+     "type": "meter",
+     "label": "Mains water meter",
+     "x": 336,
+     "y": 128,
+     "props": {
+      "reading": "$water_reading",
+      "flow": "$water_mains_flow",
+      "today": "$water_today",
+      "showToday": true
+     }
+    },
+    {
+     "id": "tee_water",
+     "type": "junction",
+     "x": 691,
+     "y": 232
+    },
+    {
+     "id": "tee_cold_feed",
+     "type": "junction",
+     "x": 761,
+     "y": 232
+    },
+    {
+     "id": "cold_tap",
+     "type": "tap",
+     "label": "Cold tap",
+     "x": 805,
+     "y": 202,
+     "props": {
+      "flow": "$water_cold_flow",
+      "t": "$fw_cold"
+     }
+    },
+    {
+     "id": "gate_fws",
+     "type": "gate",
+     "x": 676,
+     "y": 20,
+     "more": "fw_cold",
+     "props": {
+      "tab": "heating",
+      "label": "Fresh-water station",
+      "t": "$fw_cold",
+      "kind": "water",
+      "dir": "up",
+      "w": 170
+     }
+    }
+   ],
+   "pipes": [
+    {
+     "from": "water_mains.out",
+     "to": "water_mains_valve.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_mains_valve.out",
+     "to": "water_meter.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_meter.out",
+     "to": "water_check.in",
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_check.out",
+     "to": "tee_water.port",
+     "via": [
+      [
+       691,
+       186
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "$": "water_mains_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_well.out",
+     "to": "water_well_valve.in",
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_well_valve.out",
+     "to": "tee_water.port",
+     "via": [
+      [
+       691,
+       288
+      ]
+     ],
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_water.port",
+     "to": "tee_cold_feed.port",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_mains_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_well_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "tee_cold_feed.port",
+     "to": "cold_tap.in",
+     "kind": "water",
+     "active": {
+      "$": "water_cold_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "tee_cold_feed.port",
+     "to": "gate_fws.port",
+     "kind": "water",
+     "active": {
+      "$": "fw_flow",
+      "gt": 0
+     }
+    }
+   ],
+   "chips": [
+    [
+     "water_mains_flow",
+     "Mains flow"
+    ],
+    [
+     "water_today",
+     "Water today"
+    ],
+    [
+     "water_mains_open",
+     "Mains valve"
+    ],
+    [
+     "water_well_open",
+     "Well valve"
+    ]
+   ]
+  }
+ }
+}

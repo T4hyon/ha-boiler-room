@@ -1,0 +1,255 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+// The real <heating-panel> element with a minimal shadow-root fixture: tabs, addresses,
+// breadcrumb, gates and tiles, and the settings window.
+let HeatingPanel;
+globalThis.HTMLElement = class {
+  attachShadow() {
+    const nodes = new Map();
+    this.shadowRoot = {
+      addEventListener() {},
+      querySelectorAll: () => [],
+      getElementById(id) {
+        if (!nodes.has(id)) {
+          nodes.set(id, {
+            hidden: true, innerHTML: '', textContent: '', value: '', style: {}, focus() {}, setSelectionRange() {},
+            getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
+          });
+        }
+        return nodes.get(id);
+      },
+    };
+  }
+};
+globalThis.customElements = { get: () => undefined, define: (_, cls) => { HeatingPanel = cls; } };
+globalThis.requestAnimationFrame = () => 1;
+// Browser history and HA's router, as far as the panel uses them.
+const pushed = [], fired = [];
+globalThis.history = { state: null, pushState(state, _title, url) { this.state = state; pushed.push([state, url]); }, go(n) { pushed.push(['go', n]); } };
+globalThis.window = { dispatchEvent: (e) => fired.push(e.type) };
+globalThis.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } };
+require('../src/components.js');
+require('../src/panel-core.js');
+
+const drawing = (title, components) => ({ version: 1, title, width: 400, height: 300, components, pipes: [] });
+const project = () => ({
+  version: 1, home: 'home',
+  tabs: [{ id: 'home', title: 'Home', drawing: 'overview' }, { id: 'central', title: 'Central station', icon: 'mdi:fire', drawing: 'plant' }],
+  drawings: {
+    overview: drawing('Overview', [{ id: 'tile_1', type: 'tile', x: 10, y: 10, props: { tab: 'central', rows: [{ label: 'Flow', value: '$flow' }], status: '$pump' } }]),
+    plant: drawing('Plant', [
+      { id: 'pump', type: 'pump', x: 10, y: 10, props: { on: '$pump' } },
+      { id: 'gate_home', type: 'gate', x: 200, y: 10, props: { tab: 'home', value: '$pressure' } },
+    ]),
+  },
+});
+const states = {
+  'sensor.flow': { state: '122.0', attributes: { unit_of_measurement: '°F' } },
+  'sensor.pressure': { state: '1500', attributes: { unit_of_measurement: 'mbar' } },
+  'switch.pump': { state: 'on', attributes: {} },
+  'sensor.hp': { state: '1.5', attributes: { unit_of_measurement: 'kW' } },
+};
+const bindings = { flow: 'sensor.flow', pressure: 'sensor.pressure', pump: 'switch.pump' };
+const comp = (cid) => ({ dataset: { cid }, classList: { contains: (name) => name === 'comp' } });
+
+function open(cfg = {}, route = { prefix: '/heating', path: '' }) {
+  const panel = new HeatingPanel();
+  panel.hass = { states, user: { is_admin: true }, callWS: async (msg) => { panel.ws = msg; } };
+  panel.route = route;
+  const snapshot = { layout: project(), bindings, ...cfg };
+  panel._setCfg({ project: window.HeatingPanelLib.isProject(snapshot.layout), ...snapshot });
+  panel._render();
+  return panel;
+}
+
+test('a project shows a tab bar; the address picks the tab, the home tab is the default', () => {
+  let panel = open();
+  assert.equal(panel._cur.id, 'home');
+  assert.equal(panel.$('tabs').hidden, false);
+  assert.match(panel.$('tabs').innerHTML, /class="tab active" data-view="home"[^>]*>Home</);
+  assert.match(panel.$('tabs').innerHTML, /data-view="central"[^>]*>Central station</);
+
+  panel = open({}, { prefix: '/heating', path: '/central' });
+  assert.equal(panel._cur.id, 'central');
+  assert.match(panel.$('card').innerHTML, /data-cid="gate_home"/);
+
+  panel = open({}, { prefix: '/heating', path: '/gone' });
+  assert.equal(panel._cur.id, 'home');
+  assert.match(panel.$('banner').innerHTML, /There is no tab "gone"; showing Home\./);
+});
+
+test('a plain layout is one tab without a tab bar', () => {
+  const panel = open({ layout: drawing('x', []) });
+  assert.equal(panel.$('tabs').hidden, true);
+  assert.equal(panel.$('crumbs').hidden, true);
+  assert.equal(panel._cur.id, 'main');
+});
+
+test('a tile opens its tab with a history entry; the breadcrumb leads back', () => {
+  pushed.length = 0; fired.length = 0;
+  const panel = open();
+  assert.match(panel.$('card').innerHTML, /class="comp link" data-cid="tile_1" role="link" tabindex="0" aria-label="Open Central station"/);
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  assert.deepEqual(pushed, [[{ heatingPanelTrail: ['home'] }, '/heating/central']]);
+  assert.deepEqual(fired, ['location-changed']);
+  assert.equal(panel._cur.id, 'central');
+  panel._render();
+  assert.equal(panel.$('crumbs').hidden, false);
+  assert.match(panel.$('crumbs').innerHTML, /data-back="1" title="Back"/);
+  assert.match(panel.$('crumbs').innerHTML, /<button class="crumb" data-back="1">Home<\/button>.*<span class="here">Central station<\/span>/);
+
+  // HA's router answers with the new route; the trail comes from the history entry.
+  panel.route = { prefix: '/heating', path: '/central' };
+  assert.deepEqual(panel._trail, ['home']);
+  panel._onClick({ composedPath: () => [{ dataset: { back: '1' } }] });
+  assert.deepEqual(pushed.at(-1), ['go', -1]);
+  assert.equal(panel._cur.id, 'home');
+  assert.deepEqual(panel._trail, []);
+  history.state = null;
+  panel.route = { prefix: '/heating', path: '' };
+  assert.deepEqual(panel._trail, []);
+
+  // A tab click starts a new trail.
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
+  panel._onClick({ composedPath: () => [{ dataset: { view: 'home' } }] });
+  assert.deepEqual(pushed.at(-1), [{ heatingPanelTrail: [] }, '/heating/home']);
+});
+
+test('the breadcrumb leads back through the history after a dialog replaced the history entry', () => {
+  pushed.length = 0;
+  const panel = open();
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
+  // A more-info dialog replaces the entry's state; when it closes, HA sets the route again.
+  history.state = { dialog: 'ha-more-info-dialog', open: false };
+  panel.route = { prefix: '/heating', path: '/central' };
+  assert.deepEqual(panel._trail, ['home'], 'the same tab keeps its breadcrumb');
+  panel._onClick({ composedPath: () => [{ dataset: { back: '1' } }] });
+  assert.deepEqual(pushed.at(-1), ['go', -1], 'the address goes back with the tab');
+
+  // Another tab without a trail in its history entry has none.
+  panel.route = { prefix: '/heating', path: '' };
+  assert.deepEqual(panel._trail, []);
+});
+
+test('a crumb back to the tab on screen clears the breadcrumb although HA keeps the route', () => {
+  pushed.length = 0;
+  const panel = open({}, { prefix: '/heating', path: '/central' });
+  panel._onClick({ composedPath: () => [comp('gate_home')] });
+  panel.route = { prefix: '/heating', path: '/home' };
+  panel._render();
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  panel.route = { prefix: '/heating', path: '/central' };
+  panel._render();
+  assert.deepEqual(panel._trail, ['central', 'home']);
+  assert.match(panel.$('crumbs').innerHTML, /data-back="2">Central station<\/button>/);
+  // The first crumb goes two entries back to /heating/central: the same address, so HA
+  // does not set the route again.
+  panel._onClick({ composedPath: () => [{ dataset: { back: '2' } }] });
+  assert.deepEqual(pushed.at(-1), ['go', -2]);
+  history.state = { heatingPanelTrail: [] };
+  panel._render();
+  assert.equal(panel._cur.id, 'central');
+  assert.deepEqual(panel._trail, []);
+  assert.equal(panel.$('crumbs').hidden, true);
+});
+
+test('gates and tiles show the target tab and live values in display units', () => {
+  const panel = open({ units: { temp: 'C', pressure: 'bar' } }, { prefix: '/heating', path: '/central' });
+  const gate = panel._props(panel._drawing.components[1]);
+  assert.deepEqual([gate.target, gate.link, gate.value, gate.unit], ['Home', true, 1.5, 'bar']);
+  assert.match(panel.$('card').innerHTML, />1\.50 bar</);
+  panel._go('home');
+  const tile = panel._props(panel._drawing.components[0]);
+  assert.equal(tile.rows[0].unit, '°C', 'a °F sensor is converted to °C internally');
+  assert.ok(Math.abs(tile.rows[0].value - 50) < 1e-9);
+  assert.equal(tile.status, true);
+});
+
+test('an explicit unit the panel converts shows the bound value in the display units', () => {
+  const L = project();
+  L.drawings.overview.components[0].props.rows = [
+    { label: 'Heat pump', value: '$hp', unit: 'kW' },
+    { label: 'Flow', value: '$flow', unit: '°F' },
+    { label: 'Pressure', value: '$pressure', unit: 'mbar' },
+    { label: 'Fixed', value: 2.5, unit: 'kW' },
+  ];
+  L.drawings.plant.components[1].props.unit = 'mbar';
+  const panel = open({ layout: L, bindings: { ...bindings, hp: 'sensor.hp' }, units: { temp: 'C', pressure: 'bar' } });
+  const rows = panel._props(panel._drawing.components[0]).rows;
+  assert.deepEqual(rows.map((r) => [r.value, r.unit]), [[1500, 'W'], [50, '°C'], [1.5, 'bar'], [2.5, 'kW']]);
+  assert.match(panel.$('card').innerHTML, />1\.50 kW</);
+  assert.match(panel.$('card').innerHTML, />50\.0°C</);
+  assert.match(panel.$('card').innerHTML, />1\.50 bar</);
+  assert.match(panel.$('card').innerHTML, />2\.5 kW</, 'a fixed value keeps its unit');
+  panel._go('central');
+  const gate = panel._props(panel._drawing.components[1]);
+  assert.deepEqual([gate.value, gate.unit], [1.5, 'bar']);
+});
+
+test('the settings turn tabs, gates and tiles off; a click then shows values instead', async () => {
+  const panel = open({ settings: { tabs: false, gates: true, tiles: false }, read_only: true });
+  assert.equal(panel.$('tabs').hidden, true);
+  assert.doesNotMatch(panel.$('card').innerHTML, /comp link/);
+  panel._onClick({ clientX: 5, clientY: 5, composedPath: () => [comp('tile_1')] });
+  assert.equal(panel._cur.id, 'home');
+  assert.equal(panel.$('pop').hidden, false);
+
+  // Without tabs, other tabs show "Home › tab" so there is always a way back.
+  panel._go('central');
+  panel._render();
+  assert.match(panel.$('crumbs').innerHTML, /<button class="crumb" data-view="home">Home<\/button>/);
+
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.equal(panel.$('dlg').hidden, false);
+  assert.match(panel.$('dlg').innerHTML, /data-setting="tabs"/);
+  panel._onClick({ composedPath: () => [{ dataset: { setting: 'tabs' } }] });
+  await new Promise(setImmediate);
+  assert.deepEqual(panel.ws, { type: 'heating_panel/set_settings', tabs: true });
+  assert.equal(panel._settings.tabs, true, 'shown at once, before the integration answers');
+});
+
+test('for a plain layout the settings window explains that tabs need a project, without switches', () => {
+  const panel = open({ layout: drawing('x', []), layout_file: 'heating_panel/layout.json' });
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.equal(panel.$('dlg').hidden, false);
+  assert.doesNotMatch(panel.$('dlg').innerHTML, /data-setting=|data-action="create-project"/);
+  assert.match(panel.$('dlg').innerHTML, /<code>heating_panel\/layout\.json<\/code> is one drawing, shown as one tab\. Tabs, gates and tiles need a project/);
+  assert.match(panel.$('dlg').innerHTML, /<b>\+ Tab<\/b> turns the layout into a project/);
+});
+
+test('setup mode and the settings window say when panel.json hides the layout file', () => {
+  const panel = open({ layout_file: 'heating_panel/panel.json', ignored_layout_file: 'heating_panel/layout.json' });
+  const notice = /<code>heating_panel\/layout\.json<\/code> is not shown: <code>heating_panel\/panel\.json<\/code> exists, and the panel reads that instead\. To show the layout file, remove <code>panel\.json<\/code>/;
+  assert.doesNotMatch(panel.$('banner').innerHTML, notice, 'not on the everyday view');
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.match(panel.$('banner').innerHTML, notice);
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'done' } }] });
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.match(panel.$('dlg').innerHTML, notice);
+
+  const plain = open();
+  plain._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.doesNotMatch(plain.$('dlg').innerHTML, /is not shown/);
+
+  // A panel.json that does not parse is still the project the integration reads.
+  const broken = open({ layout: null, project: true, layout_file: 'heating_panel/panel.json', ignored_layout_file: 'heating_panel/layout.json',
+    errors: ['heating_panel/panel.json is not valid JSON: Expecting value (line 1, column 1).'] });
+  broken._onClick({ composedPath: () => [{ dataset: { action: 'settings' } }] });
+  assert.match(broken.$('dlg').innerHTML, notice);
+  assert.match(broken.$('dlg').innerHTML, /Saved in <code>panel\.json<\/code> for all users\./);
+  assert.doesNotMatch(broken.$('dlg').innerHTML, /is one drawing, shown as one tab/);
+});
+
+test('setup mode: one slot list for all tabs; a slot names the drawings that use it', () => {
+  const panel = open();
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  assert.match(panel.$('side').innerHTML, /data-pick="pressure"/, 'slots of other tabs are listed too');
+  assert.equal(panel._usedBy(panel._slots.get('pump')), 'Used by Overview: tile_1; Plant: pump');
+  panel._onClick({ composedPath: () => [comp('tile_1')] });
+  assert.equal(panel._cur.id, 'home', 'in setup mode a tile selects instead of navigating');
+  assert.match(panel.$('side').innerHTML, /tile_1 · tile/);
+});
