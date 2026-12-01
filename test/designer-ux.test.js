@@ -16,6 +16,9 @@ const heating = demo.drawings.heating;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const onGrid = (v, g = 10) => Math.abs(v / g - Math.round(v / g)) < 1e-6;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
+// Off-grid fractions are rounded to the precision (3 places): within half a unit of the last place.
+const nearRounded = (a, b, span) => Math.abs(a - b) <= span * 0.0005 + 1e-9;
+const places = (f) => (String(f).split('.')[1] || '').length;
 
 test('palette sections list every part once, in flow order, with clear labels', () => {
   assert.deepEqual(D.PALETTE_GROUPS.map((g) => [g.title, g.types]), [
@@ -162,7 +165,8 @@ test('stepping coil fields moves the coil ports along grid lines; Alt/pixel move
   ed.stepProp('dhw', ['coils', 0, 'turns'], -1);
   assert.equal(ed.getProp('dhw', 'coils.0.turns'), 2);
   ed.stepProp('dhw', 'coils.0.y', 1, { pixel: true });
-  assert.ok(near(port('coil1.in'), 621));
+  assert.ok(nearRounded(port('coil1.in'), 621, 240), 'a pixel step lands off the grid, rounded to the precision');
+  assert.ok(places(ed.getProp('dhw', 'coils.0.y')) <= 3);
   ed.stepProp('dhw', 'coils.0.y', -1);
   assert.ok(near(port('coil1.in'), 620), 'a grid step from off the grid lands on the nearest line');
   ed.stepProp('dhw', 'coils.0.y', 1, { grid: 20, from: 0.5 });
@@ -200,8 +204,8 @@ test('tank heater height and pipe ends on tank sides step on the grid', () => {
   ed.stepSideEnd(i, 'to', 1);
   assert.ok(near(ed.resolveRef(ed.pipes[i].to).point[1], 210));
   ed.stepSideEnd(i, 'to', -1, { pixel: true });
-  assert.ok(near(ed.resolveRef(ed.pipes[i].to).point[1], 209));
-  assert.ok(/^tank_1\.right@0\.\d+$/.test(ed.pipes[i].to));
+  assert.ok(nearRounded(ed.resolveRef(ed.pipes[i].to).point[1], 209, 300));
+  assert.ok(/^tank_1\.right@0\.\d{1,3}$/.test(ed.pipes[i].to), 'off the grid: rounded to the precision');
   assert.equal(ed.setSideEnd(i, 'to', 0.5), true);
   assert.equal(ed.pipes[i].to, `${tank}.right@0.5`);
 
@@ -251,7 +255,8 @@ test('dragging a sensor stores sensorPos on the grid and survives export and imp
 
   assert.ok(near(190 + 300 * ed.dragSensor('buffer', 'mid', 5000), 490), 'kept inside the body');
   assert.equal(ed.dragSensor('buffer', 'mid', -50), 0);
-  assert.ok(near(190 + 300 * ed.dragSensor('buffer', 'mid', 333.3, { snap: false }), 333.3), 'snap off = exact');
+  const free = ed.dragSensor('buffer', 'mid', 333.3, { snap: false });
+  assert.ok(nearRounded(190 + 300 * free, 333.3, 300) && places(free) <= 3, 'snap off = free height, rounded to the precision');
   assert.equal(ed.dragSensor('pump_solar', 'top', 200), null);
 
   ed.stepProp('buffer', 'sensorPos.bottom', 1); // default 0.82 = 436 -> 440
@@ -262,4 +267,150 @@ test('dragging a sensor stores sensorPos on the grid and survives export and imp
   assert.equal(ed.getProp('buffer', 'sensorPos'), undefined, 'an empty sensorPos is removed');
   while (ed.undo());
   assert.deepEqual(JSON.parse(ed.exportText()), demo);
+});
+
+test('tank handles cover the coils, the heating rod and the sensors', () => {
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100); // body x 130, y 110, 150 × 300
+  ed.setProp(id, 'coils', [{ side: 'left' }, { side: 'right', y: 0.7, turns: 2, pitch: 20 }]);
+  ed.setProp(id, 'heater', { power: '$rod', side: 'right' });
+  const hs = D.tankHandles(ed.component(id));
+  assert.deepEqual(hs.map((h) => [h.kind, h.key, h.side]), [
+    ['coil', 'coil1', 'left'], ['coil', 'coil2', 'right'], ['heater', 'heater', 'right'],
+    ['sensor', 'top', undefined], ['sensor', 'bottom', undefined],
+  ], 'drawn bottom to top: coils, rod, sensors');
+  const [c1, c2, rod] = hs;
+  assert.deepEqual(c1.path, ['coils', 0, 'y']);
+  assert.ok(near(c1.anchor, 110 + 300 * 0.3) && c1.extent === 2 * 15, 'defaults of the first of two coils');
+  assert.ok(near(c2.anchor, 320) && c2.extent === 40);
+  assert.ok(c2.x + c2.w > 130 + 150 && c2.x < 130 + 150 / 2, 'a right coil reaches over the right edge');
+  assert.ok(near(rod.anchor, 110 + 300 * 0.42) && rod.x + rod.w > 280, 'the rod and its flange on the right');
+  assert.deepEqual(D.tankHandles({ id: 'p', type: 'pump', x: 0, y: 0 }), []);
+  ed.setProp(id, ['coils', 0, 'side'], 'top');
+  assert.equal(D.tankHandles(ed.component(id)).filter((h) => h.kind === 'coil').length, 1, 'invalid coils have no handle');
+});
+
+test('dragging a coil or the heating rod moves it on the grid and across sides', () => {
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100); // body y 110..410
+  ed.setProp(id, 'coils', [{ side: 'left', turns: 3, pitch: 20 }]);
+  ed.setProp(id, 'heater', { power: '$rod' });
+  const port = (name) => ed.resolveRef(`${id}.${name}`).point;
+  const undo0 = ed.undoStack.length;
+  ed.beginGesture();
+  ed.dragTankPart(id, 'coil1', 200);
+  const r = ed.dragTankPart(id, 'coil1', 233);
+  ed.endGesture();
+  assert.equal(ed.undoStack.length, undo0 + 1, 'one drag is one undo step');
+  assert.deepEqual(r, { f: Number((120 / 300).toFixed(12)), side: 'left' });
+  assert.ok(near(port('coil1.in')[1], 230) && near(port('coil1.out')[1], 290), 'ports on grid lines');
+  assert.ok(near(110 + 300 * ed.dragTankPart(id, 'coil1', 5000).f, 410 - 60), 'all turns stay inside the body');
+  assert.equal(ed.dragTankPart(id, 'coil1', -100).f, 0);
+  // across the centre line: the other side
+  const right = ed.dragTankPart(id, 'coil1', 250, { x: 270 });
+  assert.equal(right.side, 'right');
+  assert.equal(ed.getProp(id, 'coils.0.side'), 'right');
+  assert.ok(port('coil1.in')[0] > 200);
+  assert.equal(ed.getProp(id, 'coils.0.turns'), 3, 'other coil fields are kept');
+  const rod = ed.dragTankPart(id, 'heater', 301, { x: 400 });
+  assert.deepEqual(port('heater')[1], 300);
+  assert.equal(rod.side, 'right');
+  assert.equal(ed.getProp(id, 'heater.power'), '$rod');
+  assert.equal(ed.dragTankPart(id, 'heater', 301, { x: 400 }).side, 'right', 'no change, no edit');
+  assert.equal(ed.dragTankPart(id, 'coil9', 200), null);
+  assert.deepEqual(ed.dragTankPart(id, 'top', 263), { f: 0.5 }, 'sensors go through dragSensor');
+  assert.deepEqual(ed.validate().filter((m) => m.level === 'error'), []);
+});
+
+test('precision rounds off-grid fractions; grid positions stay exact', () => {
+  assert.equal(D.PRECISION, 3);
+  assert.equal(D.roundFraction(1 / 3, 3), 0.333);
+  assert.equal(D.roundFraction(1 / 3), 0.333333333333);
+  assert.equal(D.roundFraction(0.5, 0), 1);
+  assert.equal(D.roundFraction(1.5, 2), 1);
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100); // body y 110..410, height 300
+  ed.setProp(id, 'coils', [{ side: 'left' }]);
+  // grid drag: the exact fraction of the grid line
+  assert.equal(ed.dragTankPart(id, 'coil1', 211).f, 0.333333333333);
+  assert.ok(near(ed.resolveRef(`${id}.coil1.in`).point[1], 210));
+  // snap off: rounded to the editor's precision
+  ed.precision = 2;
+  assert.equal(ed.dragTankPart(id, 'coil1', 211, { snap: false }).f, 0.34);
+  ed.precision = 3;
+  assert.equal(ed.dragSensor(id, 'top', 211, { snap: false }), 0.337);
+  // pixel steps round; repeated steps still move every time
+  ed.setProp(id, ['coils', 0, 'y'], 0.333333333333);
+  const seen = [];
+  for (let k = 0; k < 5; k++) seen.push(ed.stepProp(id, 'coils.0.y', 1, { pixel: true }));
+  assert.ok(seen.every((f, k) => places(f) <= 3 && f > (k ? seen[k - 1] : 0.3333)), seen.join());
+  ed.precision = 1;
+  const a = ed.stepProp(id, 'coils.0.y', 1, { pixel: true }), b = ed.stepProp(id, 'coils.0.y', 1, { pixel: true });
+  assert.ok(places(a) <= 1 && b > a, 'a coarse precision skips to the next rounded value');
+  // a typed value stays as typed
+  ed.setProp(id, ['coils', 0, 'y'], 0.12345);
+  assert.equal(ed.getProp(id, 'coils.0.y'), 0.12345);
+  // tank side drops: exact on the grid, rounded with snap off (grid 1)
+  ed.precision = 3;
+  const t = ed.component(id);
+  assert.equal(ed.tankSideRef(t, [131, 211]), `${id}.left@0.333333333333`);
+  ed.grid = 1;
+  assert.equal(ed.tankSideRef(t, [131, 211]), `${id}.left@0.337`);
+});
+
+test('a straight up or down drag keeps a coil or the heating rod on its side', () => {
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100); // body x 130..280 (centre 205), y 110..410
+  ed.setProp(id, 'coils', [{ side: 'left', turns: 2, pitch: 20 }]);
+  ed.setProp(id, 'heater', { power: '$rod', side: 'right' });
+  // the designer's drag: the part's anchor and side edge move with the pointer from the grab
+  const grab = (key) => {
+    const h = D.tankHandles(ed.component(id)).find((q) => q.key === key);
+    return (dx, dy) => ed.dragTankPart(id, key, h.anchor + dy, { x: h.edge + dx });
+  };
+  const coil = grab('coil1');
+  for (const dy of [10, 60, 120, -40]) assert.equal(coil(0, dy).side, 'left', `vertical drag by ${dy}`);
+  assert.equal(ed.getProp(id, 'coils.0.side'), 'left');
+  assert.equal(coil(70, 50).side, 'left', 'a sideways wobble short of the centre keeps the side');
+  assert.equal(coil(80, 50).side, 'right', 'across the centre: the other side');
+  assert.equal(ed.getProp(id, 'coils.0.side'), 'right');
+  assert.equal(coil(0, 50).side, 'left', 'back to where it was grabbed: its first side again');
+  const rod = grab('heater');
+  assert.equal(rod(0, 100).side, 'right');
+  assert.equal(ed.getProp(id, 'heater.side'), 'right');
+  assert.equal(rod(-80, 100).side, 'left');
+  assert.equal(ed.getProp(id, 'heater.side'), 'left');
+});
+
+test('fractions and tank side pipe ends show rounded to the precision, unclamped', () => {
+  assert.equal(D.fracText(1 / 3, 3), '0.333');
+  assert.equal(D.fracText(0.333333333333, 6), '0.333333');
+  assert.equal(D.fracText(0.5, 3), '0.5');
+  assert.equal(D.fracText(1.2, 3), '1.2', 'an out-of-range value shows as stored');
+  assert.equal(D.fracText(-0.25, 1), '-0.3');
+  assert.equal(D.fracText(0.0001, 3), '0');
+  assert.equal(D.refText('buffer.left@0.333333333333', 3), 'buffer.left@0.333');
+  assert.equal(D.refText('buffer.top@.5', 3), 'buffer.top@0.5');
+  assert.equal(D.refText('buffer.right@1.25', 1), 'buffer.right@1.3');
+  assert.equal(D.refText('pump.out', 3), 'pump.out');
+  assert.equal(D.refText('buffer.coil1.in', 3), 'buffer.coil1.in');
+  assert.equal(D.refText(undefined, 3), undefined);
+  // only the display is rounded: a grid position keeps its exact fraction
+  const ed = new Editor(blankLayout());
+  const id = ed.addComponent('tank', 100, 100);
+  const ref = ed.tankSideRef(ed.component(id), [131, 211]);
+  assert.equal(ref, `${id}.left@0.333333333333`);
+  assert.equal(D.refText(ref, ed.precision), `${id}.left@0.333`);
+});
+
+test('a pipe end edited from its rounded text keeps the exact fraction unless the fraction changed', () => {
+  const stored = 'buffer.left@0.333333333333';
+  assert.equal(D.typedRef('buffer.right@0.333', stored, 3), 'buffer.right@0.333333333333', 'side changed: exact fraction kept');
+  assert.equal(D.typedRef('tank2.left@0.333', stored, 3), 'tank2.left@0.333333333333', 'id changed: exact fraction kept');
+  assert.equal(D.typedRef('buffer.right@0.4', 'buffer.left@0.366666666667', 1), 'buffer.right@0.366666666667');
+  assert.equal(D.typedRef('buffer.right@0.334', stored, 3), 'buffer.right@0.334', 'a changed fraction is stored as typed');
+  assert.equal(D.typedRef('buffer.right@.333', stored, 3), 'buffer.right@.333', 'different fraction text is stored as typed');
+  assert.equal(D.typedRef('pump.out', stored, 3), 'pump.out');
+  assert.equal(D.typedRef('buffer.right@0.5', 'pump.out', 3), 'buffer.right@0.5');
+  assert.equal(D.typedRef('buffer.right@0.5', undefined, 3), 'buffer.right@0.5');
 });

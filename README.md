@@ -495,6 +495,19 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
      style) up or down on the drawing; it snaps to the grid unless *Snap* is off.
+   - Coils and heating rod: with the tank selected, drag a coil (by its turns) or the heating
+     rod up or down on the drawing, the same way as a sensor. A coil keeps all its turns
+     inside the tank. Drag it sideways across the middle of the tank to move it to the other
+     side; a straight up or down drag keeps its side. Grab the port dot or the tank edge
+     instead to start a pipe there. The fields in the side panel update when you release it.
+   - *Precision* in the toolbar (1–6, default 3) sets the decimal places used to show
+     fractions (tank heights and tank side positions) in fields, pipe ends such as
+     `buffer.left@0.333`, and hints. Only the display is rounded: positions on the grid keep
+     their exact fraction, so ports and pipes stay on the grid (hover a field to see the
+     stored value). Positions off the grid (*1 px* steps, <kbd>Alt</kbd>, or *Snap* off) are
+     stored rounded to the precision. A value you type is stored as typed; change only the
+     id or side of a pipe end and it keeps its exact fraction. Like zoom and
+     grid, the setting belongs to the designer, not the layout file.
 5. **Test mode**: click pumps, valves, the boiler, the heat pump or a tap to switch them.
    Pipes show flow through their `active` expressions. Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.
