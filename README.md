@@ -49,7 +49,8 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
   tiles pointing to omitted tabs are kept but won't navigate unless those tabs exist on
   the target. Leave **Include entity links** unchecked to share without the saved entity
   IDs; check it to include links for the selected drawings and the shared panel header.
-  A standalone `layout.json` is exported as a one-tab project.
+  A standalone `layout.json` is exported as a one-tab project. Drawing files that cannot
+  be read or are invalid, and tabs that show them, are left out and listed in the dialog.
 - **Download links only** creates `bindings.json` with the entire mapping, including
   links no current drawing uses. Keep this file private if it contains personal entity IDs.
 - To restore on another HA instance, choose either file and **Preview import**. **Add /
@@ -63,6 +64,11 @@ As a Home Assistant admin, open the Heating panel's cog menu → **Export & impo
 - Review the additions, overwrites and removals, then apply. The preview flags entity IDs
   not found on the target. Their links are kept so they can work when the entities are
   added, or be reassigned in Setup. No restart is required.
+- Problems in the current project, such as a tab whose drawing file is missing or a
+  draft that is not valid JSON, do not block an import. A merge lists them in the
+  preview and keeps them, except tabs with an invalid or duplicate ID, which it drops.
+  **Replace** does not depend on the current files, so it also restores a damaged
+  project: it removes unreadable drafts not in the file.
 
 ## Install (manual, for now)
 

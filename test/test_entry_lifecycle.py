@@ -436,6 +436,54 @@ class EntryLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Invalid drawing ID", conn.errors[-1][2])
         self.assertFalse((mgr.project_path.parent / "escape.json").exists())
 
+    def break_project(self) -> Path:
+        """Delete the home tab's drawing file and add an unreadable and an invalid draft."""
+        library = self.hass.data[DOMAIN].project_path.parent / "drawings"
+        (library / "home.json").unlink()
+        (library / "bad.json").write_text("{ not json")
+        (library / "old.json").write_text(json.dumps({"version": 2, "width": 10, "height": 10, "components": []}))
+        return library
+
+    def assertProblemsName(self, problems, *texts):
+        for text in texts:
+            self.assertTrue(any(text in problem for problem in problems), f"{text!r} not in {problems}")
+
+    async def test_export_leaves_out_and_reports_broken_parts_of_the_current_project(self):
+        self.break_project()
+        listing = await self.transfer("transfer_catalog")
+        self.assertEqual([tab["id"] for tab in listing["tabs"]], ["heating", "water"])
+        self.assertEqual([item["id"] for item in listing["drawings"]], ["heating", "water"])
+        self.assertProblemsName(listing["problems"], "bad.json", "Drawing 'old'", "Tab 'home'")
+
+        bundle = await self.transfer("export", kind="project", include_bindings=True)
+        self.assertEqual([tab["id"] for tab in bundle["panel"]["tabs"]], ["heating", "water"])
+        self.assertNotIn("home", bundle["panel"])
+        self.assertEqual(set(bundle["drawings"]), {"heating", "water"})
+        water = await self.transfer("export", kind="project", tabs=["water"], include_bindings=False)
+        self.assertEqual(set(water["drawings"]), {"water"})
+
+    async def test_import_merges_into_and_replaces_a_broken_current_project(self):
+        mgr = self.hass.data[DOMAIN]
+        backup = await self.transfer("export", kind="project", include_bindings=False)
+        library = self.break_project()
+
+        preview = await self.transfer("import", bundle=backup, mode="merge")
+        self.assertEqual(preview["drawings"]["add"], ["home"])
+        self.assertProblemsName(preview["problems"], "bad.json", "Drawing 'old'", "Tab 'home'")
+        await self.transfer("import", bundle=backup, mode="merge", token=preview["token"])
+        self.assertTrue((library / "home.json").exists())
+        self.assertEqual((library / "bad.json").read_text(), "{ not json")
+        self.assertIn("home", mgr.layout["drawings"])
+
+        mgr.project_path.write_text("{ not json")
+        preview = await self.transfer("import", bundle=backup, mode="replace")
+        self.assertEqual(preview["drawings"]["remove"], ["bad", "old"])
+        self.assertEqual(preview["problems"], [])
+        await self.transfer("import", bundle=backup, mode="replace", token=preview["token"])
+        self.assertEqual(sorted(path.stem for path in library.glob("*.json")), sorted(backup["drawings"]))
+        self.assertEqual(mgr.errors, [])
+        self.assertEqual([tab["id"] for tab in mgr.layout["tabs"]], [tab["id"] for tab in backup["panel"]["tabs"]])
+
     async def test_options_reload_keeps_the_route_and_updates_open_panels(self):
         conn = FakeConnection()
         self.hass.ws_commands["heating_panel/subscribe"](self.hass, conn, {"id": 7})

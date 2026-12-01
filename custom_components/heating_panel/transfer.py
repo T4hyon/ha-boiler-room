@@ -72,10 +72,69 @@ def used_slots(panel: dict, drawings: dict) -> set[str]:
     return slots
 
 
-def catalog(panel: dict, drawings: dict) -> dict:
+def _drawing_problem(key: Any, drawing: Any) -> str | None:
+    if not isinstance(key, str) or not SAFE_ID.fullmatch(key):
+        return f"Invalid drawing ID: {key!r}."
+    if not isinstance(drawing, dict) or not _version_one(drawing) or "tabs" in drawing:
+        return f"Drawing {key!r} must be a version 1 drawing."
+    if any(type(drawing.get(axis)) not in (int, float) or not drawing[axis] > 0 for axis in ("width", "height")):
+        return f"Drawing {key!r} must have positive width and height."
+    if not isinstance(drawing.get("components"), list):
+        return f"Drawing {key!r} must contain a components list."
+    return None
+
+
+def check_project(panel: dict, drawings: dict) -> tuple[dict, dict, list[str]]:
+    """Split a project into the parts a bundle can carry and the problems with the rest.
+
+    None in drawings marks a file that could not be read; its reader reports why.
+    """
+    problems: list[str] = []
+    valid: dict = {}
+    for key, drawing in drawings.items():
+        if drawing is None:
+            continue
+        problem = _drawing_problem(key, drawing)
+        if problem is None and key.casefold() in {item.casefold() for item in valid}:
+            problem = f"Drawing {key!r} differs only by letter case from another drawing."
+        if problem:
+            problems.append(problem)
+        else:
+            valid[key] = drawing
+    by_id = _tabs_by_id(panel, problems)
+    tabs = []
+    for key, tab in by_id.items():
+        ref = tab.get("drawing")
+        if isinstance(ref, str) and ref in valid:
+            tabs.append(tab)
+        else:
+            problems.append(f"Tab {key!r} shows drawing {ref!r}, which is missing or invalid.")
+    home = panel.get("home")
+    if home is not None and (not isinstance(home, str) or home not in by_id):
+        problems.append(f"Home tab {home!r} is not one of the tabs.")
+    panel = {**panel, "tabs": tabs}
+    if not isinstance(home, str) or home not in {tab["id"] for tab in tabs}:
+        panel.pop("home", None)
+    return panel, valid, problems
+
+
+def _tabs_by_id(panel: dict, problems: list[str]) -> dict:
+    """Tabs with a valid ID, by ID; malformed tabs and later duplicates are reported and left out."""
+    tabs: dict = {}
+    for tab in _list(panel.get("tabs")):
+        key = _items(tab).get("id")
+        if isinstance(key, str) and SAFE_ID.fullmatch(key) and key not in tabs:
+            tabs[key] = tab
+        else:
+            problems.append(f"Invalid or duplicate tab ID: {key!r}.")
+    return tabs
+
+
+def catalog(panel: dict, drawings: dict, problems: list[str]) -> dict:
     return {
-        "tabs": panel.get("tabs", []),
+        "tabs": panel["tabs"],
         "drawings": [{"id": key, "title": drawing.get("title") or key} for key, drawing in drawings.items()],
+        "problems": problems,
     }
 
 
@@ -129,27 +188,12 @@ def validate_bundle(bundle: dict) -> None:
     if not isinstance(drawings, dict) or not drawings:
         raise ProjectError("A project bundle must contain at least one drawing.")
     for key, drawing in drawings.items():
-        if not isinstance(key, str) or not SAFE_ID.fullmatch(key):
-            raise ProjectError(f"Invalid drawing ID: {key!r}.")
-        if not isinstance(drawing, dict) or not _version_one(drawing) or "tabs" in drawing:
-            raise ProjectError(f"Drawing {key!r} must be a version 1 drawing.")
-        if any(type(drawing.get(axis)) not in (int, float) or not drawing[axis] > 0 for axis in ("width", "height")):
-            raise ProjectError(f"Drawing {key!r} must have positive width and height.")
-        if not isinstance(drawing.get("components"), list):
-            raise ProjectError(f"Drawing {key!r} must contain a components list.")
-    if len({key.casefold() for key in drawings}) != len(drawings):
-        raise ProjectError("Drawing IDs must not differ only by letter case.")
-    ids: set[str] = set()
-    for tab in panel["tabs"]:
-        key, ref = _items(tab).get("id"), _items(tab).get("drawing")
-        if not isinstance(key, str) or not SAFE_ID.fullmatch(key) or key in ids:
-            raise ProjectError(f"Invalid or duplicate tab ID: {key!r}.")
-        if not isinstance(ref, str) or ref not in drawings:
-            raise ProjectError(f"Tab {key!r} refers to a drawing not in the bundle.")
-        ids.add(key)
-    home = panel.get("home")
-    if home is not None and (not isinstance(home, str) or home not in ids):
-        raise ProjectError("The bundle's home tab must be included in the bundle.")
+        problem = _drawing_problem(key, drawing)
+        if problem:
+            raise ProjectError(problem)
+    problems = check_project(panel, drawings)[2]
+    if problems:
+        raise ProjectError(problems[0])
     if bindings.keys() - used_slots(panel, drawings):
         raise ProjectError("A project bundle can only contain links for the slots it uses.")
 
@@ -163,10 +207,15 @@ def _diff(before: dict, after: dict) -> dict:
 
 
 def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: dict,
-                entity_exists) -> tuple[dict, dict, dict, dict]:
-    """Return the proposed files, links and UI preview, without mutating inputs."""
+                entity_exists, problems: list[str]) -> tuple[dict, dict, dict, dict]:
+    """Return the proposed panel, drawing file changes (None removes a file), links and UI
+    preview, without mutating inputs.
+
+    None in drawings marks a current file that could not be read, and problems lists the
+    read errors. A merge keeps the current project, so its preview reports the problems.
+    """
     replace = mode == "replace"
-    old_tabs = {tab["id"]: tab for tab in panel.get("tabs", [])}
+    old_tabs = _tabs_by_id(panel, [])
     next_tabs, next_panel, next_drawings = old_tabs, panel, drawings
     if bundle["format"] == PROJECT_FORMAT:
         incoming = bundle["panel"]
@@ -181,8 +230,8 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
         next_panel.pop("demo", None)
         next_panel["tabs"] = list(next_tabs.values())
         next_drawings = {**({} if replace else drawings), **bundle["drawings"]}
-        known_ids = drawings.keys() | next_drawings.keys()
-        if len({key.casefold() for key in known_ids}) != len(known_ids):
+        folded = {key.casefold() for key in drawings}
+        if any(key not in drawings and key.casefold() in folded for key in bundle["drawings"]):
             raise ProjectError("Drawing IDs must not differ only by letter case from existing IDs.")
 
     next_bindings = bindings
@@ -210,6 +259,7 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
                               for key in keys] for action, keys in changes.items()},
         "missing_entities": [{"slot": key, "entity_id": entity} for key, entity in sorted(bundle.get("bindings", {}).items())
                              if not entity_exists(entity)],
+        "problems": [] if replace else [*problems, *check_project(panel, drawings)[2]],
     }
     # Bind approval to the exact file, mode and current target, not just the list of IDs.
     try:
@@ -217,4 +267,6 @@ def plan_import(bundle: dict, mode: str, panel: dict, drawings: dict, bindings: 
     except (ValueError, RecursionError) as err:
         raise ProjectError("The transfer contains invalid or excessively nested JSON.") from err
     preview["token"] = hashlib.sha256(data.encode()).hexdigest()
-    return next_panel, next_drawings, next_bindings, preview
+    files = {key: value for key, value in next_drawings.items() if value is not None}
+    files.update(dict.fromkeys(drawings.keys() - next_drawings.keys()))
+    return next_panel, files, next_bindings, preview

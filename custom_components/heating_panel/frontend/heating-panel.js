@@ -2040,6 +2040,7 @@ ${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : '
       const choices = (kind) => (t.catalog?.[kind] || []).map(({ id, title }) =>
         `<label><input type="checkbox" data-transfer-kind="${kind}" value="${esc(id)}"${t[kind].has(id) ? ' checked' : ''}${disabled}> ${esc(title || id)} (${esc(id)})</label>`).join('');
       const preview = t.preview;
+      const warnings = (title, items) => (items?.length ? `<div class="warn"><b>${title}</b><ul>${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>` : '');
       const rows = [];
       if (preview) {
         if (preview.tab_order?.length) rows.push(`<li><b>New tab order:</b> ${preview.tab_order.map(esc).join(', ')}</li>`);
@@ -2058,7 +2059,8 @@ ${this._ignoredNotice() ? `<div class="warn">${this._ignoredNotice()}</div>` : '
 ${t.catalog ? `<label>Project scope <select id="transfer-scope"${disabled}><option value="all">Whole project</option><option value="partial"${t.partial ? ' selected' : ''}>Selected tabs and drawings</option></select></label>
 ${t.partial ? `<div class="sub">Selecting a tab includes its drawing. Selecting a drawing includes all its tabs.</div><div class="choices"><b>Tabs</b>${choices('tabs')}<b>Drawings</b>${choices('drawings')}</div>` : ''}
 <label><input type="checkbox" id="transfer-links"${t.links ? ' checked' : ''}${disabled}> Include entity links</label>
-<button class="pill" data-action="export-project"${disabled}>Download project</button>` : ''}
+<button class="pill" data-action="export-project"${disabled}>Download project</button>
+${warnings('Left out of the project download:', t.catalog.problems)}` : ''}
 <button class="pill" data-action="export-bindings"${disabled}>Download links only</button></fieldset>
 <fieldset><legend>Import</legend><label class="pill file"><input type="file" id="transfer-file" accept=".json,application/json"${disabled}> Choose JSON file</label>
 <div class="sub">${t.file ? `Selected: ${esc(t.file.name)}` : 'Choose a project bundle or bindings.json.'}</div>
@@ -2066,7 +2068,8 @@ ${t.partial ? `<div class="sub">Selecting a tab includes its drawing. Selecting 
 <div class="sub">${t.mode === 'merge' ? 'Keep items not in the file; overwrite conflicting tabs, drawings and links listed in the preview.' : 'Replace the project or links from the file. Check what will be removed before applying.'}</div>
 <button class="pill" data-action="preview-import"${t.file && !t.busy ? '' : ' disabled'}>Preview import</button>
 ${preview ? `<div aria-live="polite"><h3>Import preview</h3>${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No tabs, drawings, settings or links will change.</p>'}
-${preview.missing_entities.length ? `<div class="warn"><b>Missing on this Home Assistant (links will be kept):</b><ul>${preview.missing_entities.map(({ slot, entity_id }) => `<li>${esc(slot)} → ${esc(entity_id)}</li>`).join('')}</ul></div>` : ''}
+${warnings('Missing on this Home Assistant (links will be kept):', preview.missing_entities.map(({ slot, entity_id }) => `${slot} → ${entity_id}`))}
+${warnings('Problems in the current project:', preview.problems)}
 <button class="pill primary" data-action="apply-import"${disabled}>Apply ${t.mode === 'merge' ? 'merge' : 'replacement'}</button></div>` : ''}</fieldset>
 ${t.error ? `<p class="warn" role="alert">${esc(t.error)}</p>` : ''}${t.busy || t.message ? `<p role="status">${esc(t.busy ? 'Working…' : t.message)}</p>` : ''}
 <div class="foot"><button class="pill primary" data-action="transfer-back"${disabled}>Back to settings</button></div></div>`;

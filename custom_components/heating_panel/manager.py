@@ -44,6 +44,7 @@ from .transfer import (
     SAFE_ID,
     ProjectError,
     catalog,
+    check_project,
     export_project,
     plan_import,
     validate_bundle,
@@ -74,6 +75,16 @@ def _replace_bytes(path: Path, data: bytes) -> None:
         staging.replace(path)
     finally:
         staging.unlink(missing_ok=True)
+
+
+def _same_json(data: bytes | None, value: Any) -> bool:
+    """Whether a file's bytes already hold value; None stands for no file on either side."""
+    if data is None or value is None:
+        return data is value
+    try:
+        return json.loads(data) == value
+    except (ValueError, RecursionError):
+        return False
 
 
 def _valid_settings(saved: Any) -> dict[str, bool]:
@@ -241,12 +252,31 @@ class PanelManager:
         await self.hass.async_add_executor_job(_write)
 
     # ---------------------------------------------------------------- transfer
-    def _read_library(self, *, importing: bool = False) -> tuple[dict, dict]:
-        """Read the current project as files, including unreferenced drawings."""
+    def _read_library(self, *, importing: bool = False) -> tuple[dict | None, dict, list[str]]:
+        """Read the current project as files, including unreferenced drawings.
+
+        Files whose content cannot be read are reported in the returned problems. Such a
+        drawing stays listed as None; such a panel.json or plain layout file makes the panel None.
+        """
+        problems: list[str] = []
+
+        def read(path: Path) -> dict | None:
+            if path.is_symlink() or not path.is_file():
+                raise ProjectError(f"{path.name} must be a regular file for project transfer.")
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, RecursionError) as err:
+                problems.append(f"Cannot read {path.name}: {err}")
+                return None
+            if not isinstance(data, dict):
+                problems.append(f"{path.name} must contain a JSON object.")
+                return None
+            return data
+
         folder = self.project_path.parent / DRAWINGS_DIR
-        drawings = {}
-        panel = self._read_transfer_json(self.project_path) if self.project_path.exists() else {}
-        plain = self.layout_path != self.project_path and self.layout_path.exists() and (
+        drawings: dict = {}
+        panel = read(self.project_path) if self.project_path.exists() else {}
+        plain = panel is not None and self.layout_path != self.project_path and self.layout_path.exists() and (
             not panel or panel.get("demo") is True
         )
         if importing or not plain:
@@ -254,36 +284,32 @@ class PanelManager:
                 raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
             for path in sorted(folder.glob("*.json")):
                 if SAFE_ID.fullmatch(path.stem):
-                    drawings[path.stem] = self._read_transfer_json(path)
+                    drawings[path.stem] = read(path)
         if plain:
-            drawing = self._read_transfer_json(self.layout_path)
-            key = "main"
-            while key.casefold() in {item.casefold() for item in drawings}:
-                key += "_"
-            panel = {k: drawing[k] for k in ("header", "slots") if k in drawing}
-            panel.update(version=1, tabs=[{"id": "main", "drawing": key, "title": drawing.get("title") or "Main"}])
-            drawings[key] = {k: v for k, v in drawing.items() if k not in ("header", "slots")}
-        panel.pop("drawings", None)
-        if panel:
-            validate_bundle({"format": PROJECT_FORMAT, "panel": panel, "drawings": drawings})
-        return panel, drawings
+            drawing = read(self.layout_path)
+            panel = None
+            if drawing is not None:
+                key = "main"
+                while key.casefold() in {item.casefold() for item in drawings}:
+                    key += "_"
+                panel = {k: drawing[k] for k in ("header", "slots") if k in drawing}
+                panel.update(version=1, tabs=[{"id": "main", "drawing": key, "title": drawing.get("title") or "Main"}])
+                drawings[key] = {k: v for k, v in drawing.items() if k not in ("header", "slots")}
+        if panel is not None:
+            panel.pop("drawings", None)
+        return panel, drawings, problems
 
-    @staticmethod
-    def _read_transfer_json(path: Path) -> dict:
-        if path.is_symlink() or not path.is_file():
-            raise ProjectError(f"{path.name} must be a regular file for project transfer.")
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (ValueError, RecursionError) as err:
-            raise ProjectError(f"Cannot read {path.name}: {err}") from err
-        if not isinstance(data, dict):
-            raise ProjectError(f"{path.name} must contain a JSON object.")
-        return data
+    def _read_exportable(self) -> tuple[dict, dict, list[str]]:
+        """The current project without the parts a bundle cannot carry, and why they are left out."""
+        panel, drawings, problems = self._read_library()
+        if not panel:
+            raise ProjectError(problems[0] if panel is None else "There is no project or layout to export.")
+        panel, drawings, left_out = check_project(panel, drawings)
+        return panel, drawings, problems + left_out
 
     async def async_transfer_catalog(self) -> dict:
         async with self._write_lock:
-            panel, drawings = await self.hass.async_add_executor_job(self._read_library)
-            return catalog(panel, drawings)
+            return catalog(*await self.hass.async_add_executor_job(self._read_exportable))
 
     async def async_export(self, kind: str, tabs: list | None, drawing_ids: list | None,
                            include_bindings: bool) -> dict:
@@ -291,9 +317,7 @@ class PanelManager:
             if kind == "bindings":
                 bundle = {"format": BINDINGS_FORMAT, "bindings": dict(self.bindings)}
             else:
-                panel, drawings = await self.hass.async_add_executor_job(self._read_library)
-                if not panel:
-                    raise ProjectError("There is no project or layout to export.")
+                panel, drawings, _ = await self.hass.async_add_executor_job(self._read_exportable)
                 bundle = export_project(panel, drawings, self.bindings, tabs=tabs,
                                         drawing_ids=drawing_ids, include_bindings=include_bindings)
             validate_bundle(bundle)
@@ -303,22 +327,24 @@ class PanelManager:
         async with self._write_lock:
             validate_bundle(bundle)
             project = bundle["format"] == PROJECT_FORMAT
-            panel, drawings = await self.hass.async_add_executor_job(lambda: self._read_library(importing=True)) if project else ({}, {})
+            panel, drawings, problems = await self.hass.async_add_executor_job(
+                lambda: self._read_library(importing=True)
+            ) if project else ({}, {}, [])
             # Keep registered entities that are not currently providing a state (e.g. unloaded).
             registry = entity_registry.async_get(self.hass)
 
             def exists(entity_id: str) -> bool:
                 return self.hass.states.get(entity_id) is not None or registry.async_get(entity_id) is not None
 
-            next_panel, next_drawings, next_bindings, preview = plan_import(
-                bundle, mode, panel, drawings, self.bindings, exists
+            next_panel, files, next_bindings, preview = plan_import(
+                bundle, mode, panel or {}, drawings, self.bindings, exists, problems
             )
             if token is None:
                 return preview
             if token != preview["token"]:
                 raise ProjectError("The import or target changed. Preview the import again before applying it.")
             originals = await self.hass.async_add_executor_job(
-                self._write_import_files, next_panel, next_drawings, drawings.keys() - next_drawings.keys()
+                self._write_import_files, next_panel, files
             ) if project else {}
             try:
                 if next_bindings != self.bindings:
@@ -332,24 +358,26 @@ class PanelManager:
             self.notify()
             return preview
 
-    def _write_import_files(self, panel: dict, drawings: dict, removed: set[str]) -> dict:
+    def _write_import_files(self, panel: dict, drawings: dict) -> dict:
+        """Write panel.json and the drawings (None removes one); return what to restore."""
         folder = self.project_path.parent / DRAWINGS_DIR
         if folder.is_symlink():
             raise ProjectError("The drawings folder must not be a symbolic link for project transfer.")
-        names = {path.name.casefold(): path.name for path in folder.iterdir()} if folder.exists() else {}
+        names = {path.name for path in folder.iterdir()} if folder.exists() else set()
+        folded = {name.casefold() for name in names}
         changes = {}
-        for key in sorted(drawings.keys() | removed):
+        for key in sorted(drawings):
             name = f"{key}.json"
-            if names.setdefault(name.casefold(), name) != name:
+            if name not in names and name.casefold() in folded:
                 raise ProjectError(f"Drawing file {name} has a name that differs only in case from another file.")
-            changes[folder / name] = drawings.get(key)
+            changes[folder / name] = drawings[key]
         changes[self.project_path] = panel
         originals = {}
         for path, value in list(changes.items()):
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise ProjectError(f"{path.name} must be a regular file for project transfer.")
             data = path.read_bytes() if path.exists() else None
-            if (data is None and value is None) or (data is not None and json.loads(data) == value):
+            if _same_json(data, value):
                 del changes[path]
             else:
                 originals[path] = data

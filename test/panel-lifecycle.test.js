@@ -66,6 +66,28 @@ test('admin import previews conflicts and missing links before sending the apply
   assert.match(dialog.innerHTML, /Import applied/);
 });
 
+test('transfer dialog lists parts left out of the download and current-project problems in a merge preview', async () => {
+  const panel = new HeatingPanel();
+  const empty = { add: [], overwrite: [], remove: [] };
+  panel.hass = { user: { is_admin: true }, states: {}, callWS: async (msg) => {
+    if (msg.type === 'heating_panel/transfer_catalog') return { tabs: [], drawings: [], problems: ['Cannot read bad.json: <broken>'] };
+    return { token: 'preview-token', tabs: empty, drawings: { ...empty, add: ['home'] }, panel: empty, bindings: empty,
+      missing_entities: [], problems: ['Tab home shows drawing home, which is missing or invalid.'] };
+  } };
+  panel._setCfg(config([]));
+  const click = (action) => panel._onClick({ composedPath: () => [{ dataset: { action } }] });
+  click('settings');
+  await click('transfer');
+  const dialog = panel.$('dlg');
+  assert.match(dialog.innerHTML, /Left out of the project download:.*Cannot read bad\.json: &lt;broken&gt;/s);
+  assert.match(dialog.innerHTML, /data-action="export-project"/);
+
+  panel._transferChange({ id: 'transfer-file', dataset: {}, files: [{ name: 'backup.json', text: async () => '{}' }] });
+  await click('preview-import');
+  assert.match(dialog.innerHTML, /Problems in the current project:.*Tab home shows drawing home/s);
+  assert.match(dialog.innerHTML, /data-action="apply-import"/);
+});
+
 test('layout style and pipe overrides render on the same path as the flow dots', () => {
   const panel = new HeatingPanel();
   panel.hass = { states: {} };
