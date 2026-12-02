@@ -290,8 +290,9 @@
    */
   const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerFeeding(p)]));
   /**
-   * Whether a pipe flows: its active expression, or, without one, whether water flows into a
-   * consumer that one of its ends feeds (`in` or `hot`).
+   * Whether a pipe has demand: its active expression, or, without one, whether water flows into
+   * a consumer that one of its ends feeds (`in` or `hot`). null when it has neither signal, so a
+   * valve run can tell "no signal" from "off" (pipeStates).
    */
   function pipeDemand(p, resolve, feeds) {
     if (p.active !== undefined) return !!resolve(p.active);

@@ -619,8 +619,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
 5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
    to switch them. Pipes show flow through their `active` expressions; a pipe without one
    that feeds a consumer flows while water flows into it (its `flow`, else its `active`).
-   A click on a consumer switches its `active` and `flow` on or off together. A slot that
-   the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
+   [Two-port valves](#two-port-valves) gate their pipes as in the panel; a click steps a
+   valve's position from open to 35 % to closed. A click on a consumer switches its `active`
+   and `flow` on or off together. A slot that the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
    Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.
 6. **Validation**: the list under the properties shows the same errors and warnings as the
