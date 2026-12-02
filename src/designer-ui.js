@@ -334,10 +334,6 @@ window.HPDesignerUI = { mount(root, embedded) {
   }
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
   const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing'].includes(g.type);
-  function deleteSelection() {
-    const conflicts = ed.deleteSelection();
-    if (conflicts.length) flash(`Pipe settings differed at ${conflicts.join(', ')}; kept the first pipe's settings.`);
-  }
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -993,7 +989,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
   function multiPanel() {
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     return `<h3>${ed.sel.length} items selected</h3>
-<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', deleteSelection, 'danger')}</div>
+<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
 <p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
   }
 
@@ -1009,7 +1005,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
-    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; deleteSelection(); }, 'danger')}</div>`;
+    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
       const sourceKind = c.props?.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
@@ -1168,7 +1164,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       pts.slice(1).forEach((q, k) => { const l = Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]); if (l > best) { best = l; at = k; } });
       const mid = [(pts[at][0] + pts[at + 1][0]) / 2, (pts[at][1] + pts[at + 1][1]) / 2];
       if (!ed.splitPipe(i, ed.pipeSplitPoint(i, mid))) flash('Cannot add a junction on this pipe.', true);
-    }) : ''}${action('Delete', () => { ed.sel = [`p:${i}`]; deleteSelection(); }, 'danger')}</div>`;
+    }) : ''}${action('Delete', () => { ed.sel = [`p:${i}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     h += jsonEditor('Raw pipe (JSON)', p, (v) => {
       if (!isObj(v)) throw new Error('A pipe must be a JSON object.');
       ed.edit((d) => { d.pipes[i] = v; });
@@ -1554,7 +1550,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod) handled = false;
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
-      if (!p) deleteSelection();
+      if (!p) ed.deleteSelection();
       else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
       else flash('Disconnect the pipes before removing this port.', true);
     } else if (key === 'escape') {

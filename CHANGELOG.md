@@ -9,7 +9,7 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 - Select a housing and drag its edges or corners to resize it without moving its contents.
 - Deleting a tee with exactly two pipes joins their routes and keeps the first pipe's
-  settings, with a notice if the settings differ.
+  settings.
 
 ### Fixed
 
