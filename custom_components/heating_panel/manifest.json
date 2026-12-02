@@ -1,7 +1,7 @@
 {
   "domain": "heating_panel",
   "name": "Heating Panel",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "config_flow": true,
   "documentation": "https://github.com/T4hyon/ha-boiler-room",
   "issue_tracker": "https://github.com/T4hyon/ha-boiler-room/issues",
