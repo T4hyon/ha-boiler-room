@@ -203,10 +203,10 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
   }
 
   // Mirror the straight valve for leftward flow, retaining the handle on top. The
-  // angle valve rotates its entire elbow; optional mirroring hands it the other way.
-  function valveOrientation(angle, dir, mirror) {
-    const turns = !angle && dir === 'left' ? 0 : pumpTurns(dir);
-    const flip = angle ? !!mirror : dir === 'left';
+  // angle valve rotates its entire elbow.
+  function valveOrientation(angle, dir) {
+    const flip = !angle && dir === 'left';
+    const turns = flip ? 0 : pumpTurns(dir);
     const transform = inlineTransform(DIRECTIONS[turns]) + (flip ? ' translate(80 0) scale(-1 1)' : '');
     function point(x, y) {
       if (flip) x = 80 - x;
@@ -220,7 +220,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     return { point, direction, transform };
   }
 
-  function positionValve({ type, actuator: head = 'manual', position, positionMissing, color = C.hot, dir, mirror } = {}, angle = false) {
+  function positionValve({ type, actuator: head = 'manual', position, positionMissing, color = C.hot, dir } = {}, angle = false) {
     if (!VALVE_TYPES.includes(type)) type = angle ? 'globe' : 'ball';
     const pct = valvePosition(position), open = pct > 0, closed = pct === 0;
     const partial = pct > 0 && pct < 100;
@@ -230,7 +230,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     const y = angle ? 40 : 50, top = angle ? (head === 'motor' ? -6 : -10) : 0;
     const ball = type === 'ball', control = type === 'control';
     const markY = y - (ball ? 9 : type === 'globe' ? 6 : type === 'diaphragm' ? 11 : 0);
-    const { point, transform } = valveOrientation(angle, dir, mirror);
+    const { point, transform } = valveOrientation(angle, dir);
     const polygon = (points) => `<polygon data-outline points="${points}" fill="${pct === null ? '#353d48' : pct === 100 ? medium : '#252c36'}" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>
 ${partial ? `<polygon points="${points}" fill="${medium}" opacity="${(0.15 + 0.85 * pct / 100).toFixed(2)}"/>
 <polygon points="${points}" fill="none" ${VSTROKE}/>` : ''}`;
@@ -1293,8 +1293,8 @@ ${rowSvg}`);
       if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
       [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
     } else if (isPositionValve(type)) {
-      if ((p.dir != null && !DIRECTIONS.includes(p.dir)) || (type === 'anglevalve' && p.mirror != null && typeof p.mirror !== 'boolean')) return null;
-      const orientation = valveOrientation(type === 'anglevalve', p.dir, p.mirror);
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      const orientation = valveOrientation(type === 'anglevalve', p.dir);
       [px, py] = orientation.point(px, py);
       dir = orientation.direction(dir);
     } else if (['valve2', 'checkvalve', 'meter', 'filter'].includes(type)) {

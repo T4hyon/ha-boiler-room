@@ -62,15 +62,14 @@ test('type marks and actuator heads render independently without SVG IDs', () =>
 test('motor letters and position chips stay upright in every valve orientation', () => {
   const dirs = ['right', 'down', 'left', 'up'];
   const mounts = [
-    [HC.valve, false, [[40, 16], [64, 40], [40, 16], [16, 40]]],
-    [HC.anglevalve, false, [[40, 10], [70, 40], [40, 70], [10, 40]]],
-    [HC.anglevalve, true, [[40, 10], [70, 40], [40, 70], [10, 40]]],
+    [HC.valve, [[40, 16], [64, 40], [40, 16], [16, 40]]],
+    [HC.anglevalve, [[40, 10], [70, 40], [40, 70], [10, 40]]],
   ];
-  for (const [render, mirror, centres] of mounts) for (const [i, dir] of dirs.entries()) {
-    const svg = render({ dir, mirror, actuator: 'motor', position: 35 });
+  for (const [render, centres] of mounts) for (const [i, dir] of dirs.entries()) {
+    const svg = render({ dir, actuator: 'motor', position: 35 });
     const upright = svg.split('</g>').at(-1);
     const labels = [...upright.matchAll(/<text x="([\d.]+)" y="([\d.]+)"([^>]*)>(M|35%)<\/text>/g)];
-    assert.deepEqual(labels.map((label) => label[4]), ['M', '35%'], `${render.name} ${dir} mirror=${mirror}`);
+    assert.deepEqual(labels.map((label) => label[4]), ['M', '35%'], `${render.name} ${dir}`);
     assert.ok(labels.every((label) => !label[3].includes('transform=')));
     assert.deepEqual([+labels[0][1], +labels[0][2] - 4.5], centres[i], 'letter stays centred in the rotated motor head');
   }
@@ -90,7 +89,7 @@ test('native ports follow artwork in all directions, and snapped ports fit the e
     assert.deepEqual(descriptors(origin('valve', { dir })), inline);
     assert.deepEqual(descriptors(origin('anglevalve', { dir })), angle);
   }
-  assert.deepEqual(descriptors(origin('anglevalve', { mirror: true })), [[40, 80, 'down'], [0, 40, 'left']]);
+  assert.equal(D.canMirror(origin('anglevalve', {})), false, 'four rotations cover the angle valve');
   const ed = new D.Editor(D.blankLayout());
   ed.grid = 10;
   for (const part of ['valve:ball', 'anglevalve']) {
@@ -165,6 +164,11 @@ test('panel picker and position resolution accept a valve, switch or numeric ent
   panel._hass.states['select.b'] = { state: 'ajar', attributes: {} };
   c.props.position = { $: 'opening', map: { ajar: 30 } };
   assert.equal(get().position, 30, 'explicit maps can translate custom open states');
+  c.props.position = { $: 'opening', scale: 0.1 };
+  assert.equal(bind('number.b', '650').position, 65, 'scale sees readings above 100');
+  assert.equal(bind('valve.b', 'open', { current_position: 400 }).position, 40);
+  c.props.position = { $: 'opening', eq: 255 };
+  assert.equal(bind('input_number.b', '255').position, true, 'eq compares readings above 100 as numbers');
 });
 
 test('positions gate and scale a run of pipes without changing unrelated or legacy pipes', () => {
@@ -177,20 +181,25 @@ test('positions gate and scale a run of pipes without changing unrelated or lega
     { pts: [[0, 50], [80, 50]], active: true },
     { from: 'zone.out', to: 'boiler.in', t: 55 },
     { from: 'control.out', to: 'radiator.in', t: 55 },
+    { from: 'pump.out', to: 'mixing.in', t: 55, active: '$demand' },
+    { from: 'mixing.out', to: 'floor.in', t: 55 },
   ].map((p) => ({ p }));
-  const valves = new Map([['ball', { position: true }], ['bend', { position: 35 }], ['control', { position: 100 }]]);
+  const valves = new Map([['ball', { position: true }], ['bend', { position: 35 }], ['control', { position: 100 }],
+    ['mixing', { position: 50 }]]);
   const flow = (demand) => Lib.pipeStates(rows, valves, (v) => v === '$demand' ? demand : v);
   const live = (demand) => flow(demand).states.map(({ on }) => !!on);
-  assert.deepEqual(live(true), [true, true, true, true, true, true, false, true]);
-  assert.deepEqual(live(false), [false, false, false, true, true, true, false, true]);
+  assert.deepEqual(live(true), [true, true, true, true, true, true, false, false, true, true]);
+  assert.deepEqual(live(false), [false, false, false, true, true, true, false, false, false, false]);
+  assert.equal(live(true)[7], false, 'an open valve without demand in its run never starts flow');
   const { states, valveColors } = flow(true);
   assert.equal(valveColors.get('ball'), HC.WATER);
   assert.equal(valveColors.get('control'), HC.tempColor(55));
   assert.equal(states[0].sp, 0.35);
   assert.equal(states[3].sp, 0.55);
+  assert.deepEqual([states[8].sp, states[9].sp], [0.4, 0.4], 'a flowing run slows down with the opening');
   for (const position of ['closed', null, 0]) {
     valves.get('ball').position = position;
-    assert.deepEqual(live(true), [false, false, false, true, true, true, false, true]);
+    assert.deepEqual(live(true), [false, false, false, true, true, true, false, false, true, true]);
   }
   valves.get('ball').position = 0.01;
   assert.ok(live(true).slice(0, 3).every(Boolean), 'every strictly positive opening flows');

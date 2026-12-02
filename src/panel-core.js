@@ -316,17 +316,18 @@
 
   // Home Assistant valves can report a numeric current_position even while moving.
   const valveBinaryState = (v) => typeof v === 'string' && /^(on|off|open|closed)$/i.test(v.trim());
-  const numericPosition = (v) => !valveBinaryState(v) && typeof v !== 'boolean' ? HC.valvePosition(v) : null;
+  const entityNumber = (v) => isNum(v) ? v
+    : typeof v === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim()) ? Number(v) : null;
   function valveEntityPosition(id, st) {
     if (!st || ['unknown', 'unavailable'].includes(st.state)) return null;
     if (typeof id === 'string' && id.startsWith('valve.')) {
-      const current = numericPosition(st.attributes?.current_position);
+      const current = entityNumber(st.attributes?.current_position);
       if (current !== null) return current;
     }
     if (st.state === 'on' || st.state === 'off') return st.state === 'on';
     // Keep other state strings for explicit binding maps. Unmapped strings are
     // interpreted as unknown by the same normaliser used for the symbol and flow.
-    return numericPosition(st.state) ?? st.state;
+    return entityNumber(st.state) ?? st.state;
   }
   function hasPositionPercent(id, st) {
     if (typeof id !== 'string') return false;
@@ -337,6 +338,7 @@
   }
 
   /** A series run of port-connected position valves shares the most restrictive opening.
+   * Valves only gate demand that a pipe in the run already signals; they never start flow.
    * Stop at other parts (especially tees); this is not pump or full circuit inference. */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
     const incident = new Map(), valveColors = new Map();
@@ -374,7 +376,7 @@
         opening = Math.min(opening, HC.valvePosition(valveProps.get(id).position) ?? 0);
         for (const peer of incident.get(id)) if (!seen.has(peer)) { seen.add(peer); run.push(peer); }
       }
-      const demand = run.some((pipe) => pipe.on === true) || run.every((pipe) => pipe.on === null);
+      const demand = run.some((pipe) => pipe.on === true);
       for (const pipe of run) {
         pipe.on = opening > 0 && (pipe.on ?? demand);
         pipe.sp *= opening / 100;
@@ -471,7 +473,7 @@
       /^(valve|switch|binary_sensor|input_boolean)\./.test(id) ||
       (/^(sensor|number|input_number|select|input_select)\./.test(id) &&
         (valveBinaryState(st.state) || st.attributes.unit_of_measurement === '%' ||
-          (!st.attributes.unit_of_measurement && (/^(number|input_number)\./.test(id) || numericPosition(st.state) !== null)))) },
+          (!st.attributes.unit_of_measurement && (/^(number|input_number)\./.test(id) || HC.valvePosition(st.state) !== null)))) },
     pressure: { label: 'pressure sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'pressure' || /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(st.attributes.unit_of_measurement || '')) },
     power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },

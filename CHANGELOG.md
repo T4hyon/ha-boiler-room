@@ -8,7 +8,7 @@ All notable changes to Heating Panel are documented here. The format is based on
 ### Added
 
 - Ball, globe, diaphragm, control and angle valves with selectable actuators. Their one
-  position input accepts open/closed or 0–100% and governs flow through connected pipes.
+  position input accepts open/closed or 0–100% and gates flow through connected pipes.
   Both designers list each valve by its English and German names; the Water and Heating
   demo tabs show examples. Existing zone and check valves stay unchanged.
 

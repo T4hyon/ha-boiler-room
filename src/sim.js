@@ -75,7 +75,7 @@
       const pos = a.mix / 100;
       if (a.phc) {
         s.flow = s.ret + (s.bt - s.ret) * pos;
-        s.ret = s.flow - (s.flow - 21) * 0.2 * (s.radiatorPos / 100);
+        s.ret = s.flow - (s.flow - 21) * 0.2;
         const draw = pos * (s.bt - s.ret);
         s.bt -= draw * 0.035; s.bm -= draw * 0.01;
         s.bb += (s.ret - s.bb) * pos * 0.04;

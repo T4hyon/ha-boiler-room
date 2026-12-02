@@ -284,7 +284,7 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `tap` | `in` (`props.mirror` moves it to the right) |
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
 | `valve` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the handle stays on top |
-| `anglevalve` | `in` (bottom), `out` (right). `props.dir` rotates the elbow, and `props.mirror: true` reverses its handedness |
+| `anglevalve` | `in` (bottom), `out` (right). `props.dir` rotates the elbow in four steps |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `filter` | `in`, `out`, rotated by `props.dir` |
@@ -338,7 +338,7 @@ without losing its position binding or pipe connections.
 
 Both components accept `actuator: "manual"` (lever or handwheel; the default), `"motor"`
 (the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
-The **M** and percentage labels stay upright when the valve is rotated or mirrored.
+The **M** and percentage labels stay upright in every orientation.
 The actuator is a drawing option, not a control command. The existing zone (`valve2`)
 and check (`checkvalve`, Rückschlagventil) valves are unchanged.
 
@@ -350,11 +350,11 @@ percentage chip. Unlinked or unavailable valves are neutral grey. An unavailable
 binding shows `–%`, as does a control valve without a value. The symbol follows the attached
 pipe's colour unless you set `color` explicitly.
 
-Pipes connected by port references through one or more of these valves can animate above
-0% and stop when any valve in the run is closed or unknown. Partial openings slow down the
-flow dots. Explicit pipe `active` expressions and water-consumer demand still gate each
-pipe. Pipes without either use the demand elsewhere in the run, or the valve positions
-alone if the run has no demand signal.
+Pipes connected by port references through one or more of these valves animate only while
+the run has demand, and stop when any valve in the run is closed or unknown. Partial
+openings slow down the flow dots. Explicit pipe `active` expressions and water-consumer
+demand still gate each pipe. Pipes without either use the demand elsewhere in the run.
+A valve never starts flow by itself: a run without any demand stays idle, even when open.
 Flow inference stops at other components and junctions. This is a visual aid, not a
 hydraulic calculation or a Home Assistant automation.
 
@@ -542,14 +542,15 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Add parts from the palette: click one, or drag it onto the drawing. The palette is
      grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
-     *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
-     exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
+     *Pumps*, *Valves* (3-way, mixing, zone, ball, globe, diaphragm, control, angle and
+     check valve), *Heat transfer & consumers* (plate heat exchanger, radiator / heating
+     circuit, tap), *Water supply* (house connection, well,
      cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
      shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
-     e.g. `dhw`, `gas`, `tee`, and German names of the water parts such as `WC`,
-     `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
+     e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
+     `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
      column from adding a jog. A part without ports, and the direction no port of a part crosses,
@@ -636,8 +637,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
    `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
    opens a window with each file to copy.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water filter, water meter, water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, ball,
+globe, diaphragm, control and angle valve, check valve, water filter, water meter, water
+consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
