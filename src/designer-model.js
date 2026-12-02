@@ -33,7 +33,7 @@
     pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
-    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
+    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing', text: 'Text',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
     valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
     'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
@@ -57,7 +57,7 @@
     { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
-    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
+    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing', 'text'] },
     { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
   ];
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
@@ -66,7 +66,7 @@
     boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
-    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group', text: 'label note caption title comment annotation',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
@@ -119,6 +119,7 @@
       case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
+      case 'text': return { text: 'Text', size: 14 };
       case 'gate': return { dir: 'right' };
       case 'tile': return { rows: [{ label: 'Temperature', value: s('_t') }] };
       default: return null;
@@ -127,7 +128,8 @@
 
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
-   * text, num, bool (def = value when the prop is absent), enum (opts). Paths are dotted.
+   * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
+   * enum (opts), color (def = colour shown when the prop is absent). Paths are dotted.
    */
   const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
     ['dir', 'enum', ['right', 'down', 'left', 'up']]];
@@ -162,6 +164,9 @@
     badge: [['t', 'bind'], ['name', 'text']],
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
+    text: [['text', 'multiline'], ['size', 'num'], ['bold', 'bool', false], ['italic', 'bool', false], ['align', 'enum', HC.TEXT_ALIGN],
+      ['color', 'color', '#e6ebf1'], ['bg', 'color', 'none'], ['frame', 'color', '#9aa6b5'], ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
+      ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
     gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
@@ -476,13 +481,16 @@
     return m ? `c:${m[1]}` : null;
   }
 
+  /** Props of a component that may hold bindings (a text's props and a tank's ports are static). */
+  const boundProps = (c) => (isObj(c.props) ? Object.fromEntries(Object.entries(c.props).filter(([k]) => !Lib.staticProp(c, k))) : c.props);
+
   /** Slot names a component (props and more) or binding value uses. */
   function slotsIn(v, out = new Set()) {
     if (typeof v === 'string') { if (v[0] === '$' && v.length > 1) out.add(v.slice(1)); return out; }
     if (Array.isArray(v)) { v.forEach((x) => slotsIn(x, out)); return out; }
     if (!isObj(v)) return out;
     if (typeof v.$ === 'string') out.add(v.$);
-    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : x, out);
+    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : k === 'props' && typeof v.type === 'string' ? boundProps(v) : x, out);
     return out;
   }
 
@@ -1292,7 +1300,8 @@
           return name;
         };
         for (const copy of copies) {
-          if ('props' in copy) copy.props = renameSlots(copy.props, slot);
+          if (isObj(copy.props)) copy.props = Object.fromEntries(Object.entries(copy.props).map(([k, x]) => [k, Lib.staticProp(copy, k) ? x : renameSlots(x, slot)]));
+          else if ('props' in copy) copy.props = renameSlots(copy.props, slot);
           if (typeof copy.more === 'string') copy.more = slot(copy.more);
         }
         const re = (r) => (typeof r === 'string' && map.has(r.slice(0, r.indexOf('.'))) ? map.get(r.slice(0, r.indexOf('.'))) + r.slice(r.indexOf('.')) : null);
@@ -1749,7 +1758,7 @@
     };
     for (const D of Lib.isProject(L) ? Object.values(Lib.drawingsOf(L)).filter(isObj) : [L]) {
       for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) {
-        walk(c.props, null);
+        walk(boundProps(c), null);
         if (c.type === 'meter') for (const [prop, value] of Object.entries(METER_VOLUMES)) {
           for (const key of slotsIn(c.props?.[prop])) {
             const u = get(key);
@@ -1892,7 +1901,7 @@
   }
 
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
+    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
