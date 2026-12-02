@@ -382,7 +382,7 @@ hydraulic calculation or a Home Assistant automation.
 
 ### Domestic water supply and metering
 
-In the designer, open **Water supply** for the three source presets, the check valve,
+In the designer, open **Water** for the three source presets, the check valve,
 water filter, water meter and the water consumers. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
 (`#79c9f3`) instead of `t`, dims when idle, and still animates dots using `active` and `speed`.
 
@@ -561,16 +561,15 @@ file ask first when the drawing has changes that you have not downloaded or copi
    properties of a part list inputs that other drawings use too (*also used in: …*).
    Gates and tiles have a *tab* picker; *Open "…"* jumps to the target tab.
 3. **Draw**:
-   - Add parts from the palette: click one, or drag it onto the drawing. The palette is
-     grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
-     PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
-     *Pumps*, *Valves* (3-way, mixing, zone, ball, globe, diaphragm, control, angle and
-     check valve), *Heat transfer & consumers* (plate heat exchanger, radiator / heating
-     circuit, tap), *Water supply* (house connection, well,
-     cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
-     shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
-     pressure gauge), *Piping & layout* (junction, housing, text) and *Tabs & navigation* (gate,
-     tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
+   - Add parts from the palette: click one, or drag it onto the drawing. The palette has
+     four sections: *Energy supplies* (boiler, heat pump, solar collector, PV panel, PV
+     heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
+     heating circuit, tap), *Water* (house connection, well, cistern, water filter, water
+     meter, check valve, toilet, dishwasher, washing machine, shower, bathtub, washbasin /
+     sink, garden tap), *Piping* (junction, pump, 3-way, mixing, zone, ball, globe,
+     diaphragm, control, angle and check valve, pressure gauge) and *Misc* (housing,
+     text, temperature badge, gate, tile). The check valve is listed under *Water* and *Piping*.
+     All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
@@ -603,7 +602,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
    bindings (`$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`), tank sensors,
    coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
    nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
-   chips and slot labels. Clear a pipe style field to inherit its default.
+   chips and slot labels. Clear a pipe style field to inherit its default. In a list, the
+   entry the part uses when the property is not set is marked, e.g. *right (default)*;
+   choosing it removes the property from the layout file.
    - Radiator and solar collector: *connect* puts both connections on the `same` side or
      on `opposite` sides, *side* puts the top connection left or right. Connected pipes
      follow.
@@ -666,6 +667,9 @@ consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ct
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.
+<kbd>?</kbd> or **? Help** in the toolbar opens a short built-in guide (adding parts,
+connecting pipes, moving and rotating, multi-select, tabs and drawings, saving, shortcuts)
+in both the standalone designer and the editor in Home Assistant.
 
 **Load standalone edits into Home Assistant:** with *Open folder…* / *Save* the files
 are already in place. Otherwise put the downloaded files there, for example with the

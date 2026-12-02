@@ -47,18 +47,18 @@
     'valve:diaphragm': 'Membranventil', 'valve:control': 'Regelventil',
     anglevalve: 'Eckventil', checkvalve: 'Rückschlagventil',
   };
-  /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
+  /**
+   * Palette sections: energy supplies (sources, storage, heat transfer, heat consumers),
+   * water (sources, treatment, metering, consumers), piping (junction, pumps, valves,
+   * gauges) and misc (housing, text, badges, tab links). The check valve is in water and piping.
+   */
   const PALETTE_GROUPS = [
-    { id: 'sources', title: 'Heat & energy sources', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator'] },
-    { id: 'storage', title: 'Storage & vessels', types: ['tank', 'vessel'] },
-    { id: 'pumps', title: 'Pumps', types: ['pump'] },
-    { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`), 'anglevalve', 'checkvalve'] },
-    { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
-    { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
+    { id: 'energy', title: 'Energy supplies', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
+    { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
-    { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
-    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing', 'text'] },
-    { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
+    { id: 'piping', title: 'Piping', types: ['junction', 'pump', 'valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`),
+      'anglevalve', 'checkvalve', 'gauge'] },
+    { id: 'misc', title: 'Misc', types: ['housing', 'text', 'badge', 'gate', 'tile'] },
   ];
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
   // Extra words the palette search finds a part by.
@@ -87,6 +87,21 @@
         return words.every((w) => text.includes(w));
       }),
     })).filter((g) => g.types.length);
+  }
+
+  /**
+   * Options of an enum field: [{ value, label, selected }]. The default (def; the first of
+   * opts when not given) comes first as "<def> (default)" with value '' (= prop absent), and
+   * is not repeated; def may also name a state outside opts, e.g. 'none'. def null: no
+   * default option, every option is a value. A stored value outside opts stays selectable.
+   */
+  function enumOptions(opts, value, def = opts[0]) {
+    const out = [];
+    const isDef = def != null && (value === undefined || value === '' || value === def);
+    if (def != null) out.push({ value: '', label: `${def} (default)`, selected: isDef });
+    for (const o of opts) if (o !== def) out.push({ value: o, label: o, selected: !isDef && o === value });
+    if (!isDef && value !== undefined && value !== '' && !opts.includes(value)) out.push({ value: String(value), label: String(value), selected: true });
+    return out;
   }
 
   /** Props for a new component. The main inputs get slots named after the id. */
@@ -129,7 +144,8 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts), color ({ def: colour shown when the prop is absent, none: "none" allowed }).
+   * enum (opts; the first option is what the symbol draws when the prop is absent),
+   * color ({ def: colour shown when the prop is absent, none: "none" allowed }).
    * Paths are dotted.
    */
   const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
@@ -1922,7 +1938,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

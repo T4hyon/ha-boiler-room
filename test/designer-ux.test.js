@@ -20,18 +20,14 @@ const near = (a, b) => Math.abs(a - b) < 1e-6;
 const nearRounded = (a, b, span, precision = 3) => Math.abs(a - b) <= span * 10 ** -precision / 2 + 1e-9;
 const places = (f) => (String(f).split('.')[1] || '').length;
 
-test('palette sections list every part in flow order, with clear labels', () => {
-  assert.deepEqual(D.PALETTE_GROUPS.map((g) => [g.title, g.types]), [
-    ['Heat & energy sources', ['boiler', 'heatpump', 'collector', 'pv', 'regulator']],
-    ['Storage & vessels', ['tank', 'vessel']],
-    ['Pumps', ['pump']],
-    ['Valves', ['valve3', 'mixer', 'valve2', 'valve:ball', 'valve:globe', 'valve:diaphragm', 'valve:control', 'anglevalve', 'checkvalve']],
-    ['Heat transfer & consumers', ['hx', 'radiator', 'tap']],
-    ['Water supply', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
+test('palette sections: energy supplies, water, piping and misc', () => {
+  assert.deepEqual(D.PALETTE_GROUPS.map((g) => [g.id, g.title, g.types]), [
+    ['energy', 'Energy supplies', ['boiler', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap']],
+    ['water', 'Water', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden']],
-    ['Sensors & displays', ['badge', 'gauge']],
-    ['Piping & layout', ['junction', 'housing', 'text']],
-    ['Tabs & navigation', ['gate', 'tile']],
+    ['piping', 'Piping', ['junction', 'pump', 'valve3', 'mixer', 'valve2', 'valve:ball', 'valve:globe', 'valve:diaphragm', 'valve:control',
+      'anglevalve', 'checkvalve', 'gauge']],
+    ['misc', 'Misc', ['housing', 'text', 'badge', 'gate', 'tile']],
   ]);
   assert.equal(new Set(D.PALETTE).size, D.PALETTE.length);
   assert.deepEqual([...new Set(D.PALETTE.map((p) => p.split(':')[0]))].sort(), [...Lib.TYPES].sort(), 'every component type is in the palette');
@@ -69,15 +65,15 @@ test('palette search filters across sections, ignoring case and word order', () 
   const ids = (q) => filterPalette(q).map((g) => `${g.id}:${g.types.join(',')}`);
   assert.equal(filterPalette('').length, D.PALETTE_GROUPS.length);
   assert.deepEqual(filterPalette('  '), filterPalette(''));
-  assert.deepEqual(ids('valve'), ['valves:valve3,mixer,valve2,valve:ball,valve:globe,valve:diaphragm,valve:control,anglevalve,checkvalve', 'water:checkvalve']);
+  assert.deepEqual(ids('valve'), ['water:checkvalve', 'piping:valve3,mixer,valve2,valve:ball,valve:globe,valve:diaphragm,valve:control,anglevalve,checkvalve']);
   assert.deepEqual(ids('groundwater'), ['water:watersource:well']);
   assert.deepEqual(ids('camera volume'), ['water:meter']);
-  assert.deepEqual(ids('PUMP'), ['sources:heatpump', 'pumps:pump']);
-  assert.deepEqual(ids('pump heat'), ['sources:heatpump']);
-  assert.deepEqual(ids('dhw'), ['storage:tank', 'transfer:tap']);
-  assert.deepEqual(ids('gas'), ['sources:boiler']);
-  assert.deepEqual(ids('tee'), ['layout:junction']);
-  assert.deepEqual(ids('vessels'), ['storage:tank,vessel'], 'a section title matches its parts');
+  assert.deepEqual(ids('PUMP'), ['energy:heatpump', 'piping:pump']);
+  assert.deepEqual(ids('pump heat'), ['energy:heatpump']);
+  assert.deepEqual(ids('dhw'), ['energy:tank,tap']);
+  assert.deepEqual(ids('gas'), ['energy:boiler']);
+  assert.deepEqual(ids('tee'), ['piping:junction']);
+  assert.deepEqual(ids('misc'), ['misc:housing,text,badge,gate,tile'], 'a section title matches its parts');
   assert.deepEqual(ids('xyz'), []);
 });
 
@@ -418,4 +414,37 @@ test('a pipe end edited from its rounded text keeps the exact fraction unless th
   assert.equal(D.typedRef('pump.out', stored, 3), 'pump.out');
   assert.equal(D.typedRef('buffer.right@0.5', 'pump.out', 3), 'buffer.right@0.5');
   assert.equal(D.typedRef('buffer.right@0.5', undefined, 3), 'buffer.right@0.5');
+});
+
+test('enum options label the default value instead of a separate "(default)" entry', () => {
+  const { enumOptions } = D;
+  const dirs = ['right', 'down', 'left', 'up'];
+  const shown = (o) => o.map((x) => `${x.selected ? '*' : ''}${x.value}=${x.label}`);
+  assert.deepEqual(shown(enumOptions(dirs, undefined)), ['*=right (default)', 'down=down', 'left=left', 'up=up'], 'absent = the default, listed once');
+  assert.deepEqual(shown(enumOptions(dirs, 'left')), ['=right (default)', 'down=down', '*left=left', 'up=up']);
+  assert.deepEqual(shown(enumOptions(dirs, 'right')), ['*=right (default)', 'down=down', 'left=left', 'up=up'], 'a stored default shows as the default');
+  assert.deepEqual(shown(enumOptions(dirs, 'sideways')), ['=right (default)', 'down=down', 'left=left', 'up=up', '*sideways=sideways'], 'an unknown value stays selectable');
+  assert.deepEqual(shown(enumOptions(['in', 'out'], undefined, 'none')), ['*=none (default)', 'in=in', 'out=out'], 'the default may be a state outside the options');
+  assert.deepEqual(shown(enumOptions(['left', 'right', 'top', 'bottom'], 'top', null)), ['left=left', 'right=right', '*top=top', 'bottom=bottom'], 'no default: every option is a value');
+  assert.ok(enumOptions(dirs, undefined).every((o) => !/^\(default\)$/.test(o.label)));
+});
+
+test('the first option of every enum field is what the symbol draws without the prop', () => {
+  // Random gradient ids differ between renders.
+  const norm = (svg) => {
+    const ids = [...new Set([...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))];
+    return ids.sort((x, y) => y.length - x.length).reduce((t, id, n) => t.split(`#${id}`).join(`#ID${n}`).split(`"${id}"`).join(`"ID${n}"`), svg);
+  };
+  const fields = [];
+  for (const [type, schema] of Object.entries(D.SCHEMA)) for (const [path, kind, opts] of schema) if (kind === 'enum') fields.push([type, path, opts]);
+  assert.ok(fields.length > 15);
+  for (const [type, path, opts] of fields) {
+    const base = Lib.resolveProps({ id: 'x', type, x: 0, y: 0, props: D.defaultProps(type, 'x') || {} }, () => null);
+    const without = { ...base }, withDef = { ...base, [path]: opts[0] };
+    delete without[path];
+    assert.equal(norm(HC[type](withDef)), norm(HC[type](without)), `${type}.${path}: "${opts[0]}" is the default`);
+    const ports = (props) => HC.portNames({ id: 'x', type, props }).map((n) => JSON.stringify(HC.resolvePort({ id: 'x', type, x: 0, y: 0, props }, n)));
+    if (Object.hasOwn(HC.ports, type)) assert.deepEqual(ports(withDef), ports(without), `${type}.${path}: same ports`);
+  }
+  for (const [list, def] of [[D.COIL_FIELDS, 'left'], [D.HEATER_FIELDS, 'left']]) assert.equal(list.find(([k]) => k === 'side')[2][0], def);
 });

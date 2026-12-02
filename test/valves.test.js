@@ -105,7 +105,7 @@ test('German search instantiates each preset, and changes of type and actuator k
   const ed = new D.Editor(D.blankLayout());
   for (const [query, part] of [['kugel', 'valve:ball'], ['kegelventil', 'valve:globe'], ['durchgangsventil', 'valve:globe'],
     ['membranventil', 'valve:diaphragm'], ['regelventil', 'valve:control'], ['eckventil', 'anglevalve'], ['rückschlagventil', 'checkvalve']]) {
-    assert.deepEqual(D.filterPalette(query).find(({ id }) => id === 'valves')?.types, [part]);
+    assert.deepEqual(D.filterPalette(query).find(({ id }) => id === 'piping')?.types, [part]);
     assert.ok(D.SUBTITLES[part]);
   }
   for (const type of HC.VALVE_TYPES) {
