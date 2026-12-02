@@ -531,8 +531,8 @@ The standalone designer opens with the demo system (or with your last drawing, w
 keeps in the browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a
 file ask first when the drawing has changes that you have not downloaded or copied yet.
 
-![Designer: tab bar above the drawing (Home, Heating, + Tab); grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch, the inputs it shares with the Home drawing and sensor positions](docs/designer.jpg)
-![Designer test mode: pumps and valves switched on, pipes show flow](docs/designer-test.jpg)
+![Designer: ? Help in the toolbar; tab bar above the drawing (Home, Heating, Water, + Tab); grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch, the sensorStyle list showing "badge (default)", the inputs it shares with the Home drawing and its ports](docs/designer.jpg)
+![Designer test mode: pumps and valves switched on, pipes show flow; palette with Energy supplies and Water folded, Piping and Misc open](docs/designer-test.jpg)
 
 1. **Import (standalone)**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder
    of your Home Assistant config, for example through Samba: it reads `panel.json`
