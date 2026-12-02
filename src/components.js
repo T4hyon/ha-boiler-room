@@ -1045,11 +1045,13 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
   // ---------- text: a free label on the drawing ----------
   const TEXT_STYLES = ['solid', 'dashed', 'dotted'];
   const TEXT_ALIGN = ['left', 'center', 'right'];
+  /** The colour value "none" (any case). */
+  const isNone = (v) => typeof v === 'string' && v.trim().toLowerCase() === 'none';
   /** A colour from a layout, or null: #hex, rgb()/rgba()/hsl()/hsla() of numbers, or a CSS colour name. */
   function cssColor(v) {
     if (typeof v !== 'string') return null;
     const s = v.trim();
-    return /^(#[0-9a-f]{3,8}|(rgba?|hsla?)\([\d.,%\s]+\)|[a-z]{3,20})$/i.test(s) && s.toLowerCase() !== 'none' ? s : null;
+    return /^(#[0-9a-f]{3,8}|(rgba?|hsla?)\([\d.,%\s]+\)|[a-z]{3,20})$/i.test(s) && !isNone(s) ? s : null;
   }
   // Approximate advance widths (em) of the UI sans-serif; the symbol has no DOM to measure text.
   function textWidth(s, size, bold) {
@@ -1064,7 +1066,7 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
   function wrapLine(para, max, size, bold) {
     const lines = [];
     let line = '';
-    for (const word of para.split(/(?<= )/)) {
+    for (const word of para.match(/[^ ]+ ?| /g) || []) {
       if (line && textWidth((line + word).trimEnd(), size, bold) > max) { lines.push(line.trimEnd()); line = ''; }
       let rest = word;
       while (!line && textWidth(rest.trimEnd(), size, bold) > max && rest.trim().length > 1) {
@@ -1080,14 +1082,14 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
   }
   /**
    * Multi-line text with an optional background and frame. The box grows with the text; a
-   * width w (>= 20) fixes it and wraps the lines. size in px; frameWidth 0 = no frame;
-   * frameStyle solid | dashed | dotted; bg 'none' (default) = transparent.
+   * width w (>= 20) fixes it and wraps the lines. size in px; frameWidth 0 or frame 'none' =
+   * no frame; frameStyle solid | dashed | dotted; bg 'none' (default) = transparent.
    */
   function text({ text = 'Text', size = 14, bold = false, italic = false, align = 'left', color, bg, frame, frameWidth = 0,
     frameStyle = 'solid', padding = 8, radius = 6, w } = {}) {
     const fs = num(size) ? Math.max(6, Math.min(200, size)) : 14;
     const pad = num(padding) ? Math.max(0, Math.min(100, padding)) : 8;
-    const bw = num(frameWidth) ? Math.max(0, Math.min(20, frameWidth)) : 0;
+    const bw = num(frameWidth) && !isNone(frame) ? Math.max(0, Math.min(20, frameWidth)) : 0;
     const rx = num(radius) ? Math.max(0, radius) : 6;
     const anchor = TEXT_ALIGN.includes(align) ? align : 'left';
     const fixed = num(w) && w >= 20 ? w : null;
@@ -1617,7 +1619,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };

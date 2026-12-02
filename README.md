@@ -259,15 +259,16 @@ static: the text shows as written, even when it starts with `$`.
   "align": "left",                              // left | center | right
   "color": "#e6ebf1",                           // text colour
   "bg": "#1f2630",                              // background; "none" (default) = transparent
-  "frame": "#9aa6b5", "frameWidth": 1.5,        // frame colour and thickness; 0 (default) = no frame
+  "frame": "#9aa6b5", "frameWidth": 1.5,        // frame colour and thickness; "none" or 0 (default) = no frame
   "frameStyle": "dashed",                       // solid | dashed | dotted
   "padding": 8, "radius": 6,                    // space inside the frame, corner radius
   "w": 200                                      // optional fixed width: lines wrap to it
 }
 ```
 
-Colours are `#hex`, `rgb()`/`rgba()`, `hsl()`/`hsla()` or a CSS colour name. Without `w`
-the box fits the text. In the panel a text is not clickable unless it has a `more` slot.
+Colours are `#hex`, `rgb()`/`rgba()`, `hsl()`/`hsla()` or a CSS colour name; `none` works
+only for `bg` and `frame`. The designer rejects any other colour value. Without `w` the box
+fits the text. In the panel a text is not clickable unless it has a `more` slot.
 
 **Bindings in `props`, `t` and `active`:**
 

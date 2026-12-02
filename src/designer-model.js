@@ -129,7 +129,8 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts), color (def = colour shown when the prop is absent). Paths are dotted.
+   * enum (opts), color ({ def: colour shown when the prop is absent, none: "none" allowed }).
+   * Paths are dotted.
    */
   const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
     ['dir', 'enum', ['right', 'down', 'left', 'up']]];
@@ -165,11 +166,29 @@
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
     text: [['text', 'multiline'], ['size', 'num'], ['bold', 'bool', false], ['italic', 'bool', false], ['align', 'enum', HC.TEXT_ALIGN],
-      ['color', 'color', '#e6ebf1'], ['bg', 'color', 'none'], ['frame', 'color', '#9aa6b5'], ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
+      ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
+      ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
       ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
     gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
+  /**
+   * Text of a colour field -> prop value (undefined = unset). Throws on a value the drawing
+   * would not show: "none" where the field does not allow it, or not a colour (#hex,
+   * rgb()/rgba()/hsl()/hsla() of numbers, a CSS colour name the browser knows).
+   */
+  function parseColor(text, none = false) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return undefined;
+    if (HC.isNone(s)) {
+      if (none) return s;
+      throw new Error('This colour cannot be "none".');
+    }
+    if (!HC.cssColor(s) || (root.CSS && !root.CSS.supports('color', s))) {
+      throw new Error(`"${s}" is not a colour: use #hex, rgb(), hsl() or a CSS colour name${none ? ', or none' : ''}.`);
+    }
+    return s;
+  }
   /** Fields of one tile row (props.rows[i]). */
   const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
@@ -1903,7 +1922,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -48,10 +48,30 @@ test('text styles, colours and frame styles', () => {
   assert.doesNotMatch(HC.text({ frameWidth: 3, frameStyle: 'solid' }), /stroke-dasharray/);
   assert.doesNotMatch(HC.text({ frame: 'red' }), /stroke=/, 'frame width 0 = no frame');
   // Invalid colours fall back instead of breaking the markup.
-  const bad = HC.text({ color: '"/><script>', bg: 'url(#x)', frame: 'none', frameWidth: 1 });
+  const bad = HC.text({ color: '"/><script>', bg: 'url(#x)', frame: 'url(#y)', frameWidth: 1 });
   assert.doesNotMatch(bad, /script|url\(/);
   assert.match(bad, /fill="transparent" stroke="#9aa6b5"/);
+  assert.match(HC.text({ color: 'none' }), /<text[^>]*fill="#e6ebf1"/, 'the text colour is never none');
   assert.match(HC.text({ bg: 'none' }), /fill="transparent"/);
+  assert.equal(HC.text({ text: 'A', frame: ' None ', frameWidth: 2, frameStyle: 'dashed' }), HC.text({ text: 'A', frameStyle: 'dashed' }),
+    'frame "none" = no frame, like frame width 0');
+});
+
+test('the designer accepts only colours the text can show; "none" only for background and frame', () => {
+  assert.equal(D.parseColor('  #ff0000 '), '#ff0000');
+  assert.equal(D.parseColor('rgb(10, 20, 30)'), 'rgb(10, 20, 30)');
+  assert.equal(D.parseColor(' '), undefined, 'empty = default');
+  assert.equal(D.parseColor('none', true), 'none');
+  assert.throws(() => D.parseColor('none'), /cannot be "none"/);
+  for (const v of ['url(#x)', 'red;', '#12', 'var(--x)', '"/><script>']) assert.throws(() => D.parseColor(v, true), /is not a colour/, v);
+  globalThis.CSS = { supports: (prop, v) => prop === 'color' && v !== 'gren' };
+  try {
+    assert.throws(() => D.parseColor('gren'), /"gren" is not a colour/, 'in the page the browser checks colour names');
+    assert.equal(D.parseColor('green'), 'green');
+  } finally { delete globalThis.CSS; }
+  const colours = D.SCHEMA.text.filter(([, kind]) => kind === 'color').map(([path, , opt]) => [path, opt.def, !!opt.none]);
+  assert.deepEqual(colours, [['color', '#e6ebf1', false], ['bg', 'none', true], ['frame', '#9aa6b5', true]]);
+  for (const [path, def] of colours) assert.equal(HC.text({ [path]: def, frameWidth: 1 }), HC.text({ frameWidth: 1 }), `${path}: the shown default is drawn`);
 });
 
 test('a fixed width wraps the text; alignment moves the anchor', () => {
@@ -60,6 +80,11 @@ test('a fixed width wraps the text; alignment moves the anchor', () => {
   assert.ok(lines(svg).length > 2);
   assert.equal(lines(svg).join(' '), 'one two three four five six seven');
   assert.ok(lines(HC.text({ text: 'x'.repeat(80), w: 60 })).length > 1, 'a long word is split');
+  // Spaces stay as typed inside a line; a line ends without its trailing spaces.
+  assert.deepEqual(lines(HC.text({ text: '  a  b ', w: 200 })), ['  a  b']);
+  assert.deepEqual(lines(HC.text({ text: 'Boiler  room   ', w: 100, size: 14 })), ['Boiler  room']);
+  assert.deepEqual(lines(HC.text({ text: 'aaaa  bbbb cc', w: 75, size: 14 })), ['aaaa', 'bbbb cc']);
+  assert.deepEqual(lines(HC.text({ text: 'a\n\n   \nb', w: 100 })), ['a', '', '', 'b'], 'empty and blank lines stay');
   assert.match(HC.text({ text: 'A', w: 100, align: 'center' }), /text-anchor="middle"[^>]*><tspan x="50"/);
   assert.match(HC.text({ text: 'A', w: 100, align: 'right', padding: 10 }), /text-anchor="end"[^>]*><tspan x="90"/);
   assert.match(HC.text({ text: 'A', align: 'bogus' }), /text-anchor="start"/);

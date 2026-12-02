@@ -130,7 +130,8 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts), color (def = colour shown when the prop is absent). Paths are dotted.
+   * enum (opts), color ({ def: colour shown when the prop is absent, none: "none" allowed }).
+   * Paths are dotted.
    */
   const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
     ['dir', 'enum', ['right', 'down', 'left', 'up']]];
@@ -166,11 +167,29 @@
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
     text: [['text', 'multiline'], ['size', 'num'], ['bold', 'bool', false], ['italic', 'bool', false], ['align', 'enum', HC.TEXT_ALIGN],
-      ['color', 'color', '#e6ebf1'], ['bg', 'color', 'none'], ['frame', 'color', '#9aa6b5'], ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
+      ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
+      ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
       ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
     gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
+  /**
+   * Text of a colour field -> prop value (undefined = unset). Throws on a value the drawing
+   * would not show: "none" where the field does not allow it, or not a colour (#hex,
+   * rgb()/rgba()/hsl()/hsla() of numbers, a CSS colour name the browser knows).
+   */
+  function parseColor(text, none = false) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return undefined;
+    if (HC.isNone(s)) {
+      if (none) return s;
+      throw new Error('This colour cannot be "none".');
+    }
+    if (!HC.cssColor(s) || (root.CSS && !root.CSS.supports('color', s))) {
+      throw new Error(`"${s}" is not a colour: use #hex, rgb(), hsl() or a CSS colour name${none ? ', or none' : ''}.`);
+    }
+    return s;
+  }
   /** Fields of one tile row (props.rows[i]). */
   const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
@@ -1904,7 +1923,7 @@
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2633,13 +2652,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       const s = value == null ? '' : String(value);
       input = `<textarea id="${id}" class="multi" data-k="${k}" rows="${Math.min(8, Math.max(2, s.split('\n').length))}" spellcheck="false">${esc(s)}</textarea>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
-    } else if (kind === 'color') { // free text (#hex, rgb(), a name, none) plus the native picker
-      const def = opt, s = value == null ? '' : String(value);
+    } else if (kind === 'color') { // free text (#hex, rgb(), a name; none where allowed) plus the native picker
+      const { def, none } = opt, s = value == null ? '' : String(value);
       const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? `#${[...v.slice(1)].map((ch) => ch + ch).join('')}` : null);
       const kp = `f${fieldNo++}`;
       input = `<span class="color"><input type="text" id="${id}" data-k="${k}" value="${esc(s)}" placeholder="${esc(def)} (default)" autocomplete="off" spellcheck="false">`
         + `<input type="color" data-k="${kp}" value="${hex(s) || hex(def) || '#000000'}" title="Pick a colour" aria-label="${esc(label)} colour"></span>`;
-      handlers.set(k, (el) => commit(el.value.trim() === '' ? undefined : el.value.trim()));
+      handlers.set(k, (el) => commit(D.parseColor(el.value, none)));
       handlers.set(kp, (el) => commit(el.value));
     } else if (kind === 'tab' || kind === 'drawing') {
       const list = kind === 'tab' ? ed.tabs().filter((t) => !t.implicit).map((t) => [t.id, `${t.title}${t.drawing === ed.drawingId ? ' (shows this drawing)' : ''}`])
@@ -2888,7 +2907,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
-    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, a CSS name, or <code>none</code>. Size and padding in px; frame width 0 = no frame. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
+    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
     const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {

@@ -722,13 +722,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       const s = value == null ? '' : String(value);
       input = `<textarea id="${id}" class="multi" data-k="${k}" rows="${Math.min(8, Math.max(2, s.split('\n').length))}" spellcheck="false">${esc(s)}</textarea>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
-    } else if (kind === 'color') { // free text (#hex, rgb(), a name, none) plus the native picker
-      const def = opt, s = value == null ? '' : String(value);
+    } else if (kind === 'color') { // free text (#hex, rgb(), a name; none where allowed) plus the native picker
+      const { def, none } = opt, s = value == null ? '' : String(value);
       const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? `#${[...v.slice(1)].map((ch) => ch + ch).join('')}` : null);
       const kp = `f${fieldNo++}`;
       input = `<span class="color"><input type="text" id="${id}" data-k="${k}" value="${esc(s)}" placeholder="${esc(def)} (default)" autocomplete="off" spellcheck="false">`
         + `<input type="color" data-k="${kp}" value="${hex(s) || hex(def) || '#000000'}" title="Pick a colour" aria-label="${esc(label)} colour"></span>`;
-      handlers.set(k, (el) => commit(el.value.trim() === '' ? undefined : el.value.trim()));
+      handlers.set(k, (el) => commit(D.parseColor(el.value, none)));
       handlers.set(kp, (el) => commit(el.value));
     } else if (kind === 'tab' || kind === 'drawing') {
       const list = kind === 'tab' ? ed.tabs().filter((t) => !t.implicit).map((t) => [t.id, `${t.title}${t.drawing === ed.drawingId ? ' (shows this drawing)' : ''}`])
@@ -977,7 +977,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
-    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, a CSS name, or <code>none</code>. Size and padding in px; frame width 0 = no frame. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
+    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
     const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
