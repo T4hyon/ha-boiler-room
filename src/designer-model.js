@@ -94,12 +94,13 @@
    * opts when not given) comes first as "<def> (default)" with value '' (= prop absent), and
    * is not repeated; def may also name a state outside opts, e.g. 'none'. def null: no
    * default option, every option is a value. A stored value outside opts stays selectable.
+   * labels: optional display names by option value.
    */
-  function enumOptions(opts, value, def = opts[0]) {
-    const out = [];
+  function enumOptions(opts, value, def = opts[0], labels = {}) {
+    const out = [], name = (o) => (labels && Object.hasOwn(labels, o) ? labels[o] : o);
     const isDef = def != null && (value === undefined || value === '' || value === def);
-    if (def != null) out.push({ value: '', label: `${def} (default)`, selected: isDef });
-    for (const o of opts) if (o !== def) out.push({ value: o, label: o, selected: !isDef && o === value });
+    if (def != null) out.push({ value: '', label: `${name(def)} (default)`, selected: isDef });
+    for (const o of opts) if (o !== def) out.push({ value: o, label: name(o), selected: !isDef && o === value });
     if (!isDef && value !== undefined && value !== '' && !opts.includes(value)) out.push({ value: String(value), label: String(value), selected: true });
     return out;
   }
@@ -144,18 +145,24 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts; the first option is what the symbol draws when the prop is absent, except
-   * tank sensorStyle on legacy temps tanks: see defaultSensorStyle),
+   * enum (opts, optionally computed; a computed enum can return null to hide a field; the
+   * first option is what the symbol draws when the prop is absent, except tank sensorStyle
+   * on legacy temps tanks: see defaultSensorStyle),
    * color ({ def: colour shown when the prop is absent, none: "none" allowed }).
    * Paths are dotted.
    */
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
-    ['dir', 'enum', ['right', 'down', 'left', 'up']]];
+  const DIR_FIELD = ['dir', 'enum', ['right', 'down', 'left', 'up']];
+  const MOTOR_SIDE = ['motorSide', 'enum', ({ type, props = {} }) => {
+    if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
+    return HC.motorSides(type, props);
+  }];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
-    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
-    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
+    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
     valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -176,7 +183,9 @@
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
-    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
+    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['orientation', 'enum', ['vertical', 'horizontal']],
+      ['portSide', 'enum', (c) => HC.vesselSides(c.props)], ['display', 'enum', ['analog-digital', 'analog', 'digital', 'level']],
+      ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     gauge: [['label', 'text'], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     tap: [['flow', 'bind'], ['t', 'bind'], ['mirror', 'bool', false]],
     badge: [['t', 'bind'], ['name', 'text']],
@@ -212,8 +221,8 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -493,6 +502,66 @@
       d += segLen(pts[i - 1], pts[i]);
     }
     return null;
+  }
+
+  const pipeGeometry = new Set(['from', 'to', 'via', 'pts']);
+  const pipeOptions = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => !pipeGeometry.has(k)));
+
+  /** Where this pipe attaches to a tee (legacy pipes attach by position). */
+  function teeEnds({ from, to, p }, tee) {
+    const ref = `${tee.id}.port`, point = [tee.x, tee.y];
+    const at = (r, q) => r ? r === ref : Array.isArray(q) && samePoint(q, point);
+    const pts = Array.isArray(p?.pts) ? p.pts : [];
+    return [at(from, pts[0]), at(to, pts.at(-1))];
+  }
+
+  /**
+   * A route's stops in traversal order: its waypoints as they are (explicit or auto), even
+   * when they lie on a straight segment, and the router's own corners as auto bends.
+   */
+  function routeStops(pts, via) {
+    const stops = [pts[0]];
+    let j = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      let distance = 0;
+      while (j < via.length && onSeg(via[j], a, b) && segLen(a, via[j]) >= distance) {
+        const q = via[j++];
+        distance = segLen(a, q);
+        if (!samePoint(stops.at(-1), q)) stops.push(isAuto(q) ? [q[0], q[1], AUTO] : [q[0], q[1]]);
+      }
+      if (!samePoint(stops.at(-1), b)) stops.push(i < pts.length - 1 ? [b[0], b[1], AUTO] : b);
+    }
+    return stops;
+  }
+
+  /**
+   * One pipe from the two legs of a tee, with the first leg's settings, direction and place
+   * in draw order. Explicit bends and the points of an absolute route stay explicit, the tee
+   * point is kept where the route turns, and the other corners are auto bends.
+   */
+  function joinAtTee(a, b) {
+    const [start, end] = a.atTo ? [a, b] : [b, a];
+    const other = (leg) => leg.atFrom ? leg.to : leg.from;
+    const from = other(start), to = other(end);
+    if (from && from === to) return null;
+    const stops = (leg, reverse) => {
+      const points = leg.stops ? leg.stops.slice()
+        : Array.isArray(leg.p.pts) ? leg.pts.map((q) => [q[0], q[1]]) : routeStops(leg.pts, leg.p.via || []);
+      return reverse ? points.reverse() : points;
+    };
+    const before = stops(start, start.atFrom), after = stops(end, end.atTo).slice(1);
+    const join = before.pop(), prev = before.at(-1), following = after[0];
+    if (!((prev[0] === following[0] || prev[1] === following[1]) && onSeg(join, prev, following))) before.push([join[0], join[1]]);
+    const route = before.concat(after);
+    if (samePoint(route[0], route.at(-1))) return null;
+    const pts = route.map((q) => [q[0], q[1]]);
+    const opts = pipeOptions(a.p);
+    const p = from && to ? { ...opts, from, to } : { ...opts, pts };
+    if (from && to && route.length > 2) p.via = route.slice(1, -1);
+    // Keep track of any remaining reference while deleting other parts in this selection,
+    // even if the result required an absolute route to preserve a legacy pipe's free end.
+    return { i: a.i, p, pts, stops: route, from, to };
   }
 
   /** Nearest point on a route to p: {point, dist, seg}. */
@@ -1248,13 +1317,55 @@
       this.applyDrag(this.dragPlan(ids), dx, dy, snap);
     }
 
+    /** Resize only the housing, using the frame at pointer-down and keeping the opposite sides still. */
+    resizeHousing(id, frame, edge, dx, dy, { snap = true } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'housing') return;
+      const grid = snap ? this.grid : 1, min = Math.max(30, grid);
+      const coord = (value) => snap ? this.snap(value) : value;
+      const lower = (value, limit) => Math.min(coord(value), snap ? Math.floor(limit / grid) * grid : limit);
+      const upper = (value, limit) => Math.max(coord(value), snap ? Math.ceil(limit / grid) * grid : limit);
+      const west = edge.includes('w'), north = edge.includes('n');
+      const { x, y, w, h } = frame;
+      const right = x + w, bottom = y + h;
+      const left = west ? lower(x + dx, right - min) : x;
+      const top = north ? lower(y + dy - 16, bottom - min - 16) + 16 : y;
+      const props = {};
+      if (west || edge.includes('e')) props.w = (west ? right : upper(right + dx, x + min)) - left;
+      if (north || edge.includes('s')) props.h = (north ? bottom : upper(bottom + dy, y + min)) - top;
+      this.edit(() => {
+        if (west) c.x = left;
+        if (north) c.y = top - 16;
+        c.props = { ...c.props, ...props };
+      });
+    }
+
+    /** Delete selected parts and pipes. A deleted tee with exactly two pipes joins them. */
     deleteSelection() {
       const ids = new Set(this.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2)));
-      const pipes = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
-      const touches = (p) => isObj(p) && [p.from, p.to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
+      const removed = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
+      const touches = ({ from, to }) => [from, to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
       this.edit((d) => {
+        if (Array.isArray(d.pipes)) {
+          const tees = d.components.filter((c) => c?.type === 'junction' && ids.has(c.id));
+          const routes = tees.length ? this.prepared().routes : null;
+          const next = d.pipes.map((p, i) => ({ p, i, pts: routes?.get(i), from: p?.from, to: p?.to }));
+          for (const tee of tees) {
+            // Count all attachments, including any pipe explicitly selected for deletion.
+            const legs = next.flatMap((entry) => {
+              if (!entry) return [];
+              const [atFrom, atTo] = teeEnds(entry, tee);
+              return atFrom || atTo ? [{ ...entry, atFrom, atTo }] : [];
+            });
+            if (legs.length !== 2 || legs.some(({ i, pts, atFrom, atTo }) => atFrom === atTo || removed.has(i) || !pts)) continue;
+            const [a, b] = legs, joined = joinAtTee(a, b);
+            if (!joined) continue;
+            next[a.i] = joined;
+            next[b.i] = null;
+          }
+          d.pipes = next.filter((entry) => entry && !removed.has(entry.i) && !touches(entry)).map(({ p }) => p);
+        }
         d.components = d.components.filter((c) => !(isObj(c) && ids.has(c.id)));
-        if (Array.isArray(d.pipes)) d.pipes = d.pipes.filter((p, i) => !pipes.has(i) && !touches(p));
       });
       this.sel = [];
     }
@@ -1380,9 +1491,13 @@
       if (!c) return;
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
+      const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
       );
+      const sides = key === 'orientation' && vesselShape ? HC.vesselSides
+        : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
+      const sideProp = vesselShape ? 'portSide' : 'motorSide';
       this.edit(() => {
         if (!isObj(c.props)) c.props = {};
         let o = c.props;
@@ -1392,7 +1507,9 @@
         }
         const last = keys.at(-1);
         const changed = o[last] !== value;
+        const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
+        if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
@@ -1700,7 +1817,7 @@
     /** Move one end of a port pipe to another port. */
     reconnect(i, end, ref) {
       const p = this.pipes[i];
-      if (!isObj(p) || p.pts || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
+      if (!isObj(p) || p.pts || (end !== 'from' && end !== 'to') || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
       this.edit(() => { p[end] = ref; });
       return true;
     }
@@ -1941,7 +2058,7 @@
 
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
-    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
+    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, defaultSensorStyle, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };

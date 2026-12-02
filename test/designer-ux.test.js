@@ -427,6 +427,8 @@ test('enum options label the default value instead of a separate "(default)" ent
   assert.deepEqual(shown(enumOptions(['in', 'out'], undefined, 'none')), ['*=none (default)', 'in=in', 'out=out'], 'the default may be a state outside the options');
   assert.deepEqual(shown(enumOptions(['left', 'right', 'top', 'bottom'], 'top', null)), ['left=left', 'right=right', '*top=top', 'bottom=bottom'], 'no default: every option is a value');
   assert.ok(enumOptions(dirs, undefined).every((o) => !/^\(default\)$/.test(o.label)));
+  assert.deepEqual(shown(enumOptions(['analog-digital', 'analog'], 'analog', undefined, { 'analog-digital': 'Analog + digital', analog: 'Analog only' })),
+    ['=Analog + digital (default)', '*analog=Analog only'], 'display names label the options, the default included');
 });
 
 // Random gradient ids differ between renders.
@@ -437,16 +439,26 @@ const normIds = (svg) => {
 
 test('the first option of every enum field is what the symbol draws without the prop', () => {
   const fields = [];
-  for (const [type, schema] of Object.entries(D.SCHEMA)) for (const [path, kind, opts] of schema) if (kind === 'enum') fields.push([type, path, opts]);
+  for (const [type, schema] of Object.entries(D.SCHEMA)) for (const [path, kind, spec] of schema) if (kind === 'enum') fields.push([type, path, spec]);
   assert.ok(fields.length > 15);
-  for (const [type, path, opts] of fields) {
-    const base = Lib.resolveProps({ id: 'x', type, x: 0, y: 0, props: D.defaultProps(type, 'x') || {} }, () => null);
-    const without = { ...base }, withDef = { ...base, [path]: opts[0] };
-    delete without[path];
-    assert.equal(normIds(HC[type](withDef)), normIds(HC[type](without)), `${type}.${path}: "${opts[0]}" is the default`);
-    const ports = (props) => HC.portNames({ id: 'x', type, props }).map((n) => JSON.stringify(HC.resolvePort({ id: 'x', type, x: 0, y: 0, props }, n)));
-    if (Object.hasOwn(HC.ports, type)) assert.deepEqual(ports(withDef), ports(without), `${type}.${path}: same ports`);
+  let checked = 0;
+  for (const [type, path, spec] of fields) {
+    const props = D.defaultProps(type, 'x') || {};
+    // Computed options (e.g. motor side) depend on the props; also try a motorised variant.
+    const variants = typeof spec === 'function' ? [props, { ...props, actuator: 'motor' }] : [props];
+    for (const raw of variants) {
+      const opts = typeof spec === 'function' ? spec({ id: 'x', type, props: raw }) : spec;
+      if (opts === null) continue;
+      const base = Lib.resolveProps({ id: 'x', type, x: 0, y: 0, props: raw }, () => null);
+      const without = { ...base }, withDef = { ...base, [path]: opts[0] };
+      delete without[path];
+      assert.equal(normIds(HC[type](withDef)), normIds(HC[type](without)), `${type}.${path}: "${opts[0]}" is the default`);
+      const ports = (p) => HC.portNames({ id: 'x', type, props: p }).map((n) => JSON.stringify(HC.resolvePort({ id: 'x', type, x: 0, y: 0, props: p }, n)));
+      if (Object.hasOwn(HC.ports, type)) assert.deepEqual(ports(withDef), ports(without), `${type}.${path}: same ports`);
+      checked++;
+    }
   }
+  assert.ok(checked > 20);
   for (const [list, def] of [[D.COIL_FIELDS, 'left'], [D.HEATER_FIELDS, 'left']]) assert.equal(list.find(([k]) => k === 'side')[2][0], def);
 });
 
