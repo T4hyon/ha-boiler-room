@@ -7,6 +7,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- Expansion vessels can be vertical or horizontal, with the pipe on either end. The display
+  can show a dial, a number, both (the default), or a number over a colour-coded pressure level.
+- Both designers can rotate and mirror 3-way and mixing valves, and place the motor head on
+  either side of motorised valves. The motor letter and position chips stay upright.
+  Existing drawings keep their defaults and port connections.
 - Text (`text`, palette *Piping & layout*): a free label or note on the drawing with
   several lines, bold and italic, font size, alignment, text colour, background colour,
   and a frame with colour, thickness and solid, dashed or dotted style. The box fits the
