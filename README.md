@@ -271,8 +271,9 @@ its outward axis. It prefers straight, L and Z routes; it adds a detour if the p
 away. It does not avoid symbols automatically. To steer a route, add absolute drawing
 coordinates in order, for example `"via": [[300, 195]]`.
 
-When ports on the same side of a symbol are not a whole number of grid steps apart, the
-designer saves the fitted endpoints in the component's optional `portAnchors` field. Keep this designer-generated
+When a symbol's ports cannot all sit on grid lines at once (for example, ports facing along the same axis
+that are not a whole number of grid steps apart), the designer saves the fitted endpoints in
+the component's optional `portAnchors` field. Keep this designer-generated
 field when sharing or transferring a drawing to preserve those pipe endpoints.
 
 | Component type | Port names |
@@ -523,7 +524,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
      rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
-     step by one grid unit (coil `turns` by 1), so the result lies on the grid: a coil or tank
+     step by one grid unit (coil `turns` by 1), so the result lies on the grid: with *Snap* on,
+     x and y line up the part's ports like a drag does, and a coil or tank
      port moves to the next grid line, even when the value is a fraction of the tank height.
      The note next to a fraction field shows the distance in drawing units. Switch *steps*
      to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold
