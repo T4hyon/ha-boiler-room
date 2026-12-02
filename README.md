@@ -573,8 +573,19 @@ file ask first when the drawing has changes that you have not downloaded or copi
      drag its + handle (works on touch screens too), or <kbd>Alt</kbd>+drag it. To make a new
      tank connection directly, drag from an empty part of the tank edge.
    - Select a pipe to steer it. Drag a ◆ on a segment to add a bend (`via`), drag a ● to
-     move a bend, and double-tap it to remove it. Drag an end ring to reconnect that end.
-   - Dragging a housing also moves the parts and bends inside its frame.
+     move a bend, and double-tap it to remove it. To reconnect an end, drag its ring to
+     another port, tank nozzle, or tee. A blue ring shows the drop target; releasing away
+     from a target leaves the original connection in place.
+   - Delete a tee with exactly two connected pipes to join them and keep the bends in
+     order. If pipe settings differ, the designer reports that it kept the first pipe's
+     settings (in drawing order). Deleting a tee with three or more pipes still removes
+     its attached port-referenced pipes. A join involving a legacy absolute route is also
+     stored as an absolute route. Undo restores the previous pipes and tee.
+   - Drag the interior of a housing to move it with the parts and bends inside its frame.
+     To resize without moving anything inside, select the housing and drag an edge or
+     corner. Moved edges snap to the grid when *Snap* is on; each side is at least 30
+     drawing units (or one grid step if larger). Parts fully inside the resized frame
+     move with it next time.
    - Pipes with an absolute route (`pts`) keep their points when parts move; edit them in
      the pipe's raw JSON.
 4. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,

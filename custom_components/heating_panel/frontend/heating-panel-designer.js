@@ -452,6 +452,65 @@
     return null;
   }
 
+  const pipeGeometry = new Set(['from', 'to', 'via', 'pts']);
+  const pipeOptions = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => !pipeGeometry.has(k)));
+  function sameValue(a, b) {
+    if (a === b) return true;
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+    return isObj(a) && isObj(b) && Object.keys(a).length === Object.keys(b).length &&
+      Object.keys(a).every((k) => Object.hasOwn(b, k) && sameValue(a[k], b[k]));
+  }
+
+  /** Where this pipe attaches to a tee (legacy pipes attach by position). */
+  function teeEnds({ from, to, p }, tee) {
+    const ref = `${tee.id}.port`, point = [tee.x, tee.y];
+    const at = (r, q) => r ? r === ref : Array.isArray(q) && samePoint(q, point);
+    const pts = Array.isArray(p?.pts) ? p.pts : [];
+    return [at(from, pts[0]), at(to, pts.at(-1))];
+  }
+
+  /** Include explicit waypoints in traversal order, even when they lie on a straight segment. */
+  function routeStops(pts, via) {
+    const stops = [pts[0]];
+    let j = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      let distance = 0;
+      while (j < via.length && onSeg(via[j], a, b) && segLen(a, via[j]) >= distance) {
+        const q = via[j++];
+        distance = segLen(a, q);
+        if (!samePoint(stops.at(-1), q)) stops.push(q.slice(0, 2));
+      }
+      if (!samePoint(stops.at(-1), b)) stops.push(b);
+    }
+    return stops;
+  }
+
+  function joinAtTee(a, b, tee) {
+    // Keep the first pipe's direction and its place in draw order.
+    const [start, end] = a.atTo ? [a, b] : [b, a];
+    const other = (leg) => leg.atFrom ? leg.to : leg.from;
+    const from = other(start), to = other(end);
+    if (from && from === to) return null;
+    const stops = (leg, reverse) => {
+      const points = routeStops(leg.pts, leg.p.via || []);
+      return reverse ? points.reverse() : points;
+    };
+    const before = stops(start, start.atFrom), after = stops(end, end.atTo);
+    const join = before.at(-1), prev = before.at(-2), following = after[1];
+    if ((prev[0] === following[0] || prev[1] === following[1]) && onSeg(join, prev, following)) before.pop();
+    const pts = before.concat(after.slice(1));
+    if (samePoint(pts[0], pts.at(-1))) return null;
+    const opts = pipeOptions(a.p), otherOpts = pipeOptions(b.p);
+    const p = from && to ? { ...opts, from, to } : { ...opts, pts };
+    if (from && to && pts.length > 2) p.via = pts.slice(1, -1);
+    const notes = [...a.notes, ...b.notes];
+    if (!sameValue({ kind: 'pipe', ...opts }, { kind: 'pipe', ...otherOpts })) notes.push(tee.id);
+    // Keep track of any remaining reference while deleting other parts in this selection,
+    // even if the result required an absolute route to preserve a legacy pipe's free end.
+    return { i: a.i, p, pts, from, to, notes };
+  }
+
   /** Nearest point on a route to p: {point, dist, seg}. */
   function nearestOnRoute(pts, [px, py]) {
     let best = null;
@@ -1202,15 +1261,63 @@
       this.applyDrag(this.dragPlan(ids), dx, dy, snap);
     }
 
+    /** Resize only the housing, using the frame at pointer-down and keeping the opposite sides still. */
+    resizeHousing(id, frame, edge, dx, dy, { snap = true } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'housing') return;
+      const grid = snap ? this.grid : 1, min = Math.max(30, grid);
+      const coord = (value) => snap ? this.snap(value) : value;
+      const lower = (value, limit) => Math.min(coord(value), snap ? Math.floor(limit / grid) * grid : limit);
+      const upper = (value, limit) => Math.max(coord(value), snap ? Math.ceil(limit / grid) * grid : limit);
+      const west = edge.includes('w'), north = edge.includes('n');
+      const { x, y, w, h } = frame;
+      const right = x + w, bottom = y + h;
+      const left = west ? lower(x + dx, right - min) : x;
+      const top = north ? lower(y + dy, bottom - min) : y;
+      const props = {};
+      if (west || edge.includes('e')) props.w = (west ? right : upper(right + dx, x + min)) - left;
+      if (north || edge.includes('s')) props.h = (north ? bottom : upper(bottom + dy, y + min)) - top;
+      this.edit(() => {
+        if (west) c.x = left;
+        if (north) c.y = top - 16;
+        c.props = { ...c.props, ...props };
+      });
+    }
+
+    /** Delete selected parts and pipes. Returns the tees where the joined pipes' settings differed. */
     deleteSelection() {
       const ids = new Set(this.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2)));
-      const pipes = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
-      const touches = (p) => isObj(p) && [p.from, p.to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
-      this.edit((d) => {
+      const removed = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
+      const touches = ({ from, to }) => [from, to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
+      const conflicts = this.edit((d) => {
+        const notes = [];
+        if (Array.isArray(d.pipes)) {
+          const tees = d.components.filter((c) => c?.type === 'junction' && ids.has(c.id));
+          const routes = tees.length ? this.prepared().routes : null;
+          const next = d.pipes.map((p, i) => ({ p, i, pts: routes?.get(i), from: p?.from, to: p?.to, notes: [] }));
+          for (const tee of tees) {
+            // Count all attachments, including any pipe explicitly selected for deletion.
+            const legs = next.flatMap((entry) => {
+              if (!entry) return [];
+              const [atFrom, atTo] = teeEnds(entry, tee);
+              return atFrom || atTo ? [{ ...entry, atFrom, atTo }] : [];
+            });
+            if (legs.length !== 2 || legs.some(({ i, pts, atFrom, atTo }) => atFrom === atTo || removed.has(i) || !pts)) continue;
+            const [a, b] = legs, joined = joinAtTee(a, b, tee);
+            if (!joined) continue;
+            next[a.i] = joined;
+            next[b.i] = null;
+          }
+          d.pipes = next.filter((entry) => entry && !removed.has(entry.i) && !touches(entry)).map(({ p, notes: collected }) => {
+            notes.push(...collected);
+            return p;
+          });
+        }
         d.components = d.components.filter((c) => !(isObj(c) && ids.has(c.id)));
-        if (Array.isArray(d.pipes)) d.pipes = d.pipes.filter((p, i) => !pipes.has(i) && !touches(p));
+        return notes;
       });
       this.sel = [];
+      return conflicts;
     }
 
     /**
@@ -1653,7 +1760,7 @@
     /** Move one end of a port pipe to another port. */
     reconnect(i, end, ref) {
       const p = this.pipes[i];
-      if (!isObj(p) || p.pts || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
+      if (!isObj(p) || p.pts || (end !== 'from' && end !== 'to') || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
       this.edit(() => { p[end] = ref; });
       return true;
     }
@@ -1894,7 +2001,7 @@
 
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
-    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
+    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
@@ -2045,7 +2152,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) if (c.type === 'junction') s += symbol(c);
     for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c, valves.get(c.id));
     s += '<g class="shape-outlines" pointer-events="none" aria-hidden="true"/>';
-    if (edit) s += tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
+    if (edit) s += housingHandles() + tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
@@ -2142,6 +2249,29 @@ window.HPDesignerUI = { mount(root, embedded) {
     return s;
   }
 
+  function selectedHousing() {
+    const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
+    return c?.type === 'housing' && isNum(c.x) && isNum(c.y) ? c : null;
+  }
+
+  /** A selected frame has edge hit areas and four visible corner grips. */
+  function housingHandles() {
+    const c = selectedHousing();
+    if (!c) return '';
+    const { x, y, w, h } = D.housingFrame(c);
+    if (!(w > 0 && h > 0)) return '';
+    const hit = Math.min(px(7), w / 4, h / 4), grip = Math.min(px(3), hit);
+    const handle = (edge, cursor) => `data-h="housing" data-k="${edge}" style="cursor:${cursor}-resize"`;
+    const title = '<title>Drag to resize the housing without moving its contents</title>';
+    const line = (edge, cursor, x1, y1, x2, y2) => `<line ${handle(edge, cursor)} class="h-frame-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${2 * hit}">${title}</line>`;
+    const corner = (edge, cursor, cx, cy) => `<g ${handle(edge, cursor)}><rect class="h-frame-hit" x="${cx - hit}" y="${cy - hit}" width="${2 * hit}" height="${2 * hit}"/><rect class="h-frame-grip" x="${cx - grip}" y="${cy - grip}" width="${2 * grip}" height="${2 * grip}"/>${title}</g>`;
+    const r = x + w, b = y + h;
+    return line('n', 'ns', x, y, r, y) + line('s', 'ns', x, b, r, b)
+      + line('w', 'ew', x, y, x, b) + line('e', 'ew', r, y, r, b)
+      + corner('nw', 'nwse', x, y) + corner('ne', 'nesw', r, y)
+      + corner('sw', 'nesw', x, b) + corner('se', 'nwse', r, b);
+  }
+
   /** What dragging a tank part does, for its tooltip and the hint line. */
   function tankPartTip(s) {
     return s.kind === 'sensor' ? `Drag to move the ${s.key} sensor up or down`
@@ -2183,13 +2313,17 @@ window.HPDesignerUI = { mount(root, embedded) {
       const r = rectOf(gesture.start, gesture.cur);
       return `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" stroke-width="${px(1)}"/>`;
     }
-    if ((gesture.type !== 'connect' && gesture.type !== 'end') || (gesture.selectOnClick && !gesture.started)) return '';
-    const from = ed.resolveRef(gesture.anchor);
-    if (!from) return '';
-    const to = gesture.target ? { point: gesture.target.point, dir: gesture.target.ref ? ed.resolveRef(gesture.target.ref)?.dir : null } : { point: gesture.cur, dir: null };
-    const pts = HC.routePorts(from, to) || [from.point, to.point];
+    const ending = gesture.type === 'end';
+    if ((!ending && gesture.type !== 'connect') || ((ending || gesture.selectOnClick) && !gesture.started)) return '';
+    const anchor = ed.resolveRef(gesture.anchor);
+    if (!anchor) return '';
+    const target = gesture.target && { point: gesture.target.point, dir: ed.resolveRef(gesture.target.ref)?.dir };
+    const free = target || { point: gesture.cur, dir: null };
+    const [from, to] = ending && gesture.end === 'from' ? [free, anchor] : [anchor, free];
+    const pts = HC.routePorts(from, to, gesture.via) || [from.point, to.point];
     let s = `<path class="preview" d="M${pts.map((q) => q.join(' ')).join(' L')}" stroke-width="${px(2.5)}"/>`;
-    if (gesture.target && gesture.target.pipe != null) s += `<circle class="tee-ghost" cx="${gesture.target.point[0]}" cy="${gesture.target.point[1]}" r="${px(6)}" stroke-width="${px(1.5)}"/>`;
+    if (ending && target) s += `<circle class="h-end-target" cx="${target.point[0]}" cy="${target.point[1]}" r="${px(12)}" stroke-width="${px(2.5)}"/>`;
+    else if (gesture.target?.pipe != null) s += `<circle class="tee-ghost" cx="${target.point[0]}" cy="${target.point[1]}" r="${px(6)}" stroke-width="${px(1.5)}"/>`;
     return s;
   }
 
@@ -2208,7 +2342,11 @@ window.HPDesignerUI = { mount(root, embedded) {
     ed.sel = [`tp:${ref}`];
   }
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
-  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port'].includes(g.type);
+  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing'].includes(g.type);
+  function deleteSelection() {
+    const conflicts = ed.deleteSelection();
+    if (conflicts.length) flash(`Pipe settings differed at ${conflicts.join(', ')}; kept the first pipe's settings.`);
+  }
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -2252,11 +2390,13 @@ window.HPDesignerUI = { mount(root, embedded) {
   }
 
   /** Drop target for a pipe end: a port (or tank side), else a pipe to tee into. */
-  function dropTarget(p, exclude) {
-    const port = ed.portAt(p, px(HIT + 4), exclude);
+  function dropTarget(p, g) {
+    const ending = g.type === 'end', radius = px(HIT + 4);
+    const port = ed.portAt(p, radius, ending ? undefined : g.anchor, { discrete: ending });
+    if (ending) return port ? (port.ref === g.anchor ? null : port) : ed.tankSideAt(p, radius, { exclude: g.anchor });
     if (port) return port;
     const hit = ed.pipeAt(p, px(8));
-    if (hit && gesture.type === 'connect') {
+    if (hit) {
       const point = ed.pipeSplitPoint(hit.i, p);
       if (point) return { pipe: hit.i, point };
     }
@@ -2291,6 +2431,12 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const handle = ev.target.closest && ev.target.closest('[data-h]');
+    if (handle?.dataset.h === 'housing' && !ev.shiftKey) {
+      const c = selectedHousing();
+      if (!c) return;
+      gesture = { type: 'housing', id: c.id, frame: D.housingFrame(c), edge: handle.dataset.k, start: p, started: false };
+      return;
+    }
     if (handle?.dataset.h === 'tank-port') {
       const ref = handle.dataset.k, port = ed.resolveRef(ref);
       if (!port) return;
@@ -2325,11 +2471,12 @@ window.HPDesignerUI = { mount(root, embedded) {
         gesture = { type: 'seg', i, k: ed.viaIndexForSegment(i, +k), start: p, started: false };
       } else if (h === 'end') {
         const p0 = ed.pipes[i];
-        gesture = { type: 'end', i, end: k, anchor: k === 'from' ? p0.to : p0.from, cur: p, target: null };
+        const via = (p0.via || []).filter((q) => !D.isAuto(q));
+        gesture = { type: 'end', i, end: k, anchor: k === 'from' ? p0.to : p0.from, start: p, cur: p, target: null, via, started: false };
       }
       return;
     }
-    const hit = pick(p, ev.target, ev.altKey);
+    const hit = handle?.dataset.h === 'housing' ? { kind: 'comp', c: selectedHousing() } : pick(p, ev.target, ev.altKey);
     if (hit && hit.kind === 'port') {
       gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id, shift: ev.shiftKey };
       schedule();
@@ -2417,14 +2564,21 @@ window.HPDesignerUI = { mount(root, embedded) {
       selectTankPort(g.ref);
       const port = ed.tankPort(g.ref);
       if (port) hint(`${port.side} · ${fmtFrac(port.at)}`);
+    } else if (g.type === 'housing') {
+      const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
+      if (!g.started) {
+        if (Math.hypot(dx, dy) < px(4)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
+      ed.resizeHousing(g.id, g.frame, g.edge, dx, dy, { snap: view.snap });
     } else if (g.type === 'connect' || g.type === 'end') {
-      if (g.selectOnClick && !g.started) {
+      if ((g.selectOnClick || g.type === 'end') && !g.started) {
         if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < px(4)) return;
         g.started = true;
       }
       g.cur = p;
-      g.target = dropTarget(p, g.anchor);
-      if (g.target && g.target.ref === g.anchor) g.target = null;
+      g.target = dropTarget(p, g);
     } else if (g.type === 'marquee') g.cur = p;
     schedule();
   });
@@ -2447,8 +2601,9 @@ window.HPDesignerUI = { mount(root, embedded) {
       } else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
       else flash('Drop the pipe on a port, a tank side or another pipe.');
-    } else if (g.type === 'end') {
-      if (g.target && g.target.ref && !ed.reconnect(g.i, g.end, g.target.ref)) flash('Cannot reconnect there.', true);
+    } else if (g.type === 'end' && g.started) {
+      const target = dropTarget(toLayout(ev), g);
+      if (target?.ref && !ed.reconnect(g.i, g.end, target.ref)) flash('Cannot reconnect there.', true);
     } else if (g.type === 'marquee') {
       const r = rectOf(g.start, g.cur);
       const inside = (b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
@@ -2474,6 +2629,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const prev = hover?.ref;
+    const handle = targetEl.closest?.('[data-h="housing"], [data-h="end"]');
+    if (handle) {
+      hover = null;
+      hint(handle.dataset.h === 'housing' ? 'Drag to resize the housing without moving its contents.' : 'Drag this end to a highlighted port to reconnect it.');
+      if (prev) schedule();
+      return;
+    }
     const nozzle = targetEl.closest?.('[data-h="tank-port"]');
     hover = nozzle ? { kind: 'tank-port', ref: nozzle.dataset.k } : pick(p, targetEl, alt);
     const k = hover && hover.kind;
@@ -2829,8 +2991,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <div class="help"><h4>How to</h4><ul>
 <li>Add parts from the palette: click, or drag onto the drawing.</li>
 <li>Connect: drag from a port marker to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
-<li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag the end rings to reconnect.</li>
-<li>Dragging a housing moves everything inside it.</li>
+<li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag an end ring to a highlighted port to reconnect. Deleting a tee with two pipes joins them.</li>
+<li>Drag a housing by its interior to move it with its contents. Select it, then drag an edge or corner to resize it without moving any parts.</li>
 <li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
 <li>Test mode: click pumps and valves to switch them and check the flow; click a gate or tile to open its tab.</li>
 <li>Bindings: <code>$slot</code> names an input; entities are assigned later in the panel's setup mode.</li>
@@ -2840,7 +3002,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
   function multiPanel() {
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     return `<h3>${ed.sel.length} items selected</h3>
-<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
+<div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', deleteSelection, 'danger')}</div>
 <p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
   }
 
@@ -2856,7 +3018,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
-    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
       const sourceKind = c.props?.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
@@ -3015,7 +3177,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       pts.slice(1).forEach((q, k) => { const l = Math.abs(q[0] - pts[k][0]) + Math.abs(q[1] - pts[k][1]); if (l > best) { best = l; at = k; } });
       const mid = [(pts[at][0] + pts[at + 1][0]) / 2, (pts[at][1] + pts[at + 1][1]) / 2];
       if (!ed.splitPipe(i, ed.pipeSplitPoint(i, mid))) flash('Cannot add a junction on this pipe.', true);
-    }) : ''}${action('Delete', () => { ed.sel = [`p:${i}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    }) : ''}${action('Delete', () => { ed.sel = [`p:${i}`]; deleteSelection(); }, 'danger')}</div>`;
     h += jsonEditor('Raw pipe (JSON)', p, (v) => {
       if (!isObj(v)) throw new Error('A pipe must be a JSON object.');
       ed.edit((d) => { d.pipes[i] = v; });
@@ -3401,7 +3563,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod) handled = false;
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
-      if (!p) ed.deleteSelection();
+      if (!p) deleteSelection();
       else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
       else flash('Disconnect the pipes before removing this port.', true);
     } else if (key === 'escape') {
@@ -3450,7 +3612,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 /* Host the same designer as dist/designer.html, with Home Assistant as its file store. */
 (function (root) {
   'use strict';
-  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}\n.pal small{display:block;color:var(--muted);font-size:.875em;margin-top:2px}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .fixed-port{pointer-events:none}\n#canvas .po .nozzle-rim{fill:var(--warn)} #canvas .pq .nozzle-rim{fill:#788696} #canvas .pc .nozzle-rim{fill:#aeb9c7}\n#canvas circle.nozzle-rim{stroke:#232a33}\n#canvas .hot .nozzle-rim{fill:var(--acc);stroke:#fff}\n#canvas .hotmark{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas [data-component] [data-outline]{pointer-events:visiblePainted}\n#canvas .h-nozzle{cursor:move} #canvas .h-nozzle text{pointer-events:none}\n#canvas .sel-nozzle{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .selection-color{flood-color:var(--acc)}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:none;stroke:#fff;cursor:crosshair}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n#canvas .h-sensor.h-part{fill:rgba(3,169,244,.04);cursor:move}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel title=\"Decimal places shown for tank heights and tank side positions. Grid positions keep their exact fraction; off-grid drags and 1 px steps are stored rounded to it\">Precision \u003cselect id=\"precision\">\u003coption>1\u003c/option>\u003coption>2\u003c/option>\u003coption selected>3\u003c/option>\u003coption>4\u003c/option>\u003coption>5\u003c/option>\u003coption>6\u003c/option>\u003c/select>\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
+  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}\n.pal small{display:block;color:var(--muted);font-size:.875em;margin-top:2px}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .fixed-port{pointer-events:none}\n#canvas .po .nozzle-rim{fill:var(--warn)} #canvas .pq .nozzle-rim{fill:#788696} #canvas .pc .nozzle-rim{fill:#aeb9c7}\n#canvas circle.nozzle-rim{stroke:#232a33}\n#canvas .hot .nozzle-rim{fill:var(--acc);stroke:#fff}\n#canvas .hotmark{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas [data-component] [data-outline]{pointer-events:visiblePainted}\n#canvas .h-nozzle{cursor:move} #canvas .h-nozzle text{pointer-events:none}\n#canvas .sel-nozzle{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .selection-color{flood-color:var(--acc)}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:transparent;stroke:#fff;cursor:crosshair}\n#canvas .h-end:hover{stroke:var(--acc)}\n#canvas .h-end-target{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .h-frame-edge{stroke:transparent}\n#canvas .h-frame-edge:hover{stroke:var(--acc);stroke-opacity:.32}\n#canvas .h-frame-hit{fill:transparent}\n#canvas .h-frame-grip{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n#canvas .h-sensor.h-part{fill:rgba(3,169,244,.04);cursor:move}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel title=\"Decimal places shown for tank heights and tank side positions. Grid positions keep their exact fraction; off-grid drags and 1 px steps are stored rounded to it\">Precision \u003cselect id=\"precision\">\u003coption>1\u003c/option>\u003coption>2\u003c/option>\u003coption selected>3\u003c/option>\u003coption>4\u003c/option>\u003coption>5\u003c/option>\u003coption>6\u003c/option>\u003c/select>\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
   const drafts = new Map();
   const errorText = (err) => err?.message || err?.code || String(err);
   const keyFor = (panel) => panel.hass.user.id || panel.hass.user.name || 'admin';

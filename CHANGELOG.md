@@ -3,6 +3,19 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Select a housing and drag its edges or corners to resize it without moving its contents.
+- Deleting a tee with exactly two pipes joins their routes and keeps the first pipe's
+  settings, with a notice if the settings differ.
+
+### Fixed
+
+- The whole end ring of a selected pipe can be dragged to reconnect it, with a visible
+  drop target on ports, tank nozzles, and tees.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added

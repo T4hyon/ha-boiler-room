@@ -63,7 +63,13 @@ header .brand{font-size:16px;font-weight:600;margin-right:6px}
 #canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}
 #canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}
 #canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}
-#canvas .h-end{fill:none;stroke:#fff;cursor:crosshair}
+#canvas .h-end{fill:transparent;stroke:#fff;cursor:crosshair}
+#canvas .h-end:hover{stroke:var(--acc)}
+#canvas .h-end-target{fill:none;stroke:var(--acc);pointer-events:none}
+#canvas .h-frame-edge{stroke:transparent}
+#canvas .h-frame-edge:hover{stroke:var(--acc);stroke-opacity:.32}
+#canvas .h-frame-hit{fill:transparent}
+#canvas .h-frame-grip{fill:var(--acc);stroke:#fff;pointer-events:none}
 #canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}
 #canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}
 #canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}
