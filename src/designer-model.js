@@ -1166,24 +1166,6 @@
       return [dx, dy];
     }
 
-    /**
-     * Line up the whole current drawing with the grid as one undo step: every part as if moved
-     * on its own, and every bend. Ports and bends on one line stay on one line.
-     */
-    alignAll({ grid = this.grid } = {}) {
-      if (!(grid > 1)) return;
-      const snap = (v) => Math.round(v / grid) * grid;
-      this.edit(() => {
-        for (const c of this.components) if (isObj(c) && isNum(c.x) && isNum(c.y)) this.alignComponent(c, c.x, c.y, { grid });
-        for (const p of this.pipes) {
-          if (!isObj(p)) continue;
-          for (const key of ['via', 'pts']) {
-            if (Array.isArray(p[key])) p[key] = p[key].map((q) => (Array.isArray(q) && isNum(q[0]) && isNum(q[1]) ? [snap(q[0]), snap(q[1]), ...q.slice(2)] : q));
-          }
-        }
-      });
-    }
-
     /** Move components by a delta as one step (keyboard nudges, tests). */
     moveBy(ids, dx, dy, { snap = false } = {}) {
       this.applyDrag(this.dragPlan(ids), dx, dy, snap);

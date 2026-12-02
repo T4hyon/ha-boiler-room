@@ -495,9 +495,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
      and bends keep their places relative to each other and their fitted endpoints, so straight
      runs inside the group stay straight. Rotation and mirror fit the new ports too, and a full
      turn or a second mirror puts the part back where it was. Existing drawings are not
-     realigned on load: *Align to grid* lines up every part, port and bend of the open drawing
-     with the grid in one step (undo reverts it), keeping lines that were straight straight.
-     Moving a part on its own also aligns it; turn *Snap* off to keep a free position.
+     realigned on load; move a part on its own to align it, or turn *Snap* off to keep a free
+     position.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay

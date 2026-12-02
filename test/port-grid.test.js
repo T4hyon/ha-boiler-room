@@ -274,40 +274,16 @@ test('a snapped drag puts parts without ports, and axes no port crosses, on the 
   ]);
 });
 
-test('Align to grid lines up a legacy drawing in one undo step and keeps straight runs straight', () => {
-  const original = { ...D.blankLayout(), components: [
-    { id: 'mains', type: 'watersource', x: 20, y: 80 },
-    { id: 'valve', type: 'valve2', x: 230, y: 90 },
-    { id: 'meter', type: 'meter', x: 390, y: 81 },
-    { id: 'boiler', type: 'boiler', x: 603, y: 207, props: { side: 'left' } },
-    { id: 'tee', type: 'junction', x: 503, y: 363 },
-    { id: 'gauge', type: 'gauge', x: 33, y: 407 },
-  ], pipes: [
-    { from: 'mains.out', to: 'valve.in', kind: 'water' },
-    { from: 'valve.out', to: 'meter.in', kind: 'water', via: [[350, 141], [350, 139]] },
-    { from: 'tee.port', to: 'boiler.return' },
-  ] };
-  const ed = new D.Editor(JSON.parse(JSON.stringify(original)));
-  ed.grid = 10;
-  assert.deepEqual(ed.route(2), [[503, 363], [603, 363]]);
-  ed.alignAll();
-  ed.components.forEach((c) => assertAligned(ed, c.id));
-  assert.deepEqual([ed.component('gauge').x, ed.component('gauge').y], [30, 410]);
-  assert.deepEqual(ed.route(0), [[174, 140], [230, 140]]);
-  assert.deepEqual(ed.pipes[1].via, [[350, 140], [350, 140]], 'bends land on the grid with their ports');
-  assert.deepEqual(ed.route(1), [[310, 140], [390, 140]]);
-  assert.deepEqual(ed.route(2), [[500, 360], [600, 360]], 'the tee stays in line with the fitted boiler return');
-  assert.ok(ed.undo());
-  assert.deepEqual(ed.layout(), original, 'undo restores the drawing exactly');
-});
-
-test('the shipped demo is already aligned to the default grid', () => {
+test('the shipped demo has every port and bend on the default grid, with the routes it always had', () => {
+  // Route points and straight runs per tab, as in the demo before it was aligned: no bend was added.
+  const shapes = { home: [0, 0], heating: [101, 11], water: [20, 7] };
   for (const tab of demo.tabs.map((t) => t.id)) {
     const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab });
+    assert.equal(ed.grid, 10);
     ed.components.forEach((c) => assertAligned(ed, c.id));
-    const before = ed.layout();
-    ed.alignAll();
-    assert.deepEqual(ed.layout(), before, `${tab} needs no realignment`);
+    ed.pipes.forEach((p) => (p.via || []).forEach((q) => assert.ok(q[0] % 10 === 0 && q[1] % 10 === 0, `${p.from} bend ${q} is on the grid`)));
+    const routes = ed.pipes.map((_, i) => ed.route(i));
+    assert.deepEqual([routes.reduce((n, r) => n + r.length, 0), routes.filter((r) => r.length === 2).length], shapes[tab], tab);
   }
 });
 
