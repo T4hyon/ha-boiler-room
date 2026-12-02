@@ -699,7 +699,7 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   let fieldNo = 0;
   /** One labelled input. commit(value) receives the parsed value (undefined = remove). */
-  function field(label, kind, value, commit, opt) {
+  function field(label, kind, value, commit, opt, optionLabels = {}) {
     const k = `f${fieldNo++}`;
     const id = `in-${k}`;
     let input;
@@ -709,7 +709,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
     } else if (kind === 'enum') {
       const opts = opt;
-      input = `<select id="${id}" data-k="${k}"><option value="">(default)</option>${opts.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      input = `<select id="${id}" data-k="${k}"><option value="">${esc(optionLabels.default || '(default)')}</option>${opts.map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(optionLabels[o] || o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'num') {
       input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
@@ -955,11 +955,18 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
-    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      const sourceKind = c.props?.kind || 'mains';
+    for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
+      const sourceKind = props.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
-      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
-      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
+      const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
+      if (opt === null) continue;
+      const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+      const labels = path === 'display' && c.type === 'vessel'
+        ? { default: 'Analog + digital (default)', 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
+        : typeof spec === 'function' ? { default: `${opt[0]} (default)` } : undefined;
+      const value = ed.getProp(id, path);
+      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), opt, labels);
     }
     h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);

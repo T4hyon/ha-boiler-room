@@ -14,10 +14,11 @@ const demo = require('../src/demo-project.json');
 const across = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
 const PARTS = [...new Set([...Lib.TYPES, ...D.PALETTE])];
 
-function assertAligned(ed, id) {
+function assertAligned(ed, id, { legacy = false } = {}) {
   const ports = ed.portsOf(ed.component(id));
   for (const { ref, point, dir } of ports) {
-    for (const i of across(dir)) assert.ok(point[i] % ed.grid === 0, `${ref} at ${point} misses the ${ed.grid}-unit grid across ${dir}`);
+    const axes = !legacy && ['valve3', 'mixer', 'vessel'].includes(ed.component(id).type) ? [0, 1] : across(dir);
+    for (const i of axes) assert.ok(point[i] % ed.grid === 0, `${ref} at ${point} misses the ${ed.grid}-unit grid on axis ${i}`);
   }
   return ports;
 }
@@ -46,23 +47,30 @@ test('placement, drag, rotation and mirror align every component port across its
   }
 });
 
-test('fitting never moves a port along its own direction, so only uneven same-side spacing gets a join', () => {
+test('fitting keeps ports along their direction unless their stub ends snap on both axes', () => {
   for (const grid of [5, 10, 20]) {
     const ed = new D.Editor(D.blankLayout());
     ed.grid = grid;
     for (const part of PARTS) {
       const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
       const native = ed.portsOf({ ...c, portAnchors: undefined });
-      ed.portsOf(c).forEach((p, k) => [0, 1].filter((i) => !across(p.dir).includes(i))
-        .forEach((i) => assert.equal(p.point[i], native[k].point[i], `${p.ref} keeps its position along ${p.dir} on grid ${grid}`)));
+      ed.portsOf(c).forEach((p, k) => [0, 1].filter((i) => !across(p.dir).includes(i)).forEach((i) => {
+        const v = native[k].point[i];
+        const expected = ['valve3', 'mixer', 'vessel'].includes(c.type) ? Math.round(v / grid) * grid : v;
+        assert.equal(p.point[i], expected, `${p.ref} along ${p.dir} on grid ${grid}`);
+      }));
     }
   }
   const ed = new D.Editor(D.blankLayout());
   ed.grid = 20;
-  for (const part of ['meter', 'hx', 'regulator', 'valve3', 'mixer']) {
+  for (const part of ['meter', 'hx', 'regulator']) {
     const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
     assert.equal(c.portAnchors, undefined, `${part} needs no fitted endpoints`);
     assert.equal(HC.portJoins(c, []), '', `${part} draws no join stubs`);
+  }
+  for (const [part, stub] of [['valve3', 'M40 94L40 90'], ['mixer', 'M40 94L40 90'], ['vessel', 'M42 144L42 140']]) {
+    const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
+    assert.ok(HC.portJoins(c).includes(`d="${stub}"`), `${part} joins the snapped end of its longest stub`);
   }
   const hp = ed.component(ed.addComponent('heatpump', 315, 283, { center: true }));
   const native = ed.portsOf({ ...hp, portAnchors: undefined });
@@ -281,7 +289,7 @@ test('the shipped demo has every port and bend on the default grid, without extr
   for (const tab of demo.tabs.map((t) => t.id)) {
     const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab });
     assert.equal(ed.grid, 10);
-    ed.components.forEach((c) => assertAligned(ed, c.id));
+    ed.components.forEach((c) => assertAligned(ed, c.id, { legacy: true }));
     ed.pipes.forEach((p) => (p.via || []).forEach((q) => assert.ok(q[0] % 10 === 0 && q[1] % 10 === 0, `${p.from} bend ${q} is on the grid`)));
     const routes = ed.pipes.map((_, i) => ed.route(i));
     assert.deepEqual([routes.reduce((n, r) => n + r.length, 0), routes.filter((r) => r.length === 2).length], shapes[tab], tab);

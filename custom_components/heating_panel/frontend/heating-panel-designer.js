@@ -128,15 +128,21 @@
 
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
-   * text, num, bool (def = value when the prop is absent), enum (opts). Paths are dotted.
+   * text, num, bool (def = value when the prop is absent), enum (opts, optionally computed).
+   * Paths are dotted. A computed enum can return null to hide an inapplicable field.
    */
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
-    ['dir', 'enum', ['right', 'down', 'left', 'up']]];
+  const DIR_FIELD = ['dir', 'enum', ['right', 'down', 'left', 'up']];
+  const MOTOR_SIDE = ['motorSide', 'enum', ({ type, props = {} }) => {
+    if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
+    return HC.motorSides(type, props);
+  }];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
-    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
-    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
+    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
     valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -157,7 +163,9 @@
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
-    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
+    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['orientation', 'enum', ['vertical', 'horizontal']],
+      ['portSide', 'enum', (c) => HC.vesselSides(c.props)], ['display', 'enum', ['analog-digital', 'analog', 'digital', 'level']],
+      ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     gauge: [['label', 'text'], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     tap: [['flow', 'bind'], ['t', 'bind'], ['mirror', 'bool', false]],
     badge: [['t', 'bind'], ['name', 'text']],
@@ -172,8 +180,8 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -1069,7 +1077,8 @@
 
     /**
      * Put the part at (x, y) with its ports on the grid. A move snaps each port from where it
-     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one;
+     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one.
+     * Three-way valves and vessels also fit their stub ends along the pipe direction;
      * an axis that no port crosses (all of a portless part) snaps its origin. refit (after rotate
      * or mirror) keeps the origin's nearest grid point instead, so a full rotation or a second
      * mirror returns to the start. ports: false only places the origin and keeps the fitted
@@ -1086,13 +1095,14 @@
       c.y = place(y, anchor[1]);
       if (!fit) return;
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
+      const fitEnds = ['valve3', 'mixer', 'vessel'].includes(c.type);
       const [wanted, base] = refit ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
       for (const [k, p] of ports.entries()) {
         const key = HC.portKey(p);
         if (seen.has(key)) continue; // aliases of the same physical port
         seen.add(key);
         const native = p.point.map((v, i) => v + origin[i]), at = wanted[k].point.map((v, i) => v + base[i]), axes = acrossAxes(p.dir);
-        const point = native.map((v, i) => (axes.includes(i) ? snap(at[i]) : v));
+        const point = native.map((v, i) => axes.includes(i) ? snap(at[i]) : fitEnds ? snap(v) : v);
         // If two nozzles facing the same way fit the same line, use the next free line along the edge.
         const axis = axes.at(-1), lane = point[axis], toward = at[axis] < lane ? -1 : 1;
         for (let n = 1; n <= 2 * ports.length && occupied.has(`${p.dir}:${point[axis]}`); n++) {
@@ -1333,9 +1343,13 @@
       if (!c) return;
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
+      const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
       );
+      const sides = key === 'orientation' && vesselShape ? HC.vesselSides
+        : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
+      const sideProp = vesselShape ? 'portSide' : 'motorSide';
       this.edit(() => {
         if (!isObj(c.props)) c.props = {};
         let o = c.props;
@@ -1345,7 +1359,9 @@
         }
         const last = keys.at(-1);
         const changed = o[last] !== value;
+        const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
+        if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
@@ -2601,7 +2617,7 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   let fieldNo = 0;
   /** One labelled input. commit(value) receives the parsed value (undefined = remove). */
-  function field(label, kind, value, commit, opt) {
+  function field(label, kind, value, commit, opt, optionLabels = {}) {
     const k = `f${fieldNo++}`;
     const id = `in-${k}`;
     let input;
@@ -2611,7 +2627,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
     } else if (kind === 'enum') {
       const opts = opt;
-      input = `<select id="${id}" data-k="${k}"><option value="">(default)</option>${opts.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      input = `<select id="${id}" data-k="${k}"><option value="">${esc(optionLabels.default || '(default)')}</option>${opts.map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(optionLabels[o] || o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'num') {
       input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
@@ -2857,11 +2873,18 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
-    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      const sourceKind = c.props?.kind || 'mains';
+    for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
+      const sourceKind = props.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
-      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
-      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
+      const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
+      if (opt === null) continue;
+      const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+      const labels = path === 'display' && c.type === 'vessel'
+        ? { default: 'Analog + digital (default)', 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
+        : typeof spec === 'function' ? { default: `${opt[0]} (default)` } : undefined;
+      const value = ed.getProp(id, path);
+      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), opt, labels);
     }
     h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);

@@ -3,6 +3,16 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Expansion vessels can be vertical or horizontal, with the pipe on either end. The display
+  can show a dial, a number, both (the default), or a number over a colour-coded pressure level.
+- Both designers can rotate and mirror 3-way and mixing valves, and place the motor head on
+  either side of motorised valves. The motor letter and position chips stay upright.
+  Existing drawings keep their defaults and port connections.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
