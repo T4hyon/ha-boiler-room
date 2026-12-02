@@ -133,7 +133,8 @@ test('vessel and valve property edits keep bindings, named pipes, and snapped en
   prop(vessel, 'display', 'level');
 
   const endpoints = [valve, vessel].flatMap((id) => ed.portsOf(ed.component(id)));
-  assert.ok(endpoints.every(({ point }) => point.every((x) => x % ed.grid === 0)));
+  const across = (dir) => (dir === 'up' || dir === 'down' ? [0] : [1]);
+  assert.ok(endpoints.every(({ point, dir }) => across(dir).every((i) => point[i] % ed.grid === 0)));
   const route = ed.route(pipe);
   assert.deepEqual(route[0], endpoints.find((p) => p.ref === from).point);
   assert.deepEqual(route.at(-1), endpoints.find((p) => p.ref === to).point);

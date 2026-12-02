@@ -1077,8 +1077,7 @@
 
     /**
      * Put the part at (x, y) with its ports on the grid. A move snaps each port from where it
-     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one.
-     * Three-way valves and vessels also fit their stub ends along the pipe direction;
+     * would land (its endpoint under `anchors`, moved along), so ports on one line stay on one;
      * an axis that no port crosses (all of a portless part) snaps its origin. refit (after rotate
      * or mirror) keeps the origin's nearest grid point instead, so a full rotation or a second
      * mirror returns to the start. ports: false only places the origin and keeps the fitted
@@ -1095,14 +1094,13 @@
       c.y = place(y, anchor[1]);
       if (!fit) return;
       const origin = [c.x, c.y], fitted = {}, seen = new Set(), occupied = new Set();
-      const fitEnds = ['valve3', 'mixer', 'vessel'].includes(c.type);
       const [wanted, base] = refit ? [ports, origin] : [this.portsOf({ ...c, x: 0, y: 0, portAnchors: anchors }, tankRefs), [x, y]];
       for (const [k, p] of ports.entries()) {
         const key = HC.portKey(p);
         if (seen.has(key)) continue; // aliases of the same physical port
         seen.add(key);
         const native = p.point.map((v, i) => v + origin[i]), at = wanted[k].point.map((v, i) => v + base[i]), axes = acrossAxes(p.dir);
-        const point = native.map((v, i) => axes.includes(i) ? snap(at[i]) : fitEnds ? snap(v) : v);
+        const point = native.map((v, i) => (axes.includes(i) ? snap(at[i]) : v));
         // If two nozzles facing the same way fit the same line, use the next free line along the edge.
         const axis = axes.at(-1), lane = point[axis], toward = at[axis] < lane ? -1 : 1;
         for (let n = 1; n <= 2 * ports.length && occupied.has(`${p.dir}:${point[axis]}`); n++) {

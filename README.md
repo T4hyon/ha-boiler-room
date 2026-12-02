@@ -580,8 +580,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
-     column from adding a jog. Three-way valve, mixer and expansion vessel endpoints also
-     snap along the pipe direction. A part without ports, and the direction no port of a part crosses,
+     column from adding a jog. A part without ports, and the direction no port of a part crosses,
      snaps its position to the grid. When parts move together (a housing with its contents, a
      multi-selection, an arrow-key nudge of several parts, a duplicate or a paste), they move as
      one by the step that lines up the part you grab (or the first one) with the grid. All parts
