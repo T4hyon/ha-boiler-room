@@ -59,6 +59,23 @@ test('type marks and actuator heads render independently without SVG IDs', () =>
   assert.match(left, /<\/g><text x="40" y="20.5"[^>]*>M<\/text>/, 'text is outside the transform');
 });
 
+test('motor letters and position chips stay upright in every valve orientation', () => {
+  const dirs = ['right', 'down', 'left', 'up'];
+  const mounts = [
+    [HC.valve, false, [[40, 16], [64, 40], [40, 16], [16, 40]]],
+    [HC.anglevalve, false, [[40, 10], [70, 40], [40, 70], [10, 40]]],
+    [HC.anglevalve, true, [[40, 10], [70, 40], [40, 70], [10, 40]]],
+  ];
+  for (const [render, mirror, centres] of mounts) for (const [i, dir] of dirs.entries()) {
+    const svg = render({ dir, mirror, actuator: 'motor', position: 35 });
+    const upright = svg.split('</g>').at(-1);
+    const labels = [...upright.matchAll(/<text x="([\d.]+)" y="([\d.]+)"([^>]*)>(M|35%)<\/text>/g)];
+    assert.deepEqual(labels.map((label) => label[4]), ['M', '35%'], `${render.name} ${dir} mirror=${mirror}`);
+    assert.ok(labels.every((label) => !label[3].includes('transform=')));
+    assert.deepEqual([+labels[0][1], +labels[0][2] - 4.5], centres[i], 'letter stays centred in the rotated motor head');
+  }
+});
+
 test('native ports follow artwork in all directions, and snapped ports fit the editor grid', () => {
   const descriptors = (part) => ['in', 'out'].map((name) => {
     const { point, dir } = HC.resolvePort(part, name);

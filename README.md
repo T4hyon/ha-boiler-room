@@ -338,6 +338,7 @@ without losing its position binding or pipe connections.
 
 Both components accept `actuator: "manual"` (lever or handwheel; the default), `"motor"`
 (the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
+The **M** and percentage labels stay upright when the valve is rotated or mirrored.
 The actuator is a drawing option, not a control command. The existing zone (`valve2`)
 and check (`checkvalve`, Rückschlagventil) valves are unchanged.
 
