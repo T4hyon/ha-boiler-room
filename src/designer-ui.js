@@ -760,8 +760,10 @@ window.HPDesignerUI = { mount(root, embedded) {
       input = `<input type="checkbox" id="${id}" data-k="${k}" ${(value === undefined ? def : !!value) ? 'checked' : ''}>`;
       handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
     } else if (kind === 'enum') {
-      const opts = opt;
-      input = `<select id="${id}" data-k="${k}"><option value="">${esc(optionLabels.default || '(default)')}</option>${opts.map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(optionLabels[o] || o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      // opt: the options (the first is the default), or { opts, def } (see HPDesigner.enumOptions).
+      // optionLabels: display names by option value.
+      const { opts, def } = Array.isArray(opt) ? { opts: opt, def: opt[0] } : opt;
+      input = `<select id="${id}" data-k="${k}">${D.enumOptions(opts, value, def, optionLabels).map((o) => `<option value="${esc(o.value)}"${o.selected ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'num') {
       input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
@@ -930,11 +932,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (fn) { try { fn(b); } catch (e) { flash(e.message, true); } sideKey = ''; schedule(); }
   });
 
+  const paletteSection = (type) => D.PALETTE_GROUPS.find((g) => g.types.includes(type)).title;
   const pipeStyleFields = [['Corner radius', 'cornerRadius'], ['Hop radius', 'hopRadius'], ['Bridge merge distance', 'bridgeMerge']];
 
   function tabSection() {
     if (!ed.project) {
-      return `<h3>Tabs</h3><p class="help">This layout is one drawing, shown as one tab. <b>+ Tab</b> above the drawing adds another tab with a drawing of its own, for example an overview with tiles or the substation of a district heating system. That turns the layout into a project: <code>panel.json</code> plus one file per drawing. Inputs (<code>$slots</code>) and their entity assignments are shared by all tabs. Link tabs with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>Tabs &amp; navigation</i>).</p>`;
+      return `<h3>Tabs</h3><p class="help">This layout is one drawing, shown as one tab. <b>+ Tab</b> above the drawing adds another tab with a drawing of its own, for example an overview with tiles or the substation of a district heating system. That turns the layout into a project: <code>panel.json</code> plus one file per drawing. Inputs (<code>$slots</code>) and their entity assignments are shared by all tabs. Link tabs with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>${esc(paletteSection('gate'))}</i>).</p>`;
     }
     const tid = ed.currentTab;
     if (tid == null) {
@@ -988,15 +991,7 @@ ${librarySection()}
 ${field('header clock', 'bind', hd.clock, setNested('header', hd, 'clock'))}
 ${field('header auto', 'bind', hd.auto, setNested('header', hd, 'auto'))}
 ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
-<div class="help"><h4>How to</h4><ul>
-<li>Add parts from the palette: click, or drag onto the drawing.</li>
-<li>Connect: drag from a port marker to another port. Drop on a tank side for a tank connection, or on a pipe to add a tee (junction). Dragging a junction or tank nozzle moves it; to start a pipe from it, select it and drag its + handle (or <kbd>Alt</kbd>+drag it).</li>
-<li>Select a pipe to bend it: drag a ◆ to add a bend, drag ● to move it, double-tap ● to remove it. Drag an end ring to a highlighted port to reconnect. Deleting a tee with two pipes joins them.</li>
-<li>Drag a housing by its interior to move it with its contents. Select it, then drag an edge or corner to resize it without moving any parts.</li>
-<li><kbd>Del</kbd> delete · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate · <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> copy and paste (also into another drawing) · arrows nudge · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+wheel zoom</li>
-<li>Test mode: click pumps and valves to switch them and check the flow; click a gate or tile to open its tab.</li>
-<li>Bindings: <code>$slot</code> names an input; entities are assigned later in the panel's setup mode.</li>
-</ul></div>`;
+<p class="help">New here? <b>? Help</b> in the toolbar (or <kbd>?</kbd>) explains how to add parts, connect pipes and the keyboard shortcuts.</p>`;
   }
 
   function multiPanel() {
@@ -1027,10 +1022,10 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
       const labels = path === 'display' && c.type === 'vessel'
-        ? { default: 'Analog + digital (default)', 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
-        : typeof spec === 'function' ? { default: `${opt[0]} (default)` } : undefined;
+        ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' } : undefined;
+      const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
       const value = ed.getProp(id, path);
-      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), opt, labels);
+      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), o, labels);
     }
     h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
@@ -1059,13 +1054,13 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     const connected = ed.connections().get(p.ref) || 0;
     return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
       + stepMode()
-      + field('Side', 'enum', p.side, (v) => { if (v) set('side')(v); else sideKey = ''; }, HC.TANK_SIDES)
+      + field('Side', 'enum', p.side, set('side'), { opts: HC.TANK_SIDES, def: null })
       + stepper('Position', p.at, (v) => {
         if (!isNum(v) || v < 0 || v > 1) throw new Error('Position must be a fraction from 0 to 1.');
         set('at')(v);
       }, (from, dir, pixel) => select(ed.stepTankPort(ref, dir, { pixel, from, grid: view.grid })),
       { frac: true, note: offsetNote(p.spec, p.at), noteTip: horizontal ? 'From the left end of the side' : 'From the top of the side' })
-      + field('Label', 'text', p.label, set('label')) + field('Flow arrow', 'enum', p.direction, set('direction'), ['in', 'out'])
+      + field('Label', 'text', p.label, set('label')) + field('Flow arrow', 'enum', p.direction, set('direction'), { opts: ['in', 'out'], def: 'none' })
       + `<p class="help">Position is a fraction measured from the ${horizontal ? 'left' : 'top'}. The arrow is visual only. Drag the + handle to start a pipe.${connected ? ` Connected to ${connected} ${connected === 1 ? 'pipe' : 'pipes'}.` : ''}</p>`;
   }
 
@@ -1163,7 +1158,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         h += `<div class="acts">${action(`Edit ${end} tank port`, () => selectTankPort(p[end]))}</div>`;
       }
     }
-    h += field('kind', 'enum', p.kind ?? 'pipe', set('kind'), ['pipe', 'water', 'wire']);
+    h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'water', 'wire']);
     if (!wire && p.kind !== 'water') h += field('t (temperature)', 'bind', p.t, set('t'));
     h += field('active (flow)', 'bind', p.active, set('active'));
     h += sharedNote([p.t, p.active, p.speed, p.pv]);
@@ -1479,6 +1474,62 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   $('paste-ok').onclick = () => { if (confirmReplace() && importText($('paste-text').value, 'the pasted JSON')) $('dlg-paste').close(); };
   $('export-close').onclick = () => $('dlg-export').close();
 
+  // Built-in help: how to use the designer, for the standalone page and the editor in Home Assistant.
+  function helpHtml() {
+    const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join('+');
+    const sections = D.PALETTE_GROUPS.map((g) => `<i>${esc(g.title)}</i>`);
+    const save = embedded
+      ? `<li><b>Save</b> (${k('Ctrl', 'S')}) writes <code>panel.json</code> and <code>drawings/*.json</code> (or <code>layout.json</code>) to <code>/config/heating_panel/</code> in Home Assistant. If the files changed on disk meanwhile, you choose to reload or overwrite.</li>
+<li><b>Back to panel</b> leaves the editor; unsaved changes ask first.</li>`
+      : `<li>Your work is kept in this browser. To use it in Home Assistant, <b>Download</b> or <b>Copy</b> the files${canFolder ? ', or <b>Open folder…</b> and <b>Save</b> (' + k('Ctrl', 'S') + ') straight into the <code>heating_panel</code> folder' : ''}, and put them into <code>/config/heating_panel/</code>. Then reload the layout in the panel.</li>
+<li>Easier: in Home Assistant, open the panel and press <b>Edit layout</b>. The same editor saves directly there.</li>
+<li><b>Open…</b>, <b>Paste…</b> and <b>Demo</b> load a layout; <b>New</b> starts empty.</li>`;
+    return `<h4>Add parts</h4><ul>
+<li>Click a part in the palette on the left, or drag it onto the drawing. Sections: ${sections.slice(0, -1).join(', ')} and ${sections[sections.length - 1]}; click a section title to fold it.</li>
+<li><i>Search parts</i> filters by name, e.g. <code>dhw</code>, <code>tee</code> or <code>Kugelhahn</code>; ${k('Esc')} clears it.</li>
+</ul>
+<h4>Select, move, rotate</h4><ul>
+<li>Click a part to select it and edit its properties on the right; drag it to move it. With <i>Snap</i> on, ports land on the grid.</li>
+<li>${k('Shift')}+click adds a part or pipe to the selection or removes it; ${k('Shift')}+drag on empty space selects an area; ${k('Ctrl', 'A')} selects all parts. Drag one selected part to move all of them.</li>
+<li>${k('R')} rotates, ${k('M')} mirrors (or the buttons in the properties). Arrow keys nudge by one grid step, with ${k('Shift')} by 1 px.</li>
+<li>Drag a housing by its interior to move it with everything inside. Select it, then drag an edge or corner to resize it without moving any parts.</li>
+<li>Drag empty space to pan; ${k('Ctrl')}+wheel or pinch zooms; <b>Fit</b> shows the whole drawing.</li>
+</ul>
+<h4>Connect pipes</h4><ul>
+<li>Drag from a port marker to another port. Drop on a tank edge to connect at that height, or on a pipe to add a tee (junction).</li>
+<li>To start a pipe at a junction or tank nozzle, select it and drag its + handle (or ${k('Alt')}+drag it).</li>
+<li>Select a pipe to bend it: drag a ◆ to add a bend, drag a ● to move it, double-tap a ● to remove it. Drag an end ring to a highlighted port to reconnect the pipe. Deleting a tee with two pipes joins them.</li>
+<li>A pipe's <i>kind</i> picks pipe, water (cold water) or wire (power).</li>
+</ul>
+<h4>Properties and inputs</h4><ul>
+<li><code>$slot</code> names an input, e.g. <code>$pump_heating</code>. Entities are assigned later in the panel's setup mode, not here.</li>
+<li>In lists, the entry marked <i>(default)</i> is what the part shows when the property is not set.</li>
+<li>Click empty space for the tab, drawing, pipe style and header settings.</li>
+</ul>
+<h4>Tabs and drawings</h4><ul>
+<li>The tab bar above the drawing switches tabs; <b>+ Tab</b> adds a tab with a drawing of its own. Inputs and their entities are shared by all tabs.</li>
+<li>The drawing library (click empty space) opens, duplicates and adds drawings; a draft is a drawing no tab shows.</li>
+<li>Gates and tiles (<i>${esc(paletteSection('gate'))}</i>) link tabs: a gate where a pipe continues in another tab, a tile as a summary card.</li>
+<li>${k('Ctrl', 'C')} / ${k('Ctrl', 'V')} copies parts, also into another drawing.</li>
+</ul>
+<h4>Test and save</h4><ul>
+<li><b>Test</b> (${k('T')}): click pumps and valves to switch them and check the flow; gates and tiles open their tab.</li>
+<li>The badge next to Test counts validation problems; the list below the properties jumps to each.</li>
+${save}
+</ul>
+<h4>Keyboard</h4><ul>
+<li>${k('Del')} delete · ${k('R')} rotate · ${k('M')} mirror · ${k('Ctrl', 'D')} duplicate · ${k('Ctrl', 'C')} / ${k('Ctrl', 'V')} copy and paste · ${k('Ctrl', 'A')} select all · arrows nudge · ${k('Esc')} deselect</li>
+<li>${k('Ctrl', 'Z')} undo · ${k('Ctrl', 'Shift', 'Z')} or ${k('Ctrl', 'Y')} redo · ${k('Ctrl', 'S')} save · ${k('T')} test mode · ${k('?')} this help</li>
+</ul>`;
+  }
+  function openHelp() {
+    $('help-body').innerHTML = helpHtml();
+    $('dlg-help').showModal();
+    $('help-close').focus();
+  }
+  $('b-help').onclick = openHelp;
+  $('help-close').onclick = () => $('dlg-help').close();
+
   function exportNote() {
     const n = ed.validate().filter((m) => m.level === 'error').length;
     return n ? ` (${n} validation error${n > 1 ? 's' : ''} remain)` : '';
@@ -1569,6 +1620,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
     else if (mod) handled = false;
+    else if (ev.key === '?') openHelp();
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
       if (!p) ed.deleteSelection();

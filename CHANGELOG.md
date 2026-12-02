@@ -15,12 +15,24 @@ All notable changes to Heating Panel are documented here. The format is based on
 - Both designers can rotate and mirror 3-way and mixing valves, and place the motor head on
   either side of motorised valves. The motor letter and position chips stay upright.
   Existing drawings keep their defaults and port connections.
-- Text (`text`, palette *Piping & layout*): a free label or note on the drawing with
+- Text (`text`, palette *Misc*): a free label or note on the drawing with
   several lines, bold and italic, font size, alignment, text colour, background colour,
   and a frame with colour, thickness and solid, dashed or dotted style. The box fits the
   text, or wraps it to a fixed width `w`. Both designers edit it in the properties panel
   with colour pickers and reject values that are not colours; the panel shows it as
   decoration (clickable only with a `more` slot).
+- Designer: **? Help** in the toolbar (or <kbd>?</kbd>) opens a short guide to the
+  designer: adding parts, connecting pipes, moving and rotating, multi-select with Shift,
+  tabs and drawings, saving, and keyboard shortcuts. It is available in the standalone
+  designer and in the editor in Home Assistant, and replaces the *How to* list in the side
+  panel.
+
+### Changed
+
+- Designer palette: four sections instead of nine, *Energy supplies*, *Water*, *Piping*
+  and *Misc*. Search and folding work as before.
+- Designer properties: lists no longer have a separate *(default)* entry. The default value
+  itself is marked, e.g. *right (default)*; choosing it still leaves the property unset.
 
 ### Fixed
 
