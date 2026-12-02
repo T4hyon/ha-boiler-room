@@ -429,12 +429,13 @@ test('enum options label the default value instead of a separate "(default)" ent
   assert.ok(enumOptions(dirs, undefined).every((o) => !/^\(default\)$/.test(o.label)));
 });
 
+// Random gradient ids differ between renders.
+const normIds = (svg) => {
+  const ids = [...new Set([...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))];
+  return ids.sort((x, y) => y.length - x.length).reduce((t, id, n) => t.split(`#${id}`).join(`#ID${n}`).split(`"${id}"`).join(`"ID${n}"`), svg);
+};
+
 test('the first option of every enum field is what the symbol draws without the prop', () => {
-  // Random gradient ids differ between renders.
-  const norm = (svg) => {
-    const ids = [...new Set([...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))];
-    return ids.sort((x, y) => y.length - x.length).reduce((t, id, n) => t.split(`#${id}`).join(`#ID${n}`).split(`"${id}"`).join(`"ID${n}"`), svg);
-  };
   const fields = [];
   for (const [type, schema] of Object.entries(D.SCHEMA)) for (const [path, kind, opts] of schema) if (kind === 'enum') fields.push([type, path, opts]);
   assert.ok(fields.length > 15);
@@ -442,9 +443,27 @@ test('the first option of every enum field is what the symbol draws without the 
     const base = Lib.resolveProps({ id: 'x', type, x: 0, y: 0, props: D.defaultProps(type, 'x') || {} }, () => null);
     const without = { ...base }, withDef = { ...base, [path]: opts[0] };
     delete without[path];
-    assert.equal(norm(HC[type](withDef)), norm(HC[type](without)), `${type}.${path}: "${opts[0]}" is the default`);
+    assert.equal(normIds(HC[type](withDef)), normIds(HC[type](without)), `${type}.${path}: "${opts[0]}" is the default`);
     const ports = (props) => HC.portNames({ id: 'x', type, props }).map((n) => JSON.stringify(HC.resolvePort({ id: 'x', type, x: 0, y: 0, props }, n)));
     if (Object.hasOwn(HC.ports, type)) assert.deepEqual(ports(withDef), ports(without), `${type}.${path}: same ports`);
   }
   for (const [list, def] of [[D.COIL_FIELDS, 'left'], [D.HEATER_FIELDS, 'left']]) assert.equal(list.find(([k]) => k === 'side')[2][0], def);
+});
+
+test('a legacy temps tank lists the sensor style it draws as the default and keeps badge selectable', () => {
+  const opts = D.SCHEMA.tank.find(([k]) => k === 'sensorStyle')[2];
+  const shown = (o) => o.map((x) => `${x.selected ? '*' : ''}${x.value}=${x.label}`);
+  const temps = ['$a', '$b', '$c'];
+  for (const [props, def] of [[{ temps }, 'side'], [{ temps, showTemps: false }, 'none'], [{ temps, sensors: { top: '$a' } }, 'badge'], [{}, 'badge']]) {
+    assert.equal(D.defaultSensorStyle(props), def, JSON.stringify(props));
+    const resolved = Lib.resolveProps({ id: 'x', type: 'tank', x: 0, y: 0, props }, () => 50);
+    assert.equal(normIds(HC.tank({ ...resolved, sensorStyle: def })), normIds(HC.tank(resolved)), `${JSON.stringify(props)} draws "${def}"`);
+    const c = { id: 'x', type: 'tank', x: 0, y: 0, props };
+    assert.deepEqual(sensorHandles({ ...c, props: { ...props, sensorStyle: def } }), sensorHandles(c));
+  }
+  assert.deepEqual(shown(D.enumOptions(opts, undefined, D.defaultSensorStyle({ temps }))), ['*=side (default)', 'badge=badge', 'none=none']);
+  assert.deepEqual(shown(D.enumOptions(opts, 'badge', D.defaultSensorStyle({ temps }))), ['=side (default)', '*badge=badge', 'none=none']);
+  assert.deepEqual(shown(D.enumOptions(opts, undefined, D.defaultSensorStyle({ temps, showTemps: false }))), ['*=none (default)', 'badge=badge', 'side=side']);
+  const legacy = { id: 't', type: 'tank', x: 0, y: 0, props: { temps } };
+  assert.notDeepEqual(sensorHandles({ ...legacy, props: { temps, sensorStyle: 'badge' } }), sensorHandles(legacy), 'a stored badge switches a legacy tank to badges');
 });

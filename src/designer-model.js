@@ -419,14 +419,17 @@
     return Array.isArray(p.temps) ? ['top', 'mid', 'bottom'] : [];
   }
 
+  /** The sensor style a tank draws without sensorStyle: legacy temps imply 'side' ('none' with showTemps false), else 'badge'. */
+  function defaultSensorStyle(p) {
+    return !isObj(p.sensors) && Array.isArray(p.temps) ? (p.showTemps === false ? 'none' : 'side') : 'badge';
+  }
+
   /** Drawn sensor indicators of a tank, in drawing coordinates: [{key, f, x, y, w, h}]. */
   function sensorHandles(c) {
     if (!isObj(c) || c.type !== 'tank' || !isNum(c.x) || !isNum(c.y)) return [];
     const p = isObj(c.props) ? c.props : {};
     const body = tankBody(c);
-    let style = p.sensorStyle;
-    if (!isObj(p.sensors) && Array.isArray(p.temps)) style = style || (p.showTemps === false ? 'none' : 'side');
-    style = style || 'badge';
+    const style = p.sensorStyle || defaultSensorStyle(p);
     if (!body || (style !== 'badge' && style !== 'side')) return [];
     const pos = isObj(p.sensorPos) ? p.sensorPos : {};
     return tankSensors(c).map((key) => {
@@ -1939,6 +1942,6 @@
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
-    gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
+    gridStep, stepValue, positionSpec, tankSensors, defaultSensorStyle, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

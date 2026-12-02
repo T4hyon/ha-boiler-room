@@ -880,11 +880,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (fn) { try { fn(b); } catch (e) { flash(e.message, true); } sideKey = ''; schedule(); }
   });
 
+  const paletteSection = (type) => D.PALETTE_GROUPS.find((g) => g.types.includes(type)).title;
   const pipeStyleFields = [['Corner radius', 'cornerRadius'], ['Hop radius', 'hopRadius'], ['Bridge merge distance', 'bridgeMerge']];
 
   function tabSection() {
     if (!ed.project) {
-      return `<h3>Tabs</h3><p class="help">This layout is one drawing, shown as one tab. <b>+ Tab</b> above the drawing adds another tab with a drawing of its own, for example an overview with tiles or the substation of a district heating system. That turns the layout into a project: <code>panel.json</code> plus one file per drawing. Inputs (<code>$slots</code>) and their entity assignments are shared by all tabs. Link tabs with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>Misc</i>).</p>`;
+      return `<h3>Tabs</h3><p class="help">This layout is one drawing, shown as one tab. <b>+ Tab</b> above the drawing adds another tab with a drawing of its own, for example an overview with tiles or the substation of a district heating system. That turns the layout into a project: <code>panel.json</code> plus one file per drawing. Inputs (<code>$slots</code>) and their entity assignments are shared by all tabs. Link tabs with <b>gates</b> at pipe ends and <b>tiles</b> (palette: <i>${esc(paletteSection('gate'))}</i>).</p>`;
     }
     const tid = ed.currentTab;
     if (tid == null) {
@@ -965,7 +966,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const sourceKind = c.props?.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
       const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
-      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
+      const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
+      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), o);
     }
     h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
@@ -994,7 +996,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     const connected = ed.connections().get(p.ref) || 0;
     return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
       + stepMode()
-      + field('Side', 'enum', p.side, (v) => { if (v) set('side')(v); else sideKey = ''; }, { opts: HC.TANK_SIDES, def: null })
+      + field('Side', 'enum', p.side, set('side'), { opts: HC.TANK_SIDES, def: null })
       + stepper('Position', p.at, (v) => {
         if (!isNum(v) || v < 0 || v > 1) throw new Error('Position must be a fraction from 0 to 1.');
         set('at')(v);
@@ -1417,6 +1419,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   // Built-in help: how to use the designer, for the standalone page and the editor in Home Assistant.
   function helpHtml() {
     const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join('+');
+    const sections = D.PALETTE_GROUPS.map((g) => `<i>${esc(g.title)}</i>`);
     const save = embedded
       ? `<li><b>Save</b> (${k('Ctrl', 'S')}) writes <code>panel.json</code> and <code>drawings/*.json</code> (or <code>layout.json</code>) to <code>/config/heating_panel/</code> in Home Assistant. If the files changed on disk meanwhile, you choose to reload or overwrite.</li>
 <li><b>Back to panel</b> leaves the editor; unsaved changes ask first.</li>`
@@ -1424,7 +1427,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 <li>Easier: in Home Assistant, open the panel and press <b>Edit layout</b>. The same editor saves directly there.</li>
 <li><b>Open…</b>, <b>Paste…</b> and <b>Demo</b> load a layout; <b>New</b> starts empty.</li>`;
     return `<h4>Add parts</h4><ul>
-<li>Click a part in the palette on the left, or drag it onto the drawing. Sections: <i>Energy supplies</i>, <i>Water</i>, <i>Piping</i> and <i>Misc</i>; click a section title to fold it.</li>
+<li>Click a part in the palette on the left, or drag it onto the drawing. Sections: ${sections.slice(0, -1).join(', ')} and ${sections[sections.length - 1]}; click a section title to fold it.</li>
 <li><i>Search parts</i> filters by name, e.g. <code>dhw</code>, <code>tee</code> or <code>Kugelhahn</code>; ${k('Esc')} clears it.</li>
 </ul>
 <h4>Select, move, rotate</h4><ul>
@@ -1448,7 +1451,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 <h4>Tabs and drawings</h4><ul>
 <li>The tab bar above the drawing switches tabs; <b>+ Tab</b> adds a tab with a drawing of its own. Inputs and their entities are shared by all tabs.</li>
 <li>The drawing library (click empty space) opens, duplicates and adds drawings; a draft is a drawing no tab shows.</li>
-<li>Gates and tiles (<i>Misc</i>) link tabs: a gate where a pipe continues in another tab, a tile as a summary card.</li>
+<li>Gates and tiles (<i>${esc(paletteSection('gate'))}</i>) link tabs: a gate where a pipe continues in another tab, a tile as a summary card.</li>
 <li>${k('Ctrl', 'C')} / ${k('Ctrl', 'V')} copies parts, also into another drawing.</li>
 </ul>
 <h4>Test and save</h4><ul>
