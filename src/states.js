@@ -157,6 +157,12 @@
       ['top', 'Label on top', () => HC.housing({ w: 220, h: 110, label: 'Fresh-water station' })],
       ['bottom', 'Label at the bottom', () => HC.housing({ w: 220, h: 110, label: 'Solar station', labelPos: 'bottom' })],
     ] },
+    { id: 'text', title: 'Text (free label)', states: [
+      ['plain', 'Plain, no frame', () => HC.text({ text: 'Boiler room', size: 18, bold: true })],
+      ['solid', 'Background, solid frame', () => HC.text({ text: 'Service: call 0800 123\nLast check 2026-03', bg: '#1f2630', frameWidth: 1.5 })],
+      ['dashed', 'Italic, dashed frame', () => HC.text({ text: 'Planned: second buffer', italic: true, color: '#ffb020', frame: '#ffb020', frameWidth: 2, frameStyle: 'dashed' })],
+      ['dotted', 'Wrapped, centred, dotted frame', () => HC.text({ text: 'Fixed width wraps long text onto several lines', w: 160, align: 'center', frameWidth: 2, frameStyle: 'dotted', bg: '#12324a' })],
+    ] },
     { id: 'radiator', title: 'Radiator', states: [
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],
       ['warm', 'Warming up', () => HC.radiator({ tIn: 38, tOut: 26 })],
