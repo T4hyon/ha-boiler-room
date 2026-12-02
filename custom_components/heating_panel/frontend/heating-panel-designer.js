@@ -34,7 +34,7 @@
     pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
-    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
+    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing', text: 'Text',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
     valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
     'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
@@ -58,7 +58,7 @@
     { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
-    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
+    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing', 'text'] },
     { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
   ];
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
@@ -67,7 +67,7 @@
     boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
-    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group', text: 'label note caption title comment annotation',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
@@ -120,6 +120,7 @@
       case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
+      case 'text': return { text: 'Text', size: 14 };
       case 'gate': return { dir: 'right' };
       case 'tile': return { rows: [{ label: 'Temperature', value: s('_t') }] };
       default: return null;
@@ -128,15 +129,22 @@
 
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
-   * text, num, bool (def = value when the prop is absent), enum (opts). Paths are dotted.
+   * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
+   * enum (opts, optionally computed), color ({ def: colour shown when the prop is absent,
+   * none: "none" allowed }). Paths are dotted. A computed enum can return null to hide a field.
    */
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
-    ['dir', 'enum', ['right', 'down', 'left', 'up']]];
+  const DIR_FIELD = ['dir', 'enum', ['right', 'down', 'left', 'up']];
+  const MOTOR_SIDE = ['motorSide', 'enum', ({ type, props = {} }) => {
+    if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
+    return HC.motorSides(type, props);
+  }];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
-    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
-    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
+    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
     valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -157,23 +165,46 @@
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
-    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
+    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['orientation', 'enum', ['vertical', 'horizontal']],
+      ['portSide', 'enum', (c) => HC.vesselSides(c.props)], ['display', 'enum', ['analog-digital', 'analog', 'digital', 'level']],
+      ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     gauge: [['label', 'text'], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     tap: [['flow', 'bind'], ['t', 'bind'], ['mirror', 'bool', false]],
     badge: [['t', 'bind'], ['name', 'text']],
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
+    text: [['text', 'multiline'], ['size', 'num'], ['bold', 'bool', false], ['italic', 'bool', false], ['align', 'enum', HC.TEXT_ALIGN],
+      ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
+      ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
+      ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
     gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
+  /**
+   * Text of a colour field -> prop value (undefined = unset). Throws on a value the drawing
+   * would not show: "none" where the field does not allow it, or not a colour (#hex,
+   * rgb()/rgba()/hsl()/hsla() of numbers, a CSS colour name the browser knows).
+   */
+  function parseColor(text, none = false) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return undefined;
+    if (HC.isNone(s)) {
+      if (none) return s;
+      throw new Error('This colour cannot be "none".');
+    }
+    if (!HC.cssColor(s) || (root.CSS && !root.CSS.supports('color', s))) {
+      throw new Error(`"${s}" is not a colour: use #hex, rgb(), hsl() or a CSS colour name${none ? ', or none' : ''}.`);
+    }
+    return s;
+  }
   /** Fields of one tile row (props.rows[i]). */
   const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -537,13 +568,16 @@
     return m ? `c:${m[1]}` : null;
   }
 
+  /** Props of a component that may hold bindings (a text's props and a tank's ports are static). */
+  const boundProps = (c) => (isObj(c.props) ? Object.fromEntries(Object.entries(c.props).filter(([k]) => !Lib.staticProp(c, k))) : c.props);
+
   /** Slot names a component (props and more) or binding value uses. */
   function slotsIn(v, out = new Set()) {
     if (typeof v === 'string') { if (v[0] === '$' && v.length > 1) out.add(v.slice(1)); return out; }
     if (Array.isArray(v)) { v.forEach((x) => slotsIn(x, out)); return out; }
     if (!isObj(v)) return out;
     if (typeof v.$ === 'string') out.add(v.$);
-    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : x, out);
+    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : k === 'props' && typeof v.type === 'string' ? boundProps(v) : x, out);
     return out;
   }
 
@@ -1395,7 +1429,8 @@
           return name;
         };
         for (const copy of copies) {
-          if ('props' in copy) copy.props = renameSlots(copy.props, slot);
+          if (isObj(copy.props)) copy.props = Object.fromEntries(Object.entries(copy.props).map(([k, x]) => [k, Lib.staticProp(copy, k) ? x : renameSlots(x, slot)]));
+          else if ('props' in copy) copy.props = renameSlots(copy.props, slot);
           if (typeof copy.more === 'string') copy.more = slot(copy.more);
         }
         const re = (r) => (typeof r === 'string' && map.has(r.slice(0, r.indexOf('.'))) ? map.get(r.slice(0, r.indexOf('.'))) + r.slice(r.indexOf('.')) : null);
@@ -1435,9 +1470,13 @@
       if (!c) return;
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
+      const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
       );
+      const sides = key === 'orientation' && vesselShape ? HC.vesselSides
+        : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
+      const sideProp = vesselShape ? 'portSide' : 'motorSide';
       this.edit(() => {
         if (!isObj(c.props)) c.props = {};
         let o = c.props;
@@ -1447,7 +1486,9 @@
         }
         const last = keys.at(-1);
         const changed = o[last] !== value;
+        const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
+        if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
@@ -1852,7 +1893,7 @@
     };
     for (const D of Lib.isProject(L) ? Object.values(Lib.drawingsOf(L)).filter(isObj) : [L]) {
       for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) {
-        walk(c.props, null);
+        walk(boundProps(c), null);
         if (c.type === 'meter') for (const [prop, value] of Object.entries(METER_VOLUMES)) {
           for (const key of slotsIn(c.props?.[prop])) {
             const u = get(key);
@@ -1995,9 +2036,9 @@
   }
 
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
+    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2671,6 +2712,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     housing: () => HC.housing({ w: 120, h: 80, label: '' }),
     junction: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${HC.pipePath('M4 20H36 M20 20V36', { width: 5 })}${HC.place(HC.junction(), 20, 20)}</svg>`,
     badge: () => HC.badge({ t: 45 }),
+    text: () => HC.text({ text: 'Aa', size: 22, bold: true, frameWidth: 1.5 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
     'watersource:mains': () => HC.watersource(),
     'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
@@ -2754,7 +2796,7 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   let fieldNo = 0;
   /** One labelled input. commit(value) receives the parsed value (undefined = remove). */
-  function field(label, kind, value, commit, opt) {
+  function field(label, kind, value, commit, opt, optionLabels = {}) {
     const k = `f${fieldNo++}`;
     const id = `in-${k}`;
     let input;
@@ -2764,7 +2806,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
     } else if (kind === 'enum') {
       const opts = opt;
-      input = `<select id="${id}" data-k="${k}"><option value="">(default)</option>${opts.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      input = `<select id="${id}" data-k="${k}"><option value="">${esc(optionLabels.default || '(default)')}</option>${opts.map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(optionLabels[o] || o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'num') {
       input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
@@ -2772,6 +2814,18 @@ window.HPDesignerUI = { mount(root, embedded) {
     } else if (kind === 'text') {
       input = `<input type="text" id="${id}" data-k="${k}" value="${esc(value == null ? '' : value)}">`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'multiline') { // Enter adds a line; the change commits when the field loses focus
+      const s = value == null ? '' : String(value);
+      input = `<textarea id="${id}" class="multi" data-k="${k}" rows="${Math.min(8, Math.max(2, s.split('\n').length))}" spellcheck="false">${esc(s)}</textarea>`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'color') { // free text (#hex, rgb(), a name; none where allowed) plus the native picker
+      const { def, none } = opt, s = value == null ? '' : String(value);
+      const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? `#${[...v.slice(1)].map((ch) => ch + ch).join('')}` : null);
+      const kp = `f${fieldNo++}`;
+      input = `<span class="color"><input type="text" id="${id}" data-k="${k}" value="${esc(s)}" placeholder="${esc(def)} (default)" autocomplete="off" spellcheck="false">`
+        + `<input type="color" data-k="${kp}" value="${hex(s) || hex(def) || '#000000'}" title="Pick a colour" aria-label="${esc(label)} colour"></span>`;
+      handlers.set(k, (el) => commit(D.parseColor(el.value, none)));
+      handlers.set(kp, (el) => commit(el.value));
     } else if (kind === 'tab' || kind === 'drawing') {
       const list = kind === 'tab' ? ed.tabs().filter((t) => !t.implicit).map((t) => [t.id, `${t.title}${t.drawing === ed.drawingId ? ' (shows this drawing)' : ''}`])
         : ed.drawings().map((d) => [d.id, `${d.title}${d.tabs.length ? '' : ' (draft)'}`]);
@@ -3010,15 +3064,23 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
-    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      const sourceKind = c.props?.kind || 'mains';
+    for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
+      const sourceKind = props.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
-      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
-      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
+      const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
+      if (opt === null) continue;
+      const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+      const labels = path === 'display' && c.type === 'vessel'
+        ? { default: 'Analog + digital (default)', 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
+        : typeof spec === 'function' ? { default: `${opt[0]} (default)` } : undefined;
+      const value = ed.getProp(id, path);
+      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), opt, labels);
     }
-    h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
+    h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
+    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
     const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
@@ -3603,7 +3665,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 /* Host the same designer as dist/designer.html, with Home Assistant as its file store. */
 (function (root) {
   'use strict';
-  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}\n.pal small{display:block;color:var(--muted);font-size:.875em;margin-top:2px}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .fixed-port{pointer-events:none}\n#canvas .po .nozzle-rim{fill:var(--warn)} #canvas .pq .nozzle-rim{fill:#788696} #canvas .pc .nozzle-rim{fill:#aeb9c7}\n#canvas circle.nozzle-rim{stroke:#232a33}\n#canvas .hot .nozzle-rim{fill:var(--acc);stroke:#fff}\n#canvas .hotmark{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas [data-component] [data-outline]{pointer-events:visiblePainted}\n#canvas .h-nozzle{cursor:move} #canvas .h-nozzle text{pointer-events:none}\n#canvas .sel-nozzle{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .selection-color{flood-color:var(--acc)}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:transparent;stroke:#fff;cursor:crosshair}\n#canvas .h-end:hover{stroke:var(--acc)}\n#canvas .h-end-target{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .h-frame-edge{stroke:transparent}\n#canvas .h-frame-edge:hover{stroke:var(--acc);stroke-opacity:.32}\n#canvas .h-frame-hit{fill:transparent}\n#canvas .h-frame-grip{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n#canvas .h-sensor.h-part{fill:rgba(3,169,244,.04);cursor:move}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel title=\"Decimal places shown for tank heights and tank side positions. Grid positions keep their exact fraction; off-grid drags and 1 px steps are stored rounded to it\">Precision \u003cselect id=\"precision\">\u003coption>1\u003c/option>\u003coption>2\u003c/option>\u003coption selected>3\u003c/option>\u003coption>4\u003c/option>\u003coption>5\u003c/option>\u003coption>6\u003c/option>\u003c/select>\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
+  const template = "\u003cstyle>\n:host{color-scheme:dark;--bg:#0f1318;--bar:#1a1f26;--card:#1c2129;--edge:rgba(255,255,255,.1);--ink:#e6ebf1;--mut:#8f9bab;--acc:#03a9f4;--err:#ff6b6b;--warn:#ffb020;--ok:#3ddc84}\n*{box-sizing:border-box}\n:host{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 Roboto,'Segoe UI',Helvetica,Arial,sans-serif;overflow:hidden}\nbutton,select,input,textarea{font:inherit;color:inherit}\nbutton{background:#262d37;border:1px solid var(--edge);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}\nbutton:hover:not(:disabled){border-color:#55606e} button:disabled{opacity:.4;cursor:default}\nbutton.primary{background:var(--acc);border-color:var(--acc);color:#04202e;font-weight:600}\nbutton.danger{color:#ff9a9a}\nselect,input[type=text],input[type=number],textarea{background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;min-width:0}\ninput:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}\n.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}\nheader{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--edge)}\nheader .brand{font-size:16px;font-weight:600;margin-right:6px}\n.grp{display:flex;align-items:center;gap:4px}\n.grp label{display:flex;align-items:center;gap:4px;color:var(--mut)}\n.seg{display:flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}\n.seg button{border:0;border-radius:0;background:transparent}\n.seg button.on{background:var(--acc);color:#04202e;font-weight:600}\n.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;text-align:center;background:#2b333e}\n.badge.err{background:#7a3138} .badge.warn{background:#6d6227}\n#zoom{min-width:44px;text-align:center;color:var(--mut)}\n.main{display:grid;grid-template-columns:168px 1fr 340px;min-height:0}\n.palette{overflow:auto;padding:8px;border-right:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;gap:4px}\n.palette h4,.side h4{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}\n#pal-q{width:100%;background:#12161c;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;margin-bottom:2px}\n.psec{margin:0}\n.psec>summary{margin:6px 2px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;user-select:none}\n.psec>summary:hover{color:var(--ink)}\n.pitems{display:flex;flex-direction:column;gap:4px}\n.pnone{margin:6px 2px}\n.pal{display:flex;align-items:center;gap:8px;text-align:left;padding:4px 6px;touch-action:none;user-select:none}\n.pal .ico{width:34px;height:30px;flex:none;display:grid;place-items:center}\n.pal .ico svg{width:34px;height:30px}\n.pal span:last-child{font-size:12px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}\n.pal small{display:block;color:var(--muted);font-size:.875em;margin-top:2px}\n.mid{display:flex;flex-direction:column;min-width:0;min-height:0}\n.vbar{display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--bar);border-bottom:1px solid var(--edge);overflow-x:auto;flex:none;scrollbar-width:thin}\n.vbar .vt{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:8px 12px;color:var(--mut);font-weight:500}\n.vbar .vt:hover{color:var(--ink);border-color:transparent} .vbar .vt.on{color:var(--acc);border-bottom-color:var(--acc)}\n.vbar .vt .home{margin-right:4px;font-size:11px}\n.vbar .vt.draft{font-style:italic}\n.vbar .vadd{margin-left:6px;padding:3px 9px} .vbar .vsp{flex:1} .vbar .vclip{color:var(--mut);font-size:12px;white-space:nowrap;padding:0 6px}\n.stage{overflow:auto;position:relative;background:#0b0e12;flex:1;min-height:0}\n#canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}\n#canvas .area{fill:none;stroke:#3a4554;stroke-dasharray:6 4}\n#canvas .fixed-port{pointer-events:none}\n#canvas .po .nozzle-rim{fill:var(--warn)} #canvas .pq .nozzle-rim{fill:#788696} #canvas .pc .nozzle-rim{fill:#aeb9c7}\n#canvas circle.nozzle-rim{stroke:#232a33}\n#canvas .hot .nozzle-rim{fill:var(--acc);stroke:#fff}\n#canvas .hotmark{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas [data-component] [data-outline]{pointer-events:visiblePainted}\n#canvas .h-nozzle{cursor:move} #canvas .h-nozzle text{pointer-events:none}\n#canvas .sel-nozzle{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .selection-color{flood-color:var(--acc)}\n#canvas .sel-pipe{fill:none;stroke:var(--acc);stroke-opacity:.8;stroke-dasharray:8 6;pointer-events:none}\n#canvas .preview{fill:none;stroke:var(--acc);stroke-dasharray:7 5;pointer-events:none}\n#canvas .h-via{fill:#fff;stroke:var(--acc);cursor:move}\n#canvas .h-seg{fill:var(--acc);stroke:#fff;cursor:move;opacity:.85}\n#canvas .h-end{fill:transparent;stroke:#fff;cursor:crosshair}\n#canvas .h-end:hover{stroke:var(--acc)}\n#canvas .h-end-target{fill:none;stroke:var(--acc);pointer-events:none}\n#canvas .h-frame-edge{stroke:transparent}\n#canvas .h-frame-edge:hover{stroke:var(--acc);stroke-opacity:.32}\n#canvas .h-frame-hit{fill:transparent}\n#canvas .h-frame-grip{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .h-link{cursor:crosshair} #canvas .h-link circle{fill:var(--acc);stroke:#fff} #canvas .h-link path{fill:none;stroke:#fff;pointer-events:none}\n#canvas .h-link-stem{stroke:var(--acc);stroke-dasharray:3 2;pointer-events:none}\n#canvas .marquee{fill:rgba(3,169,244,.1);stroke:var(--acc);stroke-dasharray:4 3;pointer-events:none}\n#canvas .tee-ghost{fill:var(--acc);stroke:#fff;pointer-events:none}\n#canvas .bad{fill:#3a1f22;stroke:#ff4d4f}\n#canvas .h-sensor{fill:rgba(3,169,244,.08);stroke:var(--acc);stroke-dasharray:4 3;cursor:ns-resize}\n#canvas .h-sensor:hover,#canvas .h-sensor.on{fill:rgba(3,169,244,.2);stroke-dasharray:none}\n#canvas .h-sensor.h-part{fill:rgba(3,169,244,.04);cursor:move}\n.side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}\n#props{padding:10px 12px}\n#props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}\n.f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}\n.f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.f input[type=checkbox]{justify-self:start}\n.stepper{display:flex;align-items:center;gap:3px;min-width:0}\n.color{display:flex;align-items:center;gap:4px;min-width:0} .color input[type=text]{flex:1;width:0;min-width:40px}\n.color input[type=color]{width:30px;height:26px;padding:1px 2px;background:#12161c;border:1px solid var(--edge);border-radius:6px;cursor:pointer;flex:none}\n.f textarea.multi{resize:vertical;white-space:pre-wrap;font:inherit}\n.stepper input{flex:1;width:0;min-width:40px}\n.stepper button{padding:2px 0;width:24px;border-radius:6px;line-height:1.2}\n.stepper .unit{color:var(--mut);font-size:11px;white-space:nowrap;min-width:44px;text-align:right}\n.seg.mini{justify-self:start} .seg.mini button{padding:2px 10px}\n.acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}\n.lib{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;margin:2px 0}\n.lib.on{background:rgba(3,169,244,.1)} .lib .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.lib .lt small{color:var(--mut);margin-left:6px} .lib button{padding:2px 7px;font-size:12px} .lib .lhere{color:var(--acc);font-size:12px;padding:0 6px}\n.help.shared{color:#ffd27a}\n.sub{border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:6px 0}\n.sub .hd{display:flex;justify-content:space-between;align-items:center;color:var(--mut);margin-bottom:2px}\n.help{color:var(--mut);font-size:12px;line-height:1.5} .help kbd{background:#2b333e;border-radius:4px;padding:0 4px;font-size:11px;color:var(--ink)}\n.help ul{padding-left:16px;margin:4px 0}\ndetails{margin:8px 0} summary{cursor:pointer;color:var(--mut)}\ntextarea{width:100%;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace}\n.ports{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}\n.ports span{padding:1px 6px;border-radius:9px;background:#2b333e;font-size:11px}\n.ports span.open{background:#4a3f18;color:#ffd27a} .ports span.opt{color:var(--mut)}\n.tv{display:grid;grid-template-columns:1fr 92px;gap:4px 8px;align-items:center}\n.tv .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tv .k small{color:var(--mut);margin-left:4px}\n#issues{border-top:1px solid var(--edge);padding:8px 12px;margin-top:auto}\n#issues ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}\n#issues li{padding:4px 6px 4px 22px;border-radius:6px;position:relative;cursor:default;font-size:12px}\n#issues li[data-target]:not([data-target=\"\"]){cursor:pointer} #issues li:hover{background:rgba(255,255,255,.05)}\n#issues li:before{position:absolute;left:6px;top:4px;font-weight:700}\n#issues li.error:before{content:'✕';color:var(--err)} #issues li.warning:before{content:'!';color:var(--warn)}\n#issues .ok{color:var(--ok);margin:4px 0}\nfooter{display:flex;gap:16px;padding:4px 12px;border-top:1px solid var(--edge);background:var(--bar);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden}\nfooter #hint{flex:1;overflow:hidden;text-overflow:ellipsis}\n.ghost{position:fixed;z-index:50;pointer-events:none;opacity:.8;width:60px;height:50px;transform:translate(-50%,-50%)}\n.ghost svg{width:100%;height:100%}\n#toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#2b333e;border:1px solid var(--edge);border-radius:10px;padding:8px 14px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:60;max-width:80vw}\n#toast.err{background:#3a1d21;border-color:#7a3138}\ndialog{border:0;border-radius:16px;padding:16px;width:min(760px,calc(100vw - 32px));background:#1e2329;color:var(--ink);box-shadow:0 12px 48px rgba(0,0,0,.6)}\ndialog::backdrop{background:rgba(0,0,0,.55)}\ndialog h3{margin:0 0 8px;font-size:16px} dialog textarea{height:min(55vh,480px)} dialog p{color:var(--mut);margin:6px 0}\ndialog .acts{justify-content:flex-end} #export-file{margin:4px 0 8px}\n[hidden]{display:none!important}\n@container(max-width:900px){\n .main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}\n .palette{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--edge);padding:6px}\n .palette h4{display:none}\n #pal-q{width:110px;flex:none;align-self:flex-start}\n #pal-list{display:flex;flex-direction:row;gap:10px}\n .psec{flex:none} .psec>summary{margin:0 2px 3px;font-size:10px;white-space:nowrap}\n .pitems{flex-direction:row}\n .pal{flex-direction:column;gap:2px;min-width:64px} .pal span:last-child{font-size:10px;text-align:center}\n .side{border-left:0;border-top:1px solid var(--edge);max-height:42vh}\n .mid{min-height:0}\n header .brand{display:none}\n}\n\n:host{display:block;container-type:inline-size}\n.app{grid-template-rows:auto minmax(0,1fr) auto auto}\n#ha-notice{padding:6px 12px;background:var(--bar);color:var(--warn);overflow-wrap:anywhere}\n@container(max-width:900px){.main{grid-template-rows:auto minmax(0,1fr) auto}.side{max-height:33vh}}\n\u003c/style>\n\u003cdiv class=\"app\" id=\"app\">\n \u003cheader>\n  \u003cspan class=\"brand\">Heating panel designer\u003c/span>\n  \u003cdiv class=\"grp\" hidden id=\"ha-tools\">\n   \u003cbutton id=\"b-back\">Back to panel\u003c/button>\n   \u003cbutton id=\"b-save-ha\" class=\"primary\">Save\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"file-tools\">\n   \u003cbutton id=\"b-new\" title=\"Start an empty layout\">New\u003c/button>\n   \u003cbutton id=\"b-open\" title=\"Open a layout.json (a project with panel.json and drawings/: Open folder…)\">Open…\u003c/button>\n   \u003cbutton id=\"b-folder\" title=\"Open the heating_panel folder (panel.json + drawings/, or layout.json); Save writes back to it\" hidden>Open folder…\u003c/button>\n   \u003cbutton id=\"b-paste\" title=\"Paste layout JSON\">Paste…\u003c/button>\n   \u003cbutton id=\"b-demo\" title=\"Load the demo system\">Demo\u003c/button>\n   \u003cinput type=\"file\" id=\"file\" accept=\".json,application/json\" hidden>\n  \u003c/div>\n  \u003cdiv class=\"grp\" id=\"export-tools\">\n   \u003cbutton id=\"b-save\" class=\"primary\" title=\"Save panel.json and drawings/*.json (or layout.json) into the opened folder\" hidden>Save\u003c/button>\n   \u003cbutton id=\"b-download\" class=\"primary\" title=\"Download layout.json, or for a project panel.json and one file per drawing\">Download\u003c/button>\n   \u003cbutton id=\"b-copy\" title=\"Copy layout.json, or for a project each of its files, to the clipboard\">Copy\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"b-undo\" title=\"Undo (Ctrl+Z)\">↶ Undo\u003c/button>\n   \u003cbutton id=\"b-redo\" title=\"Redo (Ctrl+Shift+Z)\">↷ Redo\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel>Grid \u003cselect id=\"grid\">\u003coption>5\u003c/option>\u003coption selected>10\u003c/option>\u003coption>20\u003c/option>\u003c/select>\u003c/label>\n   \u003clabel>\u003cinput type=\"checkbox\" id=\"snap\" checked> Snap\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003clabel title=\"Decimal places shown for tank heights and tank side positions. Grid positions keep their exact fraction; off-grid drags and 1 px steps are stored rounded to it\">Precision \u003cselect id=\"precision\">\u003coption>1\u003c/option>\u003coption>2\u003c/option>\u003coption selected>3\u003c/option>\u003coption>4\u003c/option>\u003coption>5\u003c/option>\u003coption>6\u003c/option>\u003c/select>\u003c/label>\n  \u003c/div>\n  \u003cdiv class=\"grp\">\n   \u003cbutton id=\"z-out\" title=\"Zoom out\">−\u003c/button>\u003cspan id=\"zoom\">100%\u003c/span>\u003cbutton id=\"z-in\" title=\"Zoom in\">+\u003c/button>\n   \u003cbutton id=\"z-fit\" title=\"Zoom to fit\">Fit\u003c/button>\n  \u003c/div>\n  \u003cdiv class=\"seg\" role=\"group\" aria-label=\"Mode\">\u003cbutton id=\"m-edit\" class=\"on\">Edit\u003c/button>\u003cbutton id=\"m-test\">Test\u003c/button>\u003c/div>\n  \u003cspan id=\"count\" class=\"badge\" title=\"Validation problems\">\u003c/span>\n \u003c/header>\n \u003cdiv class=\"main\">\n  \u003caside class=\"palette\" id=\"palette\">\u003c/aside>\n  \u003cdiv class=\"mid\">\u003cnav class=\"vbar\" id=\"vbar\" aria-label=\"Tabs\">\u003c/nav>\n  \u003cdiv class=\"stage\" id=\"stage\">\u003csvg id=\"canvas\" xmlns=\"http://www.w3.org/2000/svg\">\u003c/svg>\u003c/div>\u003c/div>\n  \u003caside class=\"side\">\u003cdiv id=\"props\">\u003c/div>\u003cdiv id=\"issues\">\u003c/div>\u003c/aside>\n \u003c/div>\n \u003cfooter>\u003cspan id=\"hint\">\u003c/span>\u003cspan id=\"pos\">\u003c/span>\u003cspan id=\"saved\" role=\"status\">\u003c/span>\u003c/footer>\n \u003cdiv id=\"ha-notice\" role=\"status\" hidden>\u003c/div>\n\u003c/div>\n\u003cdiv id=\"styles\" hidden>\u003c/div>\n\u003cdatalist id=\"dl-slots\">\u003c/datalist>\u003cdatalist id=\"dl-ports\">\u003c/datalist>\n\u003cdiv id=\"toast\" hidden>\u003c/div>\n\n\u003cdialog id=\"dlg-paste\">\n \u003ch3>Paste layout JSON\u003c/h3>\n \u003cp>Paste the contents of a \u003ccode>layout.json\u003c/code>. This replaces the current drawing (Undo history is cleared).\u003c/p>\n \u003ctextarea id=\"paste-text\" spellcheck=\"false\">\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"paste-cancel\">Cancel\u003c/button>\u003cbutton id=\"paste-ok\" class=\"primary\">Load\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-confirm\">\n \u003ch3>Delete?\u003c/h3>\n \u003cp id=\"confirm-text\">\u003c/p>\n \u003cdiv class=\"acts\">\u003cbutton id=\"confirm-cancel\">Cancel\u003c/button>\u003cbutton id=\"confirm-ok\" class=\"primary\">Delete\u003c/button>\u003c/div>\n\u003c/dialog>\n\u003cdialog id=\"dlg-export\">\n \u003ch3 id=\"export-title\">layout.json\u003c/h3>\n \u003cp id=\"export-help\">Copy this text into \u003ccode>/config/heating_panel/layout.json\u003c/code>, then press \u003ci>Reload layout file\u003c/i> in the panel's setup mode.\u003c/p>\n \u003cselect id=\"export-file\" aria-label=\"File\" hidden>\u003c/select>\n \u003ctextarea id=\"export-text\" spellcheck=\"false\" readonly>\u003c/textarea>\n \u003cdiv class=\"acts\">\u003cbutton id=\"export-copy\">Copy\u003c/button>\u003cbutton id=\"export-close\" class=\"primary\">Close\u003c/button>\u003c/div>\n\u003c/dialog>\n\n";
   const drafts = new Map();
   const errorText = (err) => err?.message || err?.code || String(err);
   const keyFor = (panel) => panel.hass.user.id || panel.hass.user.name || 'admin';

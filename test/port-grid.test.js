@@ -59,7 +59,7 @@ test('fitting never moves a port along its own direction, so only uneven same-si
   }
   const ed = new D.Editor(D.blankLayout());
   ed.grid = 20;
-  for (const part of ['meter', 'hx', 'regulator', 'valve3', 'mixer']) {
+  for (const part of ['meter', 'hx', 'regulator', 'valve3', 'mixer', 'vessel']) {
     const c = ed.component(ed.addComponent(part, 315, 283, { center: true }));
     assert.equal(c.portAnchors, undefined, `${part} needs no fitted endpoints`);
     assert.equal(HC.portJoins(c, []), '', `${part} draws no join stubs`);

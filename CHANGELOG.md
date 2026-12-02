@@ -10,6 +10,17 @@ All notable changes to Heating Panel are documented here. The format is based on
 - Select a housing and drag its edges or corners to resize it without moving its contents.
 - Deleting a tee with exactly two pipes joins their routes and keeps the first pipe's
   settings.
+- Expansion vessels can be vertical or horizontal, with the pipe on either end. The display
+  can show a dial, a number, both (the default), or a number over a colour-coded pressure level.
+- Both designers can rotate and mirror 3-way and mixing valves, and place the motor head on
+  either side of motorised valves. The motor letter and position chips stay upright.
+  Existing drawings keep their defaults and port connections.
+- Text (`text`, palette *Piping & layout*): a free label or note on the drawing with
+  several lines, bold and italic, font size, alignment, text colour, background colour,
+  and a frame with colour, thickness and solid, dashed or dotted style. The box fits the
+  text, or wraps it to a fixed width `w`. Both designers edit it in the properties panel
+  with colour pickers and reject values that are not colours; the panel shows it as
+  decoration (clickable only with a `more` slot).
 
 ### Fixed
 

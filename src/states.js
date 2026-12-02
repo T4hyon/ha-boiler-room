@@ -22,15 +22,18 @@
       ['a', 'A ↔ AB (hot)', () => HC.valve3({ path: 'A', color: HC.tempColor(58) })],
       ['b', 'B ↔ AB (cold)', () => HC.valve3({ path: 'B', color: HC.tempColor(28) })],
       ['manual', 'Manual, no actuator', () => HC.valve3({ path: 'A', color: HC.tempColor(45), motor: false })],
+      ['vertical', 'Vertical, mirrored, motor on left', () => HC.valve3({ dir: 'down', mirror: true, motorSide: 'left' })],
     ] },
     { id: 'mixer', title: 'Mixing valve (motorised)', states: [
       ['0', 'Closed – 0 %', () => HC.mixer({ pos: 0 })],
       ['40', 'Mixing – 40 %', () => HC.mixer({ pos: 0.4 })],
       ['100', 'Fully open – 100 %', () => HC.mixer({ pos: 1 })],
+      ['vertical', 'Vertical, motor on right', () => HC.mixer({ pos: .4, dir: 'up', motorSide: 'right' })],
     ] },
     { id: 'valve2', title: 'Zone valve', states: [
       ['open', 'Open', () => HC.valve2({ open: true, color: HC.tempColor(50) })],
       ['closed', 'Closed', () => HC.valve2({ open: false })],
+      ['motor-bottom', 'Motor below', () => HC.valve2({ motorSide: 'bottom' })],
     ] },
     ...[
       ['ball', 'Ball valve'], ['globe', 'Globe valve'], ['diaphragm', 'Diaphragm valve'], ['control', 'Control valve'],
@@ -87,6 +90,10 @@
       ['low', 'Too low – 0.74 bar', () => HC.vessel({ label: '35 l', p: 0.74 })],
       ['none', 'No sensor value', () => HC.vessel({ label: '35 l' })],
       ['solar', 'Solar – 3.38 bar', () => HC.vessel({ label: '25 l', color: 'white', p: 3.38, min: 2.5, max: 4.5, relief: 6, scaleMax: 8 })],
+      ['analog', 'Analog only, connection on top', () => HC.vessel({ p: 1.62, display: 'analog', portSide: 'top' })],
+      ['digital', 'Digital only, connection on left', () => HC.vessel({ p: 1.62, display: 'digital', orientation: 'horizontal', portSide: 'left' })],
+      ['level', 'Pressure level, connection on right', () => HC.vessel({ p: 2.7, display: 'level', orientation: 'horizontal' })],
+      ['sideways', 'Analog + digital, connection on left', () => HC.vessel({ p: 1.62, label: '35 l', orientation: 'horizontal', portSide: 'left' })],
     ] },
     { id: 'gauge', title: 'Pressure gauge (standalone)', states: [
       ['none', 'No sensor', () => HC.gauge({ label: 'Heating' })],
@@ -149,6 +156,12 @@
     { id: 'housing', title: 'Housing (components in one casing)', states: [
       ['top', 'Label on top', () => HC.housing({ w: 220, h: 110, label: 'Fresh-water station' })],
       ['bottom', 'Label at the bottom', () => HC.housing({ w: 220, h: 110, label: 'Solar station', labelPos: 'bottom' })],
+    ] },
+    { id: 'text', title: 'Text (free label)', states: [
+      ['plain', 'Plain, no frame', () => HC.text({ text: 'Boiler room', size: 18, bold: true })],
+      ['solid', 'Background, solid frame', () => HC.text({ text: 'Service: call 0800 123\nLast check 2026-03', bg: '#1f2630', frameWidth: 1.5 })],
+      ['dashed', 'Italic, dashed frame', () => HC.text({ text: 'Planned: second buffer', italic: true, color: '#ffb020', frame: '#ffb020', frameWidth: 2, frameStyle: 'dashed' })],
+      ['dotted', 'Wrapped, centred, dotted frame', () => HC.text({ text: 'Fixed width wraps long text onto several lines', w: 160, align: 'center', frameWidth: 2, frameStyle: 'dotted', bg: '#12324a' })],
     ] },
     { id: 'radiator', title: 'Radiator', states: [
       ['cold', 'Cold, no flow', () => HC.radiator({ tIn: 22, tOut: 21, flow: false })],

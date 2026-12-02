@@ -30,7 +30,7 @@ test('palette sections list every part in flow order, with clear labels', () => 
     ['Water supply', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden']],
     ['Sensors & displays', ['badge', 'gauge']],
-    ['Piping & layout', ['junction', 'housing']],
+    ['Piping & layout', ['junction', 'housing', 'text']],
     ['Tabs & navigation', ['gate', 'tile']],
   ]);
   assert.equal(new Set(D.PALETTE).size, D.PALETTE.length);

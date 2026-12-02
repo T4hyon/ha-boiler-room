@@ -667,6 +667,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     housing: () => HC.housing({ w: 120, h: 80, label: '' }),
     junction: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${HC.pipePath('M4 20H36 M20 20V36', { width: 5 })}${HC.place(HC.junction(), 20, 20)}</svg>`,
     badge: () => HC.badge({ t: 45 }),
+    text: () => HC.text({ text: 'Aa', size: 22, bold: true, frameWidth: 1.5 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
     'watersource:mains': () => HC.watersource(),
     'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
@@ -750,7 +751,7 @@ window.HPDesignerUI = { mount(root, embedded) {
 
   let fieldNo = 0;
   /** One labelled input. commit(value) receives the parsed value (undefined = remove). */
-  function field(label, kind, value, commit, opt) {
+  function field(label, kind, value, commit, opt, optionLabels = {}) {
     const k = `f${fieldNo++}`;
     const id = `in-${k}`;
     let input;
@@ -760,7 +761,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       handlers.set(k, (el) => commit(el.checked === def ? undefined : el.checked));
     } else if (kind === 'enum') {
       const opts = opt;
-      input = `<select id="${id}" data-k="${k}"><option value="">(default)</option>${opts.map((o) => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
+      input = `<select id="${id}" data-k="${k}"><option value="">${esc(optionLabels.default || '(default)')}</option>${opts.map((o) => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(optionLabels[o] || o)}</option>`).join('')}${value !== undefined && !opts.includes(value) ? `<option selected>${esc(value)}</option>` : ''}</select>`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
     } else if (kind === 'num') {
       input = `<input type="number" step="any" id="${id}" data-k="${k}" value="${isNum(value) ? value : ''}" ${value !== undefined && !isNum(value) ? `placeholder="${esc(fmtValue(value))}"` : ''}>`;
@@ -768,6 +769,18 @@ window.HPDesignerUI = { mount(root, embedded) {
     } else if (kind === 'text') {
       input = `<input type="text" id="${id}" data-k="${k}" value="${esc(value == null ? '' : value)}">`;
       handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'multiline') { // Enter adds a line; the change commits when the field loses focus
+      const s = value == null ? '' : String(value);
+      input = `<textarea id="${id}" class="multi" data-k="${k}" rows="${Math.min(8, Math.max(2, s.split('\n').length))}" spellcheck="false">${esc(s)}</textarea>`;
+      handlers.set(k, (el) => commit(el.value === '' ? undefined : el.value));
+    } else if (kind === 'color') { // free text (#hex, rgb(), a name; none where allowed) plus the native picker
+      const { def, none } = opt, s = value == null ? '' : String(value);
+      const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? `#${[...v.slice(1)].map((ch) => ch + ch).join('')}` : null);
+      const kp = `f${fieldNo++}`;
+      input = `<span class="color"><input type="text" id="${id}" data-k="${k}" value="${esc(s)}" placeholder="${esc(def)} (default)" autocomplete="off" spellcheck="false">`
+        + `<input type="color" data-k="${kp}" value="${hex(s) || hex(def) || '#000000'}" title="Pick a colour" aria-label="${esc(label)} colour"></span>`;
+      handlers.set(k, (el) => commit(D.parseColor(el.value, none)));
+      handlers.set(kp, (el) => commit(el.value));
     } else if (kind === 'tab' || kind === 'drawing') {
       const list = kind === 'tab' ? ed.tabs().filter((t) => !t.implicit).map((t) => [t.id, `${t.title}${t.drawing === ed.drawingId ? ' (shows this drawing)' : ''}`])
         : ed.drawings().map((d) => [d.id, `${d.title}${d.tabs.length ? '' : ' (draft)'}`]);
@@ -1006,15 +1019,23 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     }
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
-    for (const [path, kind, opt] of D.SCHEMA[c.type] || []) {
-      const sourceKind = c.props?.kind || 'mains';
+    for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
+      const sourceKind = props.kind || 'mains';
       if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
-      const title = path === 'freshness' ? 'freshness (seconds; empty or 0 = off)' : path === 'scan' ? 'scan (last-scan timestamp)' : path;
-      h += kind === 'num' ? propStepper(c, path.split('.'), title) : field(title, kind, ed.getProp(id, path), set(path), opt);
+      const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
+      if (opt === null) continue;
+      const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+      const labels = path === 'display' && c.type === 'vessel'
+        ? { default: 'Analog + digital (default)', 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
+        : typeof spec === 'function' ? { default: `${opt[0]} (default)` } : undefined;
+      const value = ed.getProp(id, path);
+      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), opt, labels);
     }
-    h += sharedNote([c.props, typeof c.more === 'string' ? `$${c.more}` : null]);
+    h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
     if (c.type === 'tile') h += tileRows(c, props);
+    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
     const ports = ed.portsOf(c), conn = ed.connections();
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {

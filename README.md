@@ -248,6 +248,28 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 
 Only the listed sensors are drawn; the colour gradient uses those with values (one sensor = one colour).
 
+**Text (`text`)** puts a free label or note on the drawing. Every prop is optional and
+static: the text shows as written, even when it starts with `$`.
+
+```jsonc
+"props": {
+  "text": "Boiler room\nService: 0800 123",   // \n starts a new line
+  "size": 14,                                   // font size in px
+  "bold": true, "italic": false,
+  "align": "left",                              // left | center | right
+  "color": "#e6ebf1",                           // text colour
+  "bg": "#1f2630",                              // background; "none" (default) = transparent
+  "frame": "#9aa6b5", "frameWidth": 1.5,        // frame colour and thickness; "none" or 0 (default) = no frame
+  "frameStyle": "dashed",                       // solid | dashed | dotted
+  "padding": 8, "radius": 6,                    // space inside the frame, corner radius
+  "w": 200                                      // optional fixed width: lines wrap to it
+}
+```
+
+Colours are `#hex`, `rgb()`/`rgba()`, `hsl()`/`hsla()` or a CSS colour name; `none` works
+only for `bg` and `frame`. The designer rejects any other colour value. Without `w` the box
+fits the text. In the panel a text is not clickable unless it has a `more` slot.
+
 **Bindings in `props`, `t` and `active`:**
 
 | Form | Result |
@@ -279,7 +301,7 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | Component type | Port names |
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
-| `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) |
+| `valve3`, `mixer` | `A` (left), `B` (right), `AB` (bottom) by default. `props.dir` rotates all three ports; `props.mirror: true` swaps `A` and `B` in the valve's own orientation |
 | `radiator`, `collector` | `in`, `out`, both at the left or right edge. `props.connect`: `same` side or `opposite` sides; `props.side` (`left`/`right`) places the top connection (radiator `in`, collector `out`). Defaults: radiator `opposite` + `left` (in top left, out bottom right), collector `same` + `right` |
 | `tap` | `in` (`props.mirror` moves it to the right) |
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
@@ -294,10 +316,10 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `hx` | `primaryIn`, `primaryOut`, `secondaryIn`, `secondaryOut`; `props.mirror: true` swaps sides |
 | `tank` | `port.flow` (named connection under `props.ports.flow`), `left@0.33`/`right@0.33` (fraction of body height), `top@0.5`/`bottom@0.5` (fraction of body width), `coil1.in`/`coil1.out`, `coil2.in`/`coil2.out`, `heater` (wire, when fitted) |
 | `pv`, `regulator` | `out` and `aux` for `pv`; `left` and `right` for `regulator` (all wires, optional) |
-| `vessel` | `port` (bottom) |
+| `vessel` | `port`, on the side selected by `props.orientation` and `props.portSide` (bottom by default) |
 | `junction` | `port`, with no preferred direction |
 | `gate` | `port` on its blunt end, opposite `props.dir` (optional: a gate may stand alone) |
-| `badge`, `gauge`, `housing`, `tile` | No ports |
+| `badge`, `gauge`, `housing`, `tile`, `text` | No ports |
 
 Tank fractions run from 0 to 1, measured from the top for left/right ports and from the
 left for top/bottom ports. Both named and inline fractional ports follow the rounded body.
@@ -338,9 +360,8 @@ without losing its position binding or pipe connections.
 
 Both components accept `actuator: "manual"` (lever or handwheel; the default), `"motor"`
 (the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
-The **M** and percentage labels stay upright in every orientation.
-The actuator is a drawing option, not a control command. The existing zone (`valve2`)
-and check (`checkvalve`, Rückschlagventil) valves are unchanged.
+The actuator is a drawing option, not a control command. The zone valve (`valve2`) uses
+its existing `motor` switch; the check valve (`checkvalve`, Rückschlagventil) has no motor.
 
 Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
 The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
@@ -357,6 +378,34 @@ demand still gate each pipe. Pipes without either use the demand elsewhere in th
 A valve never starts flow by itself: a run without any demand stays idle, even when open.
 Flow inference stops at other components and junctions. This is a visual aid, not a
 hydraulic calculation or a Home Assistant automation.
+
+### Valve orientation and motor position
+
+Rotate a 3-way diverting valve (`valve3`) or a mixing valve (`mixer`) in 90° steps with
+`dir`: `right` (default), `down`, `left`, `up`. Set `mirror: true` to swap `A` and `B`
+without moving the common port `AB`. Attached pipes follow the same named ports.
+
+For motorised `valve2`, `valve3`, `mixer`, `valve` and `anglevalve` symbols, **Motor side**
+(`motorSide`) selects `top` or `bottom` in a horizontal pose, and `left` or `right` in a
+vertical pose. Leave it unset to keep the original motor position for that pose. The
+**M** and percentage chips stay upright. Moving only the motor does not move the ports.
+
+### Expansion vessel
+
+Select **Orientation**, **Connection side** and **Display** in the standalone or Home
+Assistant designer, or set these literal `vessel` props:
+
+| Prop | Values |
+|---|---|
+| `orientation` | `vertical` (default) or `horizontal` |
+| `portSide` | `bottom` (default) or `top` when vertical; `right` (default) or `left` when horizontal |
+| `display` | `analog-digital` (default), `analog`, `digital`, or `level` (digital with a background level) |
+
+Bind `p` to the pressure sensor as before. In `level` mode the fill rises from zero to
+`scaleMax` (default 4 bar); it represents pressure, not water volume. The fill is red below
+`min` or at/above `relief`, green from `min` through `max`, and amber above `max` but below
+`relief`. The limits are in bar regardless of display units. An unavailable value shows a
+dash with no fill. The optional `label` can still show the vessel's rated volume.
 
 ### Domestic water supply and metering
 
@@ -547,7 +596,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
      circuit, tap), *Water supply* (house connection, well,
      cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
      shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
-     pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
+     pressure gauge), *Piping & layout* (junction, housing, text) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
@@ -653,9 +702,10 @@ file ask first when the drawing has changes that you have not downloaded or copi
    `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
    opens a window with each file to copy.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, ball,
-globe, diaphragm, control and angle valve, check valve, water filter, water meter, water
-consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone, 3-way, mixing, ball,
+globe, diaphragm, control, angle and check valves, water filter, water meter, water
+consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves),
+<kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

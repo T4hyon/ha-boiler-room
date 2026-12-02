@@ -33,7 +33,7 @@
     pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
-    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
+    gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing', text: 'Text',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
     valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
     'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
@@ -57,7 +57,7 @@
     { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
-    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
+    { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing', 'text'] },
     { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
   ];
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
@@ -66,7 +66,7 @@
     boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
-    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
+    badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group', text: 'label note caption title comment annotation',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
@@ -119,6 +119,7 @@
       case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
+      case 'text': return { text: 'Text', size: 14 };
       case 'gate': return { dir: 'right' };
       case 'tile': return { rows: [{ label: 'Temperature', value: s('_t') }] };
       default: return null;
@@ -127,15 +128,22 @@
 
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
-   * text, num, bool (def = value when the prop is absent), enum (opts). Paths are dotted.
+   * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
+   * enum (opts, optionally computed), color ({ def: colour shown when the prop is absent,
+   * none: "none" allowed }). Paths are dotted. A computed enum can return null to hide a field.
    */
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'],
-    ['dir', 'enum', ['right', 'down', 'left', 'up']]];
+  const DIR_FIELD = ['dir', 'enum', ['right', 'down', 'left', 'up']];
+  const MOTOR_SIDE = ['motorSide', 'enum', ({ type, props = {} }) => {
+    if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
+    return HC.motorSides(type, props);
+  }];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
-    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true]],
-    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind']],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ['dir', 'enum', ['right', 'down', 'left', 'up']]],
+    valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
+    mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
+    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
     valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -156,23 +164,46 @@
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
-    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
+    vessel: [['label', 'text'], ['color', 'enum', ['red', 'white']], ['orientation', 'enum', ['vertical', 'horizontal']],
+      ['portSide', 'enum', (c) => HC.vesselSides(c.props)], ['display', 'enum', ['analog-digital', 'analog', 'digital', 'level']],
+      ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     gauge: [['label', 'text'], ['p', 'bind'], ['min', 'num'], ['max', 'num'], ['relief', 'num'], ['scaleMax', 'num']],
     tap: [['flow', 'bind'], ['t', 'bind'], ['mirror', 'bool', false]],
     badge: [['t', 'bind'], ['name', 'text']],
     housing: [['label', 'text'], ['w', 'num'], ['h', 'num'], ['labelPos', 'enum', ['top', 'bottom']], ['labelAlign', 'enum', ['left', 'right']]],
     junction: [],
+    text: [['text', 'multiline'], ['size', 'num'], ['bold', 'bool', false], ['italic', 'bool', false], ['align', 'enum', HC.TEXT_ALIGN],
+      ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
+      ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
+      ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
     gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
+  /**
+   * Text of a colour field -> prop value (undefined = unset). Throws on a value the drawing
+   * would not show: "none" where the field does not allow it, or not a colour (#hex,
+   * rgb()/rgba()/hsl()/hsla() of numbers, a CSS colour name the browser knows).
+   */
+  function parseColor(text, none = false) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return undefined;
+    if (HC.isNone(s)) {
+      if (none) return s;
+      throw new Error('This colour cannot be "none".');
+    }
+    if (!HC.cssColor(s) || (root.CSS && !root.CSS.supports('color', s))) {
+      throw new Error(`"${s}" is not a colour: use #hex, rgb(), hsl() or a CSS colour name${none ? ', or none' : ''}.`);
+    }
+    return s;
+  }
   /** Fields of one tile row (props.rows[i]). */
   const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();
@@ -536,13 +567,16 @@
     return m ? `c:${m[1]}` : null;
   }
 
+  /** Props of a component that may hold bindings (a text's props and a tank's ports are static). */
+  const boundProps = (c) => (isObj(c.props) ? Object.fromEntries(Object.entries(c.props).filter(([k]) => !Lib.staticProp(c, k))) : c.props);
+
   /** Slot names a component (props and more) or binding value uses. */
   function slotsIn(v, out = new Set()) {
     if (typeof v === 'string') { if (v[0] === '$' && v.length > 1) out.add(v.slice(1)); return out; }
     if (Array.isArray(v)) { v.forEach((x) => slotsIn(x, out)); return out; }
     if (!isObj(v)) return out;
     if (typeof v.$ === 'string') out.add(v.$);
-    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : x, out);
+    for (const [k, x] of Object.entries(v)) if (k !== '$' && k !== 'id' && k !== 'type') slotsIn(k === 'more' && typeof x === 'string' ? `$${x}` : k === 'props' && typeof v.type === 'string' ? boundProps(v) : x, out);
     return out;
   }
 
@@ -1394,7 +1428,8 @@
           return name;
         };
         for (const copy of copies) {
-          if ('props' in copy) copy.props = renameSlots(copy.props, slot);
+          if (isObj(copy.props)) copy.props = Object.fromEntries(Object.entries(copy.props).map(([k, x]) => [k, Lib.staticProp(copy, k) ? x : renameSlots(x, slot)]));
+          else if ('props' in copy) copy.props = renameSlots(copy.props, slot);
           if (typeof copy.more === 'string') copy.more = slot(copy.more);
         }
         const re = (r) => (typeof r === 'string' && map.has(r.slice(0, r.indexOf('.'))) ? map.get(r.slice(0, r.indexOf('.'))) + r.slice(r.indexOf('.')) : null);
@@ -1434,9 +1469,13 @@
       if (!c) return;
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
+      const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
       );
+      const sides = key === 'orientation' && vesselShape ? HC.vesselSides
+        : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
+      const sideProp = vesselShape ? 'portSide' : 'motorSide';
       this.edit(() => {
         if (!isObj(c.props)) c.props = {};
         let o = c.props;
@@ -1446,7 +1485,9 @@
         }
         const last = keys.at(-1);
         const changed = o[last] !== value;
+        const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
+        if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
@@ -1851,7 +1892,7 @@
     };
     for (const D of Lib.isProject(L) ? Object.values(Lib.drawingsOf(L)).filter(isObj) : [L]) {
       for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) {
-        walk(c.props, null);
+        walk(boundProps(c), null);
         if (c.type === 'meter') for (const [prop, value] of Object.entries(METER_VOLUMES)) {
           for (const key of slotsIn(c.props?.[prop])) {
             const u = get(key);
@@ -1994,9 +2035,9 @@
   }
 
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
+    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
