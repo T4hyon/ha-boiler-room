@@ -45,14 +45,14 @@
   },
   {
    "id": "water_mains_valve",
-   "type": "valve2",
+   "type": "valve",
    "x": 220,
    "y": 140,
    "more": "water_mains_open",
    "props": {
-    "open": "$water_mains_open",
-    "color": "#79c9f3",
-    "motor": false
+    "type": "ball",
+    "actuator": "manual",
+    "position": "$water_mains_open"
    }
   },
   {

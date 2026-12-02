@@ -256,6 +256,15 @@
    }
   },
   {
+   "id": "buffer_angle_valve",
+   "type": "anglevalve",
+   "x": 650,
+   "y": 50,
+   "props": {
+    "position": 75
+   }
+  },
+  {
    "id": "mixer",
    "type": "mixer",
    "x": 760,
@@ -283,6 +292,18 @@
      "scale": 0.01
     },
     "dir": "right"
+   }
+  },
+  {
+   "id": "radiator_control_valve",
+   "type": "valve",
+   "x": 990,
+   "y": 130,
+   "more": "radiator_valve_position",
+   "props": {
+    "type": "control",
+    "actuator": "motor",
+    "position": "$radiator_valve_position"
    }
   },
   {
@@ -543,7 +564,7 @@
   },
   {
    "from": "buffer.top@0.5",
-   "to": "mixer.A",
+   "to": "buffer_angle_valve.in",
    "t": "$buffer_top",
    "active": {
     "all": [
@@ -556,6 +577,11 @@
    }
   },
   {
+   "from": "buffer_angle_valve.out",
+   "to": "mixer.A",
+   "t": "$buffer_top"
+  },
+  {
    "from": "mixer.AB",
    "to": "pump_heating.in",
    "t": "$flow",
@@ -563,9 +589,14 @@
   },
   {
    "from": "pump_heating.out",
-   "to": "radiator.in",
+   "to": "radiator_control_valve.in",
    "t": "$flow",
    "active": "$pump_heating"
+  },
+  {
+   "from": "radiator_control_valve.out",
+   "to": "radiator.in",
+   "t": "$flow"
   },
   {
    "from": "radiator.out",

@@ -20,12 +20,12 @@ const near = (a, b) => Math.abs(a - b) < 1e-6;
 const nearRounded = (a, b, span, precision = 3) => Math.abs(a - b) <= span * 10 ** -precision / 2 + 1e-9;
 const places = (f) => (String(f).split('.')[1] || '').length;
 
-test('palette sections list every part once, in flow order, with clear labels', () => {
+test('palette sections list every part in flow order, with clear labels', () => {
   assert.deepEqual(D.PALETTE_GROUPS.map((g) => [g.title, g.types]), [
     ['Heat & energy sources', ['boiler', 'heatpump', 'collector', 'pv', 'regulator']],
     ['Storage & vessels', ['tank', 'vessel']],
     ['Pumps', ['pump']],
-    ['Valves', ['valve3', 'mixer', 'valve2']],
+    ['Valves', ['valve3', 'mixer', 'valve2', 'valve:ball', 'valve:globe', 'valve:diaphragm', 'valve:control', 'anglevalve', 'checkvalve']],
     ['Heat transfer & consumers', ['hx', 'radiator', 'tap']],
     ['Water supply', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden']],
@@ -69,7 +69,7 @@ test('palette search filters across sections, ignoring case and word order', () 
   const ids = (q) => filterPalette(q).map((g) => `${g.id}:${g.types.join(',')}`);
   assert.equal(filterPalette('').length, D.PALETTE_GROUPS.length);
   assert.deepEqual(filterPalette('  '), filterPalette(''));
-  assert.deepEqual(ids('valve'), ['valves:valve3,mixer,valve2', 'water:checkvalve']);
+  assert.deepEqual(ids('valve'), ['valves:valve3,mixer,valve2,valve:ball,valve:globe,valve:diaphragm,valve:control,anglevalve,checkvalve', 'water:checkvalve']);
   assert.deepEqual(ids('groundwater'), ['water:watersource:well']);
   assert.deepEqual(ids('camera volume'), ['water:meter']);
   assert.deepEqual(ids('PUMP'), ['sources:heatpump', 'pumps:pump']);

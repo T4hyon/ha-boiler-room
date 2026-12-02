@@ -1,6 +1,13 @@
 // Catalogue of components x states used by both the gallery and the SVG export.
 (function (root) {
   const HC = root.HC;
+  const valveStates = (render) => [
+    ['open', 'Open (on)', () => render({ position: true })],
+    ['closed', 'Closed (off)', () => render({ position: false })],
+    ['partial', 'Partly open (35 %)', () => render({ position: 35 })],
+    ['unlinked', 'Not linked', () => render({})],
+    ['unavailable', 'Position unavailable', () => render({ positionMissing: true })],
+  ];
   root.HC_STATES = [
     { id: 'pump', title: 'Circulation pump', states: [
       ['off', 'Off', () => HC.pump({ on: false })],
@@ -24,6 +31,16 @@
     { id: 'valve2', title: 'Zone valve', states: [
       ['open', 'Open', () => HC.valve2({ open: true, color: HC.tempColor(50) })],
       ['closed', 'Closed', () => HC.valve2({ open: false })],
+    ] },
+    ...[
+      ['ball', 'Ball valve'], ['globe', 'Globe valve'], ['diaphragm', 'Diaphragm valve'], ['control', 'Control valve'],
+    ].map(([type, title]) => ({ id: `valve-${type}`, title, states: valveStates((props) =>
+      HC.valve({ type, actuator: type === 'control' ? 'motor' : 'manual', ...props })) })),
+    { id: 'anglevalve', title: 'Angle valve', states: valveStates((props) => HC.anglevalve({ color: HC.WATER, ...props })) },
+    { id: 'valve-actuators', title: 'Valve actuators and orientations', states: [
+      ['motor-left', 'Motor, mirrored left', () => HC.valve({ type: 'control', actuator: 'motor', position: 60, dir: 'left' })],
+      ['diaphragm-down', 'Diaphragm, downward', () => HC.valve({ type: 'globe', actuator: 'diaphragm', position: 35, dir: 'down' })],
+      ['motor-angle', 'Motor, rotated angle valve', () => HC.anglevalve({ actuator: 'motor', position: 35, dir: 'up' })],
     ] },
     { id: 'buffer', title: 'Storage tank – sensor variants', states: [
       ['top', 'Top sensor only', () => HC.tank({ label: 'Buffer', sensors: { top: 52 } })],

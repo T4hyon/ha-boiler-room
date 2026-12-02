@@ -27,9 +27,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
     ents += [CopSensor(sim), SunSensor(sim), PvSensor(sim), TimeSensor(sim)]
     ents += [PressureSensor(sim, "pressure_heating", "Heating circuit pressure", "ph"),
              PressureSensor(sim, "pressure_solar", "Solar circuit pressure", "ps")]
-    ents += [SpeedSensor(sim, k, n, f) for k, n, f in (
+    ents += [PercentSensor(sim, k, n, f) for k, n, f in (
         ("pump_solar_speed", "Solar pump speed", "vsol"),
         ("pump_heating_speed", "Heating pump speed", "vhc"),
+        ("radiator_valve_position", "Radiator valve position", "radiatorPos"),
         ("pump_boiler_speed", "Boiler pump speed", "vboil"),
         ("fw_pump_speed", "Fresh water pump speed", "vfw"),
     )]
@@ -113,7 +114,7 @@ class TimeSensor(SimEntity, SensorEntity):
         return self.sim.sim_time
 
 
-class SpeedSensor(SimEntity, SensorEntity):
+class PercentSensor(SimEntity, SensorEntity):
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
 

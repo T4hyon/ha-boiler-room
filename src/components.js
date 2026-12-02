@@ -186,6 +186,99 @@ ${motor ? actuator('M') : ''}
 ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-width="2.4" stroke-linecap="round"/>'}</g>`);
   }
 
+  const VALVE_TYPES = ['ball', 'globe', 'diaphragm', 'control'];
+  const isPositionValve = (type) => type === 'valve' || type === 'anglevalve';
+
+  /** Normalise a binary or numeric valve position to 0–100, or null if unknown. */
+  function valvePosition(value) {
+    if (typeof value === 'string') {
+      value = value.trim().toLowerCase();
+      if (value === 'open' || value === 'on') return 100;
+      if (value === 'closed' || value === 'off') return 0;
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/.test(value)) return null;
+      value = Number(value);
+    }
+    if (typeof value === 'boolean') return value ? 100 : 0;
+    return num(value) && value >= 0 && value <= 100 ? value : null;
+  }
+
+  // Mirror the straight valve for leftward flow, retaining the handle on top. The
+  // angle valve rotates its entire elbow.
+  function valveOrientation(angle, dir) {
+    const flip = !angle && dir === 'left';
+    const turns = flip ? 0 : pumpTurns(dir);
+    const transform = inlineTransform(DIRECTIONS[turns]) + (flip ? ' translate(80 0) scale(-1 1)' : '');
+    function point(x, y) {
+      if (flip) x = 80 - x;
+      for (let i = 0; i < turns; i++) [x, y] = [80 - y, x];
+      return [x, y];
+    }
+    function direction(d) {
+      if (flip) d = ({ left: 'right', right: 'left' })[d] || d;
+      return DIRECTIONS[(DIRECTIONS.indexOf(d) + turns) % 4];
+    }
+    return { point, direction, transform };
+  }
+
+  function positionValve({ type, actuator: head = 'manual', position, positionMissing, color = C.hot, dir } = {}, angle = false) {
+    if (!VALVE_TYPES.includes(type)) type = angle ? 'globe' : 'ball';
+    const pct = valvePosition(position), open = pct > 0, closed = pct === 0;
+    const partial = pct > 0 && pct < 100;
+    const ink = pct === null ? '#8f9bab' : '#e3e9f0';
+    const medium = color || C.hot;
+    const nozzle = pct === null ? '#4a5361' : open ? medium : '#3b4451';
+    const y = angle ? 40 : 50, top = angle ? (head === 'motor' ? -6 : -10) : 0;
+    const ball = type === 'ball', control = type === 'control';
+    const markY = y - (ball ? 9 : type === 'globe' ? 6 : type === 'diaphragm' ? 11 : 0);
+    const { point, transform } = valveOrientation(angle, dir);
+    const polygon = (points) => `<polygon data-outline points="${points}" fill="${pct === null ? '#353d48' : pct === 100 ? medium : '#252c36'}" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>
+${partial ? `<polygon points="${points}" fill="${medium}" opacity="${(0.15 + 0.85 * pct / 100).toFixed(2)}"/>
+<polygon points="${points}" fill="none" ${VSTROKE}/>` : ''}`;
+    let mark;
+    if (ball) {
+      // Draw the intersection of a 6.8 px bore with the inner circle, without a clip
+      // path ID (the designer caches and reuses symbol markup across components).
+      mark = `<circle data-outline cx="40" cy="${y}" r="9" fill="${pct === null ? '#3a424e' : '#4a5361'}" stroke="${ink}" stroke-width="1.4"/>
+${pct === null ? '' : `<path d="M32.43 ${y - 3.4}H47.57A8.3 8.3 0 0 1 47.57 ${y + 3.4}H32.43A8.3 8.3 0 0 1 32.43 ${y - 3.4}Z" fill="${closed ? C.fault : medium}" transform="rotate(${(90 * (1 - pct / 100)).toFixed(2)} 40 ${y})"/>`}`;
+    } else if (type === 'diaphragm') {
+      mark = `<path data-outline d="M29.5 ${y - 1}A10.5 10.5 0 0 1 50.5 ${y - 1}" fill="none" stroke="${ink}" stroke-width="2"/>`;
+    } else if (control) {
+      mark = `<path data-outline d="M17 69L59 31" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>
+<path data-outline d="M62 28L52.6 31.6L58.4 37.4Z" fill="${ink}"/><circle cx="40" cy="50" r="3" fill="${ink}"/>`;
+    } else {
+      mark = `<circle data-outline cx="40" cy="${y}" r="${angle ? 5 : 5.5}" fill="${ink}" stroke="#0e131a" stroke-width="1"/>`;
+    }
+    const stemY = top + (head === 'diaphragm' ? 25 : head !== 'motor' && ball ? 27 : 24);
+    const stem = `<line data-outline x1="40" y1="${markY}" x2="40" y2="${stemY}" stroke="${C.line}" stroke-width="2.2"/>`;
+    let handle, motorLabel = '';
+    if (head === 'motor') {
+      handle = `<rect data-outline x="27" y="${top + 7}" width="26" height="18" rx="4" fill="#3a424e" stroke="${C.line}" stroke-width="1.2"/>`;
+      // Keep the text upright in the rotated box, including on mirrored symbols.
+      const [x, my] = point(40, top + 16);
+      motorLabel = `<text x="${x}" y="${my + 4.5}" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${C.ink}">M</text>`;
+    } else if (head === 'diaphragm') {
+      handle = `<path data-outline d="M26 ${stemY}A14 14 0 0 1 54 ${stemY}Z" fill="#3a424e" stroke="${C.line}" stroke-width="1.2" stroke-linejoin="round"/>`;
+    } else {
+      handle = `<path data-outline d="M${ball ? 38 : 29} ${stemY}H${ball ? 63 : 51}" fill="none" stroke="#c3ccd8" stroke-width="${ball ? 3.4 : 3.2}" stroke-linecap="round"/>
+${ball ? `<circle data-outline cx="63" cy="${stemY}" r="3" fill="#c3ccd8"/>` : ''}`;
+    }
+    let chip = '';
+    if (partial || control || (pct === null && positionMissing)) {
+      const [x, cy] = angle ? point(67.5, 16) : dir === 'down' ? [62.5, 73] : dir === 'up' ? [14.5, 71] : [67.5, 16];
+      const label = pct === null ? '–' : partial && pct < 1 ? '&lt;1' : partial && pct > 99 ? '&gt;99' : Math.round(pct);
+      chip = `<rect data-outline x="${x - 12.5}" y="${cy - 7}" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<text x="${x}" y="${cy + 3}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${label}%</text>`;
+    }
+    // The box/dome are shifted just enough to stay inside the angle valve's viewBox.
+    return svg('0 0 80 80', `<g transform="${transform}">
+${stub(angle ? 'M40 64V80' : 'M0 50H16', nozzle)}${stub(`M64 ${y}H80`, nozzle)}
+${stem}${handle}${polygon(angle ? '25,66 55,66 40,40' : '14,35 14,65 40,50')}${polygon(`66,${y - 15} 66,${y + 15} 40,${y}`)}${mark}
+${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="none" stroke="${C.fault}" stroke-width="2.4" stroke-linecap="round"/>` : ''}</g>${motorLabel}${chip}`);
+  }
+
+  const valve = (props) => positionValve(props);
+  const anglevalve = (props) => positionValve({ ...props, type: 'globe' }, true);
+
   // ---------- water supply ----------
   const waterStub = (d, live = false) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color: WATER, flow: +live, outline: true })}</g>`;
   const waterChip = (x, y, w, text, color = C.ink) => `<rect data-outline x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="#10151c" stroke="#46515e"/>
@@ -1107,6 +1200,8 @@ ${rowSvg}`);
     valve3: THREE_WAY_PORTS,
     mixer: THREE_WAY_PORTS,
     valve2: { in: [0, 50, 'left'], out: [80, 50, 'right'] },
+    valve: { in: [0, 50, 'left'], out: [80, 50, 'right'] },
+    anglevalve: { in: [40, 80, 'down'], out: [80, 40, 'right'] },
     checkvalve: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
     meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
     watersource: { out: [154, 61, 'right'] },
@@ -1197,6 +1292,11 @@ ${rowSvg}`);
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
       [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
+    } else if (isPositionValve(type)) {
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      const orientation = valveOrientation(type === 'anglevalve', p.dir);
+      [px, py] = orientation.point(px, py);
+      dir = orientation.direction(dir);
     } else if (['valve2', 'checkvalve', 'meter', 'filter'].includes(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const meter = type === 'meter', turns = pumpTurns(p.dir);
@@ -1452,7 +1552,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
     gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };

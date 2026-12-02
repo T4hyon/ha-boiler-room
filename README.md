@@ -283,6 +283,8 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `radiator`, `collector` | `in`, `out`, both at the left or right edge. `props.connect`: `same` side or `opposite` sides; `props.side` (`left`/`right`) places the top connection (radiator `in`, collector `out`). Defaults: radiator `opposite` + `left` (in top left, out bottom right), collector `same` + `right` |
 | `tap` | `in` (`props.mirror` moves it to the right) |
 | `valve2`, `checkvalve` | `in`, `out`, rotated by `props.dir` |
+| `valve` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the handle stays on top |
+| `anglevalve` | `in` (bottom), `out` (right). `props.dir` rotates the elbow in four steps |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `filter` | `in`, `out`, rotated by `props.dir` |
@@ -320,6 +322,42 @@ For a tee or branch, add a component such as
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
 cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
 
+### Two-port valves
+
+In the designer's **Valves** section, choose a preset by its English or German name.
+The four inline presets are a single component (`valve`); change **Type** in the properties
+without losing its position binding or pipe connections.
+
+| Preset | `props.type` | Symbol |
+|---|---|---|
+| Ball valve (Kugelhahn) | `ball` (default) | Hollow ball; the bore turns from across the pipe (closed) to along it (open) |
+| Globe valve (Durchgangsventil / Kegelventil) | `globe` | Filled dot at the seat |
+| Diaphragm valve (Membranventil) | `diaphragm` | Arc over the seat |
+| Control valve (Regelventil) | `control` | Diagonal adjustment arrow and an always-visible percentage |
+| Angle valve (Eckventil) | — | Separate `anglevalve` component with a globe-style seat and ports at 90° |
+
+Both components accept `actuator: "manual"` (lever or handwheel; the default), `"motor"`
+(the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
+The **M** and percentage labels stay upright in every orientation.
+The actuator is a drawing option, not a control command. The existing zone (`valve2`)
+and check (`checkvalve`, Rückschlagventil) valves are unchanged.
+
+Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
+The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
+use `current_position` when reported, including while moving, or fall back to `open`/`closed`.
+Binary signals draw fully open or fully closed; intermediate numbers add tint and a
+percentage chip. Unlinked or unavailable valves are neutral grey. An unavailable percentage
+binding shows `–%`, as does a control valve without a value. The symbol follows the attached
+pipe's colour unless you set `color` explicitly.
+
+Pipes connected by port references through one or more of these valves animate only while
+the run has demand, and stop when any valve in the run is closed or unknown. Partial
+openings slow down the flow dots. Explicit pipe `active` expressions and water-consumer
+demand still gate each pipe. Pipes without either use the demand elsewhere in the run.
+A valve never starts flow by itself: a run without any demand stays idle, even when open.
+Flow inference stops at other components and junctions. This is a visual aid, not a
+hydraulic calculation or a Home Assistant automation.
+
 ### Domestic water supply and metering
 
 In the designer, open **Water supply** for the three source presets, the check valve,
@@ -331,7 +369,7 @@ water filter, water meter and the water consumers. Select **water** as the kind 
 | `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
 | `watersource` — well | `kind: "well"`; optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) and `pumpOn` (on/off; shows the pump status ring) |
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
-| `checkvalve` | Arrow points from `in` to `out`. Use an existing `valve2` for each shut-off, with its `open` slot. |
+| `checkvalve` | Arrow points from `in` to `out`. Use a separate ball valve or zone valve for shut-off. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 | `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
@@ -504,14 +542,15 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Add parts from the palette: click one, or drag it onto the drawing. The palette is
      grouped in flow order: *Heat & energy sources* (boiler, heat pump, solar collector,
      PV panel, PV heater controller), *Storage & vessels* (storage tank, expansion vessel),
-     *Pumps*, *Valves* (3-way, mixing, zone), *Heat transfer & consumers* (plate heat
-     exchanger, radiator / heating circuit, tap), *Water supply* (house connection, well,
+     *Pumps*, *Valves* (3-way, mixing, zone, ball, globe, diaphragm, control, angle and
+     check valve), *Heat transfer & consumers* (plate heat exchanger, radiator / heating
+     circuit, tap), *Water supply* (house connection, well,
      cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
      shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
-     e.g. `dhw`, `gas`, `tee`, and German names of the water parts such as `WC`,
-     `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
+     e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
+     `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
      column from adding a jog. A part without ports, and the direction no port of a part crosses,
@@ -580,8 +619,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
 5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
    to switch them. Pipes show flow through their `active` expressions; a pipe without one
    that feeds a consumer flows while water flows into it (its `flow`, else its `active`).
-   A click on a consumer switches its `active` and `flow` on or off together. A slot that
-   the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
+   [Two-port valves](#two-port-valves) gate their pipes as in the panel; a click steps a
+   valve's position from open to 35 % to closed. A click on a consumer switches its `active`
+   and `flow` on or off together. A slot that the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
    Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.
 6. **Validation**: the list under the properties shows the same errors and warnings as the
@@ -598,8 +638,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
    `<id>.json` per drawing. *Copy* puts `layout.json` on the clipboard; for a project it
    opens a window with each file to copy.
 
-Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, check
-valve, water filter, water meter, water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
+Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone/shut-off valve, ball,
+globe, diaphragm, control and angle valve, check valve, water filter, water meter, water
+consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side), <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
 an empty area selects a group. On a touch screen, drag on an empty area to pan.

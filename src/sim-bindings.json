@@ -17,6 +17,7 @@
  "pv_power": "sensor.heating_pv_power",
  "pump_solar_speed": "sensor.heating_pump_solar_speed",
  "pump_heating_speed": "sensor.heating_pump_heating_speed",
+ "radiator_valve_position": "sensor.heating_radiator_valve_position",
  "pump_boiler_speed": "sensor.heating_pump_boiler_speed",
  "auto": "switch.heating_auto",
  "pump_solar": "switch.heating_pump_solar",

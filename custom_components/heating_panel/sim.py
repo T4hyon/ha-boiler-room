@@ -23,7 +23,7 @@ class HeatingSim:
         self.minutes = 9 * 60
         self.s = dict(col=34.0, bt=50.0, bm=40.0, bb=29.0, dt=46.0, db=31.0, boil=28.0, hpf=27.0, hpr=26.0,
                       out=3.0, flow=38.0, ret=31.0, cop=0.0, sun=0.0, pv=0.0,
-                      vsol=0.0, vhc=0.0, vboil=0.0, ph=1.6, ps=3.2,
+                      vsol=0.0, vhc=0.0, vboil=0.0, radiatorPos=65, ph=1.6, ps=3.2,
                       rod=0.0, hpPv=0.0, tap=4, fwCirc=22.0, fwFlow=0.0, fwHot=25.0, fwCold=12.0, fwRet=25.0, vfw=0.0,
                       waterReading=128.437, waterToday=0.148, waterMainsFlow=0.0, waterWellFlow=0.0, waterColdFlow=0.0,
                       toilet=0, basin=0, toiletFlow=0.0, basinFlow=0.0, showerFlow=0.0, bathFlow=0.0, gardenFlow=0.0,
@@ -108,7 +108,8 @@ class HeatingSim:
             s["hpr"] += (20 - s["hpr"]) * 0.05
             s["cop"] = 0.0
 
-        # heating circuit
+        # heating circuit (mixer + modulating radiator valve)
+        s["radiatorPos"] = math.floor(_clamp(80 - 5 * s["out"], 35, 85) + 0.5) if a["phc"] else 0
         pos = a["mix"] / 100
         if a["phc"]:
             s["flow"] = s["ret"] + (s["bt"] - s["ret"]) * pos

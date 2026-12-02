@@ -461,7 +461,7 @@ test('test mode switches pumps and valves and lights the pipes through their act
   const L = clone(demo);
   const t = new TestValues().sync(L);
   const ed = new Editor(L, { tab: 'heating' });
-  const live = () => prepareLayout(L).views.find((v) => v.id === 'heating').pipes.filter(({ p }) => t.resolve(p.active)).map(({ i }) => i);
+  const live = () => prepareLayout(L).views.find((v) => v.id === 'heating').pipes.filter(({ p }) => t.resolve(p.active)).map(({ p }) => p.from);
   assert.deepEqual(live(), []);
   assert.equal(t.controlSlot(ed.component('pump_solar')), 'pump_solar');
   assert.equal(t.controlSlot(ed.component('valve_hp')), 'valve_hp');
@@ -473,12 +473,12 @@ test('test mode switches pumps and valves and lights the pipes through their act
   assert.deepEqual(t.cands.get('heat_pump'), [false, true]);
 
   t.cycle(t.controlSlot(ed.component('pump_solar')));
-  assert.deepEqual(live(), [0, 1, 2, 3]);
+  assert.deepEqual(live(), ['collector.out', 'buffer.coil1.out', 'tee_solar.port', 'pump_solar.out']);
   t.cycle('pump_solar');
   t.cycle(t.controlSlot(ed.component('heatpump')));
-  assert.deepEqual(live(), [12, 13, 14, 17, 18]);
+  assert.deepEqual(live(), ['heatpump.flow', 'valve_hp.A', 'buffer.right@0.633333333333', 'tee_hp_return.port', 'pv.out']);
   t.cycle(t.controlSlot(ed.component('valve_hp')));
-  assert.deepEqual(live(), [12, 15, 16, 17, 18]);
+  assert.deepEqual(live(), ['heatpump.flow', 'valve_hp.B', 'dhw.coil1.out', 'tee_hp_return.port', 'pv.out']);
   assert.equal(t.resolve(ed.component('valve_hp').props.path), 'B');
   // values survive a re-sync (e.g. after an edit) and new slots get defaults
   L.drawings.heating.components.push({ id: 'p2', type: 'pump', x: 0, y: 0, props: { on: '$p2' } });

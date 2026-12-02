@@ -274,9 +274,10 @@ test('a snapped drag puts parts without ports, and axes no port crosses, on the 
   ]);
 });
 
-test('the shipped demo has every port and bend on the default grid, with the routes it always had', () => {
-  // Route points and straight runs per tab, as in the demo before it was aligned: no bend was added.
-  const shapes = { home: [0, 0], heating: [101, 11], water: [67, 26] };
+test('the shipped demo has every port and bend on the default grid, without extra detours', () => {
+  // Route points and straight runs, including the two new heating pipes from splitting
+  // the buffer and radiator runs around their valves.
+  const shapes = { home: [0, 0], heating: [106, 13], water: [67, 26] };
   for (const tab of demo.tabs.map((t) => t.id)) {
     const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab });
     assert.equal(ed.grid, 10);
