@@ -3,6 +3,17 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Placing, moving, rotating or mirroring a part with Snap enabled puts each port on a grid
+  line across its direction, so collinear connections stay straight. Parts moved or copied
+  together keep their relative positions. Existing drawings stay put on load; the demo
+  project now has its ports on the default 10-unit grid.
+- The designer previews a water meter's daily and monthly volumes separately from its
+  cumulative register, just like the simulator bindings and live panel.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added

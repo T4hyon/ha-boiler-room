@@ -81,7 +81,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       artCache.set(key, m);
     }
     if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
-    return HC.place(m, c.x, c.y);
+    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y);
   }
 
   function draw() {
@@ -1505,7 +1505,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     else if (ev.key.startsWith('Arrow') && comps.length) {
       const step = ev.shiftKey ? 1 : view.grid;
       const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
-      ed.moveBy(comps, dx, dy);
+      ed.moveBy(comps, dx, dy, { snap: view.snap && !ev.shiftKey });
     } else handled = false;
     if (handled) { ev.preventDefault(); schedule(); }
   });

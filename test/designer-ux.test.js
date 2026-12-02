@@ -49,7 +49,9 @@ test('a palette click lands inside a short drawing, on the grid', () => {
   for (const part of ['pump', 'gate', 'tank', 'housing', 'junction']) {
     const id = ed.addComponent(part, 675, 530, { center: true, keepInside: true });
     const c = ed.components.find((x) => x.id === id);
-    assert.ok(onGrid(c.x) && onGrid(c.y), `${part} stays on the grid`);
+    // A port lines up with the grid across its direction; a junction on both axes.
+    const lines = ed.portsOf(c).map(({ point: [x, y], dir }) => (dir === 'up' || dir === 'down' ? [x] : dir ? [y] : [x, y]));
+    assert.ok((lines.length ? lines : [[c.x, c.y]]).every((p) => p.every((v) => onGrid(v))), `${part} stays on the grid`);
   }
   assert.deepEqual(outside(), []);
   // A new tab's drawing has the size of the one on screen.
@@ -155,8 +157,8 @@ test('position specs cover tank coils, heater, sensors and sizes, not other prop
 test('stepping coil fields moves the coil ports along grid lines; Alt/pixel moves 1 unit', () => {
   const ed = new Editor(clone(demo), { tab: 'heating' });
   const port = (name) => ed.resolveRef(`dhw.${name}`).point[1];
-  // dhw: body from y 480, height 240, coil y 0.55 (612), pitch 15, 3 turns
-  assert.ok(!onGrid(port('coil1.in')));
+  // dhw: body from y 480, height 240, coil y 0.55 (612), pitch 15, 3 turns; the demo fits its inlet to 610
+  assert.ok(near(port('coil1.in'), 610));
   ed.stepProp('dhw', 'coils.0.y', 1);
   assert.ok(near(port('coil1.in'), 620));
   ed.stepProp('dhw', 'coils.0.pitch', 1);

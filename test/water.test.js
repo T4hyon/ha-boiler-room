@@ -9,8 +9,9 @@ require('../src/designer-model.js');
 require('../src/sim.js');
 const { HC, HeatingPanelLib: Lib, HPDesigner: D, HeatingSim } = globalThis;
 
-test('water source variants and rotated inline fittings keep their port directions', () => {
+test('water source variants and rotated inline fittings keep their native port geometry with snap off', () => {
   const ed = new D.Editor(D.blankLayout());
+  ed.grid = 1;
   for (const [kind, y] of [['mains', 61], ['well', 23], ['cistern', 87]]) {
     const c = ed.component(ed.addComponent(`watersource:${kind}`, 10, 20));
     assert.equal(c.type, 'watersource');

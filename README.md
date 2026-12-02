@@ -271,6 +271,11 @@ its outward axis. It prefers straight, L and Z routes; it adds a detour if the p
 away. It does not avoid symbols automatically. To steer a route, add absolute drawing
 coordinates in order, for example `"via": [[300, 195]]`.
 
+When a symbol's ports cannot all sit on grid lines at once (for example, ports facing along the same axis
+that are not a whole number of grid steps apart), the designer saves the fitted endpoints in
+the component's optional `portAnchors` field. Keep this designer-generated
+field when sharing or transferring a drawing to preserve those pipe endpoints.
+
 | Component type | Port names |
 |---|---|
 | `pump` | `in`, `out`, rotated by `props.dir` (`right` by default, `down`, `left`, `up`) |
@@ -482,7 +487,17 @@ file ask first when the drawing has changes that you have not downloaded or copi
      pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`); <kbd>Esc</kbd> clears it.
-   - Drag parts to move them; they snap to the grid (5, 10 or 20 units, or *Snap* off).
+   - With *Snap* on, placing or moving a single part puts each port on a grid line across its
+     pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
+     column from adding a jog. A part without ports, and the direction no port of a part crosses,
+     snaps its position to the grid. When parts move together (a housing with its contents, a
+     multi-selection, an arrow-key nudge of several parts, a duplicate or a paste), they move as
+     one by the step that lines up the part you grab (or the first one) with the grid. All parts
+     and bends keep their places relative to each other and their fitted endpoints, so straight
+     runs inside the group stay straight. Rotation and mirror fit the new ports too, and a full
+     turn or a second mirror puts the part back where it was. Existing drawings are not
+     realigned on load; move a part on its own to align it, or turn *Snap* off to keep a free
+     position.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay
@@ -509,7 +524,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
      rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
-     step by one grid unit (coil `turns` by 1), so the result lies on the grid: a coil or tank
+     step by one grid unit (coil `turns` by 1), so the result lies on the grid: with *Snap* on,
+     x and y line up the part's ports like a drag does, and a coil or tank
      port moves to the next grid line, even when the value is a fraction of the tank height.
      The note next to a fraction field shows the distance in drawing units. Switch *steps*
      to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold

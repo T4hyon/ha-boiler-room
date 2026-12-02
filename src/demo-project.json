@@ -152,7 +152,7 @@
      "id": "tile_sources",
      "type": "tile",
      "x": 30,
-     "y": 196,
+     "y": 200,
      "props": {
       "tab": "heating",
       "title": "Heat sources",
@@ -183,7 +183,7 @@
      "id": "tile_solar",
      "type": "tile",
      "x": 360,
-     "y": 196,
+     "y": 200,
      "props": {
       "tab": "heating",
       "title": "Solar & PV",
@@ -209,7 +209,7 @@
      "id": "tile_pressure",
      "type": "tile",
      "x": 690,
-     "y": 196,
+     "y": 200,
      "props": {
       "tab": "heating",
       "title": "Pressure",
@@ -238,8 +238,8 @@
     {
      "id": "house_solar",
      "type": "housing",
-     "x": 112,
-     "y": 206,
+     "x": 110,
+     "y": 210,
      "props": {
       "w": 256,
       "h": 158,
@@ -250,7 +250,7 @@
     {
      "id": "house_fws",
      "type": "housing",
-     "x": 158,
+     "x": 160,
      "y": 440,
      "props": {
       "w": 360,
@@ -264,7 +264,7 @@
      "id": "collector",
      "type": "collector",
      "x": 20,
-     "y": 20,
+     "y": 24,
      "more": "collector",
      "props": {
       "tTop": "$collector",
@@ -274,6 +274,12 @@
        "scale": 0.01
       },
       "flow": "$pump_solar"
+     },
+     "portAnchors": {
+      "right:156,158": [
+       156,
+       156
+      ]
      }
     },
     {
@@ -321,6 +327,28 @@
        "y": 0.42,
        "side": "right"
       }
+     },
+     "portAnchors": {
+      "left:30,238": [
+       30,
+       240
+      ],
+      "right:209,136": [
+       209,
+       140
+      ],
+      "right:180,226": [
+       180,
+       230
+      ],
+      "up:105,10": [
+       110,
+       10
+      ],
+      "down:105,310": [
+       110,
+       310
+      ]
      }
     },
     {
@@ -355,13 +383,23 @@
         }
        }
       ]
+     },
+     "portAnchors": {
+      "right:140,142": [
+       140,
+       140
+      ],
+      "right:140,187": [
+       140,
+       190
+      ]
      }
     },
     {
      "id": "boiler",
      "type": "boiler",
      "x": 760,
-     "y": 250,
+     "y": 248,
      "more": "burner",
      "props": {
       "on": "$burner",
@@ -380,6 +418,12 @@
       "side": "left",
       "fuel": "oil",
       "label": "Oil boiler 14 kW"
+     },
+     "portAnchors": {
+      "left:0,156": [
+       0,
+       162
+      ]
      }
     },
     {
@@ -400,8 +444,8 @@
     {
      "id": "heatpump",
      "type": "heatpump",
-     "x": 1000,
-     "y": 560,
+     "x": 1005,
+     "y": 556,
      "more": "heat_pump",
      "props": {
       "mode": {
@@ -415,6 +459,12 @@
       "tFlow": "$hp_flow",
       "tRet": "$hp_return",
       "tOut": "$outdoor"
+     },
+     "portAnchors": {
+      "left:0,152": [
+       0,
+       154
+      ]
      }
     },
     {
@@ -455,7 +505,7 @@
      "id": "pump_heating",
      "type": "pump",
      "x": 900,
-     "y": 136,
+     "y": 140,
      "more": "pump_heating",
      "props": {
       "on": "$pump_heating",
@@ -470,7 +520,7 @@
      "id": "radiator",
      "type": "radiator",
      "x": 1080,
-     "y": 140,
+     "y": 144,
      "more": "flow",
      "props": {
       "tIn": "$flow",
@@ -481,7 +531,7 @@
     {
      "id": "pv",
      "type": "pv",
-     "x": 1070,
+     "x": 1075,
      "y": 300,
      "more": "pv_power",
      "props": {
@@ -490,6 +540,12 @@
        "$": "sun",
        "scale": 0.01
       }
+     },
+     "portAnchors": {
+      "down:30,124": [
+       25,
+       124
+      ]
      }
     },
     {
@@ -506,8 +562,8 @@
     {
      "id": "mag_solar",
      "type": "vessel",
-     "x": 123,
-     "y": 226,
+     "x": 128,
+     "y": 230,
      "more": "pressure_solar",
      "props": {
       "label": "25 l",
@@ -523,7 +579,7 @@
      "id": "mag_heating",
      "type": "vessel",
      "x": 548,
-     "y": 556,
+     "y": 560,
      "more": "pressure_heating",
      "props": {
       "label": "35 l",
@@ -538,7 +594,7 @@
      "id": "fws",
      "type": "hx",
      "x": 250,
-     "y": 470,
+     "y": 475,
      "more": "fw_flow",
      "props": {
       "mirror": true,
@@ -570,7 +626,7 @@
      "id": "pump_fw",
      "type": "pump",
      "x": 430,
-     "y": 489,
+     "y": 490,
      "more": "fw_pump_speed",
      "props": {
       "on": {
@@ -587,7 +643,7 @@
     {
      "id": "pump_circ",
      "type": "pump",
-     "x": 165,
+     "x": 170,
      "y": 480,
      "more": "pump_circ",
      "props": {
@@ -617,7 +673,7 @@
      "id": "tee_radiator",
      "type": "junction",
      "x": 1290,
-     "y": 226
+     "y": 230
     },
     {
      "id": "tee_hp_return",
@@ -628,26 +684,26 @@
     {
      "id": "tee_vessel",
      "type": "junction",
-     "x": 525,
+     "x": 530,
      "y": 720
     },
     {
      "id": "tee_fw_hot",
      "type": "junction",
-     "x": 205,
+     "x": 210,
      "y": 430
     },
     {
      "id": "tee_fw_cold",
      "type": "junction",
-     "x": 236,
-     "y": 585
+     "x": 240,
+     "y": 590
     },
     {
      "id": "gate_mains",
      "type": "gate",
      "x": 250,
-     "y": 650,
+     "y": 648,
      "more": "fw_cold",
      "props": {
       "tab": "water",
@@ -665,7 +721,7 @@
      "via": [
       [
        340,
-       56
+       60
       ]
      ],
      "t": "$collector",
@@ -919,7 +975,7 @@
      "to": "fws.primaryIn",
      "via": [
       [
-       425,
+       430,
        280
       ]
      ],
@@ -965,7 +1021,7 @@
      "via": [
       [
        640,
-       485
+       490
       ]
      ],
      "kind": "wire",
@@ -984,7 +1040,7 @@
      "to": "tee_fw_hot.port",
      "via": [
       [
-       242,
+       240,
        430
       ]
      ],
@@ -1099,7 +1155,7 @@
     {
      "id": "house_water",
      "type": "housing",
-     "x": 28,
+     "x": 30,
      "y": 100,
      "props": {
       "w": 865,
@@ -1110,8 +1166,8 @@
     {
      "id": "water_mains",
      "type": "watersource",
-     "x": 44,
-     "y": 125,
+     "x": 40,
+     "y": 129,
      "props": {
       "kind": "mains",
       "t": "$fw_cold",
@@ -1124,8 +1180,8 @@
     {
      "id": "water_well",
      "type": "watersource",
-     "x": 44,
-     "y": 265,
+     "x": 40,
+     "y": 267,
      "props": {
       "kind": "well",
       "level": 2.8,
@@ -1138,8 +1194,8 @@
     {
      "id": "water_mains_valve",
      "type": "valve2",
-     "x": 218,
-     "y": 136,
+     "x": 220,
+     "y": 140,
      "more": "water_mains_open",
      "props": {
       "open": "$water_mains_open",
@@ -1150,8 +1206,8 @@
     {
      "id": "water_well_valve",
      "type": "valve2",
-     "x": 218,
-     "y": 238,
+     "x": 220,
+     "y": 240,
      "more": "water_well_open",
      "props": {
       "open": "$water_well_open",
@@ -1162,8 +1218,8 @@
     {
      "id": "water_check",
      "type": "checkvalve",
-     "x": 566,
-     "y": 146,
+     "x": 570,
+     "y": 150,
      "props": {
       "active": {
        "$": "water_mains_flow",
@@ -1175,8 +1231,8 @@
      "id": "water_meter",
      "type": "meter",
      "label": "Mains water meter",
-     "x": 336,
-     "y": 128,
+     "x": 340,
+     "y": 132,
      "props": {
       "reading": "$water_reading",
       "flow": "$water_mains_flow",
@@ -1187,21 +1243,21 @@
     {
      "id": "tee_water",
      "type": "junction",
-     "x": 691,
-     "y": 232
+     "x": 690,
+     "y": 230
     },
     {
      "id": "tee_cold_feed",
      "type": "junction",
-     "x": 761,
-     "y": 232
+     "x": 760,
+     "y": 230
     },
     {
      "id": "cold_tap",
      "type": "tap",
      "label": "Cold tap",
-     "x": 805,
-     "y": 202,
+     "x": 810,
+     "y": 200,
      "props": {
       "flow": "$water_cold_flow",
       "t": "$fw_cold"
@@ -1210,7 +1266,7 @@
     {
      "id": "gate_fws",
      "type": "gate",
-     "x": 676,
+     "x": 675,
      "y": 20,
      "more": "fw_cold",
      "props": {
@@ -1256,8 +1312,8 @@
      "to": "tee_water.port",
      "via": [
       [
-       691,
-       186
+       690,
+       190
       ]
      ],
      "kind": "water",
@@ -1280,8 +1336,8 @@
      "to": "tee_water.port",
      "via": [
       [
-       691,
-       288
+       690,
+       290
       ]
      ],
      "kind": "water",

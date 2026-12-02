@@ -7,7 +7,7 @@
   {
    "id": "house_water",
    "type": "housing",
-   "x": 28,
+   "x": 30,
    "y": 100,
    "props": {
     "w": 865,
@@ -18,8 +18,8 @@
   {
    "id": "water_mains",
    "type": "watersource",
-   "x": 44,
-   "y": 125,
+   "x": 40,
+   "y": 129,
    "props": {
     "kind": "mains",
     "t": "$fw_cold",
@@ -32,8 +32,8 @@
   {
    "id": "water_well",
    "type": "watersource",
-   "x": 44,
-   "y": 265,
+   "x": 40,
+   "y": 267,
    "props": {
     "kind": "well",
     "level": 2.8,
@@ -46,8 +46,8 @@
   {
    "id": "water_mains_valve",
    "type": "valve2",
-   "x": 218,
-   "y": 136,
+   "x": 220,
+   "y": 140,
    "more": "water_mains_open",
    "props": {
     "open": "$water_mains_open",
@@ -58,8 +58,8 @@
   {
    "id": "water_well_valve",
    "type": "valve2",
-   "x": 218,
-   "y": 238,
+   "x": 220,
+   "y": 240,
    "more": "water_well_open",
    "props": {
     "open": "$water_well_open",
@@ -70,8 +70,8 @@
   {
    "id": "water_check",
    "type": "checkvalve",
-   "x": 566,
-   "y": 146,
+   "x": 570,
+   "y": 150,
    "props": {
     "active": {
      "$": "water_mains_flow",
@@ -83,8 +83,8 @@
    "id": "water_meter",
    "type": "meter",
    "label": "Mains water meter",
-   "x": 336,
-   "y": 128,
+   "x": 340,
+   "y": 132,
    "props": {
     "reading": "$water_reading",
     "flow": "$water_mains_flow",
@@ -95,21 +95,21 @@
   {
    "id": "tee_water",
    "type": "junction",
-   "x": 691,
-   "y": 232
+   "x": 690,
+   "y": 230
   },
   {
    "id": "tee_cold_feed",
    "type": "junction",
-   "x": 761,
-   "y": 232
+   "x": 760,
+   "y": 230
   },
   {
    "id": "cold_tap",
    "type": "tap",
    "label": "Cold tap",
-   "x": 805,
-   "y": 202,
+   "x": 810,
+   "y": 200,
    "props": {
     "flow": "$water_cold_flow",
     "t": "$fw_cold"
@@ -118,7 +118,7 @@
   {
    "id": "gate_fws",
    "type": "gate",
-   "x": 676,
+   "x": 675,
    "y": 20,
    "more": "fw_cold",
    "props": {
@@ -164,8 +164,8 @@
    "to": "tee_water.port",
    "via": [
     [
-     691,
-     186
+     690,
+     190
     ]
    ],
    "kind": "water",
@@ -188,8 +188,8 @@
    "to": "tee_water.port",
    "via": [
     [
-     691,
-     288
+     690,
+     290
     ]
    ],
    "kind": "water",
