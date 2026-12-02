@@ -36,7 +36,9 @@
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
-    checkvalve: 'Check valve', meter: 'Water meter',
+    checkvalve: 'Check valve', meter: 'Water meter', filter: 'Water filter',
+    consumer: 'Water consumer', 'consumer:toilet': 'Toilet', 'consumer:dishwasher': 'Dishwasher', 'consumer:washer': 'Washing machine',
+    'consumer:shower': 'Shower', 'consumer:bathtub': 'Bathtub', 'consumer:basin': 'Washbasin / sink', 'consumer:garden': 'Garden tap',
     gate: 'Gate (pipe to another tab)', tile: 'Tile (tab summary)',
   };
   /** Palette sections, in flow order: sources, storage, pumps, valves, consumers, displays, layout aids. */
@@ -46,7 +48,8 @@
     { id: 'pumps', title: 'Pumps', types: ['pump'] },
     { id: 'valves', title: 'Valves', types: ['valve3', 'mixer', 'valve2'] },
     { id: 'transfer', title: 'Heat transfer & consumers', types: ['hx', 'radiator', 'tap'] },
-    { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'meter'] },
+    { id: 'water', title: 'Water supply', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'checkvalve', 'filter', 'meter',
+      'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'sensors', title: 'Sensors & displays', types: ['badge', 'gauge'] },
     { id: 'layout', title: 'Piping & layout', types: ['junction', 'housing'] },
     { id: 'tabs', title: 'Tabs & navigation', types: ['gate', 'tile'] },
@@ -60,6 +63,11 @@
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way', meter: 'consumption volume register odometer camera',
+    filter: 'strainer backwash wasserfilter rückspülfilter',
+    'consumer:toilet': 'wc toilette loo flush consumer', 'consumer:dishwasher': 'geschirrspüler spülmaschine appliance consumer',
+    'consumer:washer': 'waschmaschine laundry appliance consumer', 'consumer:shower': 'dusche bathroom consumer',
+    'consumer:bathtub': 'badewanne bath bathroom consumer', 'consumer:basin': 'waschbecken spüle sink washbasin bathroom kitchen consumer',
+    'consumer:garden': 'gartenwasserhahn außenhahn outside outdoor hose bib consumer',
     gate: 'link off-page connector view', tile: 'card overview summary link view',
   };
 
@@ -96,6 +104,8 @@
       case 'tap': return { flow: s('_flow') };
       case 'watersource': return { kind: 'mains' };
       case 'meter': return { reading: s('_reading'), flow: s('_flow') };
+      case 'filter': return {};
+      case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
       case 'gate': return { dir: 'right' };
@@ -117,6 +127,9 @@
     watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
+    filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
+    consumer: [['kind', 'enum', HC.CONSUMER_KINDS], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'],
+      ['flow', 'bind'], ['today', 'bind'], ['month', 'bind']],
     tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
       ['sensors.top', 'bind'], ['sensors.mid', 'bind'], ['sensors.bottom', 'bind']],
     hx: [['label', 'text'], ['mirror', 'bool', false], ['primary', 'bind'], ['secondary', 'bind'], ['tPin', 'bind'], ['tPout', 'bind'],
@@ -143,7 +156,7 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter', 'gate'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
   const canMirror = (c) => !!c && ['hx', 'tap', 'boiler'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
@@ -1087,6 +1100,7 @@
       const c = { id, type, x: 0, y: 0 };
       const props = defaultProps(type, id);
       if (type === 'watersource' && ['mains', 'well', 'cistern'].includes(variant)) props.kind = variant;
+      if (type === 'consumer' && HC.CONSUMER_KINDS.includes(variant)) props.kind = variant;
       if (props) c.props = props;
       if (Lib.LINK_TYPES.includes(type)) {
         const self = this._selfTabs(), target = this.tabs().find((t) => !self.includes(t.id));
@@ -1673,12 +1687,12 @@
   // Fake slot values, so pumps and valves can be switched and the pipes show flow through
   // their existing "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
-  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10 };
+  const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
   const CONTROL = {
     pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
-    tap: ['flow'], meter: ['flow'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
+    tap: ['flow'], meter: ['flow'], consumer: ['active', 'flow'], filter: ['active'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
     tank: ['heater.power', 'heater.on'], radiator: ['flow'], vessel: ['p'], gauge: ['p'], badge: ['t'],
   };
 
@@ -1691,16 +1705,23 @@
     return null;
   }
 
-  /** How each slot is compared in the layout: map keys, eq values, numeric thresholds. */
+  /** How each slot is compared in the layout: map keys, eq values, numeric thresholds, and the props it feeds. */
   function slotUsage(L) {
     const use = new Map();
-    const get = (k) => { if (!use.has(k)) use.set(k, { keys: new Set(), eqs: new Set(), gt: new Set(), lt: new Set(), scales: new Set(), enums: new Set() }); return use.get(k); };
+    const get = (k) => { if (!use.has(k)) use.set(k, { keys: new Set(), eqs: new Set(), gt: new Set(), lt: new Set(), scales: new Set(), enums: new Set(), props: new Set() }); return use.get(k); };
     const walk = (v, prop) => {
-      if (typeof v === 'string') { if (v[0] === '$' && ENUMS[prop]) ENUMS[prop].forEach((e) => get(v.slice(1)).enums.add(e)); return; }
+      if (typeof v === 'string') {
+        if (v[0] !== '$') return;
+        const u = get(v.slice(1));
+        if (prop) u.props.add(prop);
+        if (ENUMS[prop]) ENUMS[prop].forEach((e) => u.enums.add(e));
+        return;
+      }
       if (Array.isArray(v)) { v.forEach((x) => walk(x, prop)); return; }
       if (!isObj(v)) return;
       if (typeof v.$ === 'string') {
         const u = get(v.$);
+        if (prop) u.props.add(prop);
         if (isObj(v.map)) Object.keys(v.map).forEach((k) => u.keys.add(k));
         if (v.eq !== undefined) u.eqs.add(v.eq);
         const scale = isNum(v.scale) && v.scale > 0 ? v.scale : 1;
@@ -1750,6 +1771,7 @@
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
     }
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
+    if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
     if (kind === 'temperature') return [20, 45, 65];
     return null;
@@ -1763,6 +1785,17 @@
     if (/hot|flow|top|collector|boiler/.test(s)) return 60;
     return 45;
   }
+  /** A plausible water volume (m³) from the prop the slot feeds (u: its slotUsage), else from its name. */
+  function guessVolume(slot, u) {
+    const prop = ['today', 'month', 'reading'].find((k) => u?.props.has(k));
+    if (prop) return METER_VOLUMES[prop];
+    const s = slot.toLowerCase();
+    if (/today|daily|day/.test(s)) return 0.148;
+    if (/week/.test(s)) return 1.02;
+    if (/month/.test(s)) return 4.28;
+    if (/year/.test(s)) return 52.6;
+    return FREE.waterVolume;
+  }
   class TestValues {
     constructor() { this.values = new Map(); this.cands = new Map(); this.slots = new Map(); }
     /** Refresh slots and candidates from the layout; keeps values already chosen. */
@@ -1771,10 +1804,10 @@
       const usage = slotUsage(L);
       this.cands = new Map();
       for (const s of this.slots.values()) {
-        const c = candidates(s.kind, usage.get(s.key));
+        const u = usage.get(s.key), c = candidates(s.kind, u);
         this.cands.set(s.key, c);
         if (!this.values.has(s.key) || (c && !c.includes(this.values.get(s.key)) && typeof this.values.get(s.key) !== 'number')) {
-          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : c ? c[0] : null);
+          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
         }
       }
       return this;
@@ -1790,6 +1823,41 @@
       const next = c[(k + 1) % c.length];
       this.values.set(key, next);
       return next;
+    }
+    /** Slots a click on this component switches: a consumer's active and flow together, else its controlSlot. */
+    controlSlots(c, owner = isObj(c) ? c.id : null) {
+      if (isObj(c) && c.type === 'consumer') {
+        const props = isObj(c.props) ? c.props : {};
+        const slots = [...new Set(CONTROL.consumer.map((k) => firstSlot(props[k])))].filter((s) => typeof s === 'string' && this.ends(c, s));
+        if (slots.length) return slots;
+      }
+      const slot = this.controlSlot(c, owner);
+      return slot ? [slot] : [];
+    }
+    /**
+     * For a consumer slot bound to its active or flow: the value that makes that prop read as
+     * stopped (a candidate, else false), the one that makes it read as running (the last such
+     * candidate), and the reader. null when the slot cannot switch the consumer both ways.
+     */
+    ends(c, slot) {
+      if (!isObj(c) || c.type !== 'consumer' || !isObj(c.props)) return null;
+      const prop = CONTROL.consumer.find((k) => firstSlot(c.props[k]) === slot);
+      if (!prop) return null;
+      const reads = (v) => HC.consumerRunning({ [prop]: Lib.resolveBinding(c.props[prop], (k) => (k === slot ? v : null)) });
+      const pool = [...(this.cands.get(slot) || []), false];
+      const off = pool.find((v) => !reads(v)), on = pool.findLast(reads);
+      return off === undefined || on === undefined ? null : { off, on, reads };
+    }
+    /**
+     * Switch the slots of one click on c. A consumer's slots switch on together when all read as
+     * stopped, else off together; other slots cycle. Returns their new values.
+     */
+    press(slots, c) {
+      const ends = slots.map((s) => this.ends(c, s));
+      if (!ends.every(Boolean)) return slots.map((s) => this.cycle(s));
+      const on = slots.every((s, i) => !ends[i].reads(this.val(s)));
+      slots.forEach((s, i) => this.values.set(s, on ? ends[i].on : ends[i].off));
+      return slots.map((s) => this.val(s));
     }
     /** The slot a click on this component switches (one with values to cycle through). owner: its key in slot owners. */
     controlSlot(c, owner = isObj(c) ? c.id : null) {
@@ -1946,10 +2014,11 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) if (c.type === 'housing') s += symbol(c);
     const pipes = v.pipes || [];
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
+    const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k];
       const t = p.kind === 'water' || p.t === undefined ? null : test.resolve(p.t);
-      const on = !!test.resolve(p.active);
+      const on = Lib.pipeOn(p, (x) => test.resolve(x), feeds);
       const sp = p.speed === undefined ? 0.8 : test.resolve(p.speed);
       const pv = p.pv === undefined ? 1 : test.resolve(p.pv);
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp || 0.8, pv })}</g>`
@@ -2194,11 +2263,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
       if (target) { const title = targetTitle(c); goTab(target); flash(`Opened tab "${title}"`); return; }
-      const slot = c && test.controlSlot(c, ed.ownerKey(c.id));
-      if (slot) {
-        const value = test.cycle(slot);
+      const slots = c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      if (slots.length) {
+        const values = test.press(slots, c);
         testRev++;
-        flash(`${slot} → ${fmtValue(value)}`);
+        flash(slots.map((s, i) => `${s} → ${fmtValue(values[i])}`).join(', '));
         schedule();
         return;
       }
@@ -2383,9 +2452,9 @@ window.HPDesignerUI = { mount(root, embedded) {
   function updateHover(p, targetEl, alt) {
     if (view.mode === 'test') {
       const c = componentAt(targetEl) || smallComponentAt(targetEl);
-      const target = linkTarget(c), slot = !target && c && test.controlSlot(c, ed.ownerKey(c.id));
-      svg.style.cursor = slot || target ? 'pointer' : 'grab';
-      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slot ? `Click to switch "${slot}" (now ${fmtValue(test.val(slot))}).` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
+      const target = linkTarget(c), slots = !target && c ? test.controlSlots(c, ed.ownerKey(c.id)) : [];
+      svg.style.cursor = slots.length || target ? 'pointer' : 'grab';
+      hint(target ? `Click to open the tab "${targetTitle(c)}".` : slots.length ? `Click to switch ${slots.map((s) => `"${s}" (now ${fmtValue(test.val(s))})`).join(' and ')}.` : 'Test mode: click pumps, valves and other parts to switch them; gates and tiles open their tab.');
       return;
     }
     const prev = hover?.ref;
@@ -2438,6 +2507,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
     'watersource:cistern': () => HC.watersource({ kind: 'cistern', fill: 68 }),
     meter: () => HC.meter({ reading: 128.437, flow: 0 }),
+    // A consumer thumbnail shows only the stub and tile, not the text column.
+    ...Object.fromEntries(HC.CONSUMER_KINDS.map((kind) => [`consumer:${kind}`,
+      () => HC.consumer({ kind, label: '' }).replace('viewBox="0 0 200 120"', 'viewBox="0 15 105 90"')])),
   };
   const palButtons = new Map(D.PALETTE.map((type) => {
     let icon = '';
@@ -2951,7 +3023,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler or a tap to switch them. Pipes light up through their <code>active</code> expressions. These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). A click on a consumer switches its <code>active</code> and <code>flow</code> together. These values only exist here; they are not exported.</p>
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }

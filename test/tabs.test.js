@@ -131,7 +131,7 @@ test('a gate on a cold-water pipe draws its stub in the water colour', () => {
   const ends = Lib.prepareLayout(demo).views.flatMap((v) => v.pipes.flatMap(({ p }) => [p.from, p.to].map((ref) =>
     [p.kind, v.drawing.components.find((c) => c.type === 'gate' && `${c.id}.port` === ref)]))).filter(([, gate]) => gate);
   assert.deepEqual(ends.map(([kind, gate]) => [gate.id, kind, stub(HC.gate(gate.props)) === HC.WATER]),
-    [['gate_mains', 'water', true], ['gate_fws', 'water', true]], 'the demo gates match their cold-water pipes');
+    [['gate_mains', 'water', true], ['gate_fws', 'water', true], ['gate_dhw', undefined, false]], 'the demo gates match their pipes');
 });
 
 test('a status or temperature from an entity cannot leave its attribute', () => {

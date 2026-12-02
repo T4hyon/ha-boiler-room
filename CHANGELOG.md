@@ -5,6 +5,30 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Water consumers for the *Water supply* palette: toilet, dishwasher, washing machine,
+  shower, bathtub, washbasin / sink and garden tap (`consumer` with `props.kind`). Each has
+  an inlet `in`; shower, bathtub and washbasin have an optional hot inlet `hot`. Optional
+  bindings: `active` (on/off or a number above 0, e.g. a power sensor) animates the symbol,
+  `flow` and the `today`/`month` totals show chips like the water meter, and `label` names it.
+  Rotate them like the check valve; the symbol stays upright and the ports stay on the grid.
+- A pipe without its own `active` expression that feeds a consumer flows while water
+  flows into it, in the panel and in the designer's test mode: with `flow` bound, while
+  `flow` is above 0; otherwise while `active` says it runs. A consumer shows *Idle* only
+  for a real off or 0, a grey *–* while a bound `active` or `flow` has no value, and no
+  status without either.
+- Inline water filter (`filter`) with ports `in`/`out`, rotatable, with an optional label
+  (beside the symbol when vertical, clear of the pipe), `active` flow binding and `status` dot.
+- Palette search also finds the water parts by German name (e.g. *WC*, *Geschirrspüler*,
+  *Waschmaschine*, *Dusche*, *Badewanne*, *Waschbecken*, *Außenhahn*, *Rückspülfilter*).
+- The demo's *Water* tab and simulator include one of each consumer with simulated
+  running cycles, a backwash filter and a hot-water line. The simulator draws the hot
+  share of shower, bathtub and washbasin through the fresh-water station.
+- Designer test mode: a click on a water consumer switches its `active` and `flow`
+  together, so the symbol and its feed pipe change at once. A consumer's `active` slot
+  that the layout compares with `gt`/`lt` (e.g. a power threshold) gets numeric test values.
+
 ### Fixed
 
 - Placing, moving, rotating or mirroring a part with Snap enabled puts each port on a grid

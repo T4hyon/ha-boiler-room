@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'gate', 'tile'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -284,6 +284,23 @@
     }
     return x;
   }
+  /**
+   * Whether water flows into each consumer, by id, from drawn components [{c, p}] (p = resolved
+   * props): with flow bound, while flow is above 0; otherwise while active says it runs.
+   */
+  const consumerFeeds = (comps) => new Map(comps.filter(({ c }) => c?.type === 'consumer').map(({ c, p }) => [c.id, HC.consumerFeeding(p)]));
+  /**
+   * Whether a pipe flows: its active expression, or, without one, whether water flows into a
+   * consumer that one of its ends feeds (`in` or `hot`).
+   */
+  function pipeOn(p, resolve, feeds) {
+    if (p.active !== undefined) return !!resolve(p.active);
+    return [p.from, p.to].some((ref) => {
+      if (typeof ref !== 'string') return false;
+      const dot = ref.indexOf('.'), name = ref.slice(dot + 1);
+      return dot > 0 && (name === 'in' || name === 'hot') && feeds.get(ref.slice(0, dot)) === true;
+    });
+  }
   /** A tank's ports are static geometry and labels, never bindings. */
   const staticProp = (c, key) => c.type === 'tank' && key === 'ports';
   /** Props of a component with bindings resolved, except static ones. */
@@ -380,6 +397,7 @@
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
     state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
     waterVolume: { label: 'water volume sensor', test: (_id, st) => !!st.attributes.unit_of_measurement && waterValue(0, st.attributes.unit_of_measurement, 'waterVolume') !== null },
+    running: { label: 'on/off or numeric entity (e.g. power)', test: (id, st) => KINDS.binary.test(id, st) || KINDS.number.test(id, st) },
     waterRate: { label: 'water flow sensor', test: (_id, st) => waterValue(0, st.attributes.unit_of_measurement, 'waterRate') !== null && !!st.attributes.unit_of_measurement },
     any: { label: 'entity', test: () => true },
   };
@@ -388,6 +406,8 @@
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
+    consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
+    filter: { status: 'any' },
   };
 
   /**
@@ -431,7 +451,7 @@
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = c.type === 'watersource' || c.type === 'checkvalve' || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
@@ -778,10 +798,9 @@ aside[hidden]{display:none}
       return v;
     }
     _r(x) { return resolveBinding(x, (key) => this._val(key)); }
-    _meter(c, now) {
-      const raw = c.props || {};
-      const props = this._r(raw);
-      for (const key of ['reading', 'flow', 'today', 'month']) {
+    /** Water props (keys) of raw bound in any volume or rate unit, as m³ and L/min in props. */
+    _waterProps(raw, props, keys) {
+      for (const key of keys) {
         const kind = waterKind(key);
         const value = resolveBinding(raw[key], (name) => {
           const st = this._state(name);
@@ -789,6 +808,11 @@ aside[hidden]{display:none}
         });
         props[key] = waterValue(value, null, kind);
       }
+      return props;
+    }
+    _meter(c, now) {
+      const raw = c.props || {};
+      const props = this._waterProps(raw, this._r(raw), ['reading', 'flow', 'today', 'month']);
       const live = (prop) => {
         const st = this._state(bindingSlot(raw[prop]));
         return st && st.state !== 'unavailable' && st.state !== 'unknown' ? st : null;
@@ -1067,6 +1091,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _props(c, refs = HC.pipeRefs(this._drawing.pipes)) {
       const p = resolveProps(c, (key) => this._val(key));
       p.connected = [...(refs.get(c.id) || [])];
+      if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
@@ -1093,7 +1118,8 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       clearTimeout(this._meterTimer);
       if (this.isConnected && next < Infinity) this._meterTimer = setTimeout(() => this._schedule(), Math.min(next - now, 2147483647));
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
-      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.kind === 'water' || x.p.t === undefined ? null : this._r(x.p.t), on: !!this._r(x.p.active), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
+      const feeds = consumerFeeds(comps);
+      const pipes = this._pipes.map((x) => ({ ...x, t: x.p.kind === 'water' || x.p.t === undefined ? null : this._r(x.p.t), on: pipeOn(x.p, (v) => this._r(v), feeds), sp: x.p.speed === undefined ? 0.8 : this._r(x.p.speed), pv: x.p.pv === undefined ? 1 : this._r(x.p.pv) }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round((x.sp || 0) * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
@@ -1417,6 +1443,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps,
-    isProject, drawingsOf, waterValue, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+    isProject, drawingsOf, waterValue, pipeOn, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
