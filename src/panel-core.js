@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile', 'text'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -307,8 +307,10 @@
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
-  /** A tank's ports are static geometry and labels, never bindings. */
-  const staticProp = (c, key) => c.type === 'tank' && key === 'ports';
+  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"). */
+  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text';
+  /** A text without a "more" slot is decoration: not clickable, no setup status. */
+  const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
   function resolveProps(c, val) {
     const props = isObj(c.props) ? c.props : {};
@@ -1236,6 +1238,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
+          if (passive(c)) return `<g pointer-events="none" data-cid="${esc(c.id)}">${art}</g>`;
           const st = status && status[c.id];
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           const link = this._linkOf(c);
@@ -1250,7 +1253,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._drawing.components) {
-        if (!isObj(c) || ['housing', 'junction'].includes(c.type)) continue;
+        if (!isObj(c) || ['housing', 'junction'].includes(c.type) || passive(c)) continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(this._own(c.id)));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }
@@ -1537,7 +1540,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
-    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps,
+    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
     isProject, drawingsOf, waterValue, pipeOn, pipeStates, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

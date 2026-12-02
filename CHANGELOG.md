@@ -3,6 +3,17 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Text (`text`, palette *Piping & layout*): a free label or note on the drawing with
+  several lines, bold and italic, font size, alignment, text colour, background colour,
+  and a frame with colour, thickness and solid, dashed or dotted style. The box fits the
+  text, or wraps it to a fixed width `w`. Both designers edit it in the properties panel
+  with colour pickers and reject values that are not colours; the panel shows it as
+  decoration (clickable only with a `more` slot).
+
 ## [0.8.0] - 2026-12-02
 
 ### Added

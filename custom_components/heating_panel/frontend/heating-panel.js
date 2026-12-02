@@ -1043,6 +1043,73 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
 <text x="${(labelAlign === 'right' ? w - tw - 14 : 14) + tw / 2}" y="${ty + 11.5}" text-anchor="middle" class="hc-txt" font-size="9.5" fill="#c3ccd8">${label}</text>` : ''}`);
   }
 
+  // ---------- text: a free label on the drawing ----------
+  const TEXT_STYLES = ['solid', 'dashed', 'dotted'];
+  const TEXT_ALIGN = ['left', 'center', 'right'];
+  /** The colour value "none" (any case). */
+  const isNone = (v) => typeof v === 'string' && v.trim().toLowerCase() === 'none';
+  /** A colour from a layout, or null: #hex, rgb()/rgba()/hsl()/hsla() of numbers, or a CSS colour name. */
+  function cssColor(v) {
+    if (typeof v !== 'string') return null;
+    const s = v.trim();
+    return /^(#[0-9a-f]{3,8}|(rgba?|hsla?)\([\d.,%\s]+\)|[a-z]{3,20})$/i.test(s) && !isNone(s) ? s : null;
+  }
+  // Approximate advance widths (em) of the UI sans-serif; the symbol has no DOM to measure text.
+  function textWidth(s, size, bold) {
+    let em = 0;
+    for (const ch of s) {
+      em += /[ijl.,:;'!|`]/.test(ch) ? 0.28 : /[ frt()[\]{}\-"/\\]/.test(ch) ? 0.36 : /[MW@]/.test(ch) ? 0.92 : /[mw]/.test(ch) ? 0.84
+        : /[A-Z#$%&?<>=+~^*_]/.test(ch) ? 0.66 : ch.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
+    }
+    return em * size * (bold ? 1.03 : 0.96);
+  }
+  /** Break one paragraph into lines no wider than max (greedy, at spaces; a long word is split). */
+  function wrapLine(para, max, size, bold) {
+    const lines = [];
+    let line = '';
+    for (const word of para.match(/[^ ]+ ?| /g) || []) {
+      if (line && textWidth((line + word).trimEnd(), size, bold) > max) { lines.push(line.trimEnd()); line = ''; }
+      let rest = word;
+      while (!line && textWidth(rest.trimEnd(), size, bold) > max && rest.trim().length > 1) {
+        let n = 1;
+        while (n < rest.length && textWidth(rest.slice(0, n + 1), size, bold) <= max) n++;
+        lines.push(rest.slice(0, n));
+        rest = rest.slice(n);
+      }
+      line += rest;
+    }
+    lines.push(line.trimEnd());
+    return lines;
+  }
+  /**
+   * Multi-line text with an optional background and frame. The box grows with the text; a
+   * width w (>= 20) fixes it and wraps the lines. size in px; frameWidth 0 or frame 'none' =
+   * no frame; frameStyle solid | dashed | dotted; bg 'none' (default) = transparent.
+   */
+  function text({ text = 'Text', size = 14, bold = false, italic = false, align = 'left', color, bg, frame, frameWidth = 0,
+    frameStyle = 'solid', padding = 8, radius = 6, w } = {}) {
+    const fs = num(size) ? Math.max(6, Math.min(200, size)) : 14;
+    const pad = num(padding) ? Math.max(0, Math.min(100, padding)) : 8;
+    const bw = num(frameWidth) && !isNone(frame) ? Math.max(0, Math.min(20, frameWidth)) : 0;
+    const rx = num(radius) ? Math.max(0, radius) : 6;
+    const anchor = TEXT_ALIGN.includes(align) ? align : 'left';
+    const fixed = num(w) && w >= 20 ? w : null;
+    const paras = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
+    const lines = fixed ? paras.flatMap((p) => wrapLine(p, Math.max(1, fixed - 2 * pad - bw), fs, !!bold)) : paras;
+    const lh = Math.round(fs * 1.3 * 10) / 10;
+    const W = fixed || Math.max(20, Math.ceil(Math.max(...lines.map((l) => textWidth(l, fs, !!bold))) + 2 * pad + bw));
+    const H = Math.max(20, Math.ceil(lines.length * lh + 2 * pad + bw));
+    const fill = cssColor(bg), stroke = cssColor(frame) || '#9aa6b5';
+    const dash = frameStyle === 'dashed' ? ` stroke-dasharray="${3 * bw} ${2 * bw}"`
+      : frameStyle === 'dotted' ? ` stroke-dasharray="0 ${2 * bw}" stroke-linecap="round"` : '';
+    const box = `<rect data-outline="body" x="${bw / 2}" y="${bw / 2}" width="${W - bw}" height="${H - bw}" rx="${rx}" fill="${fill ? xml(fill) : 'transparent'}"${bw ? ` stroke="${xml(stroke)}" stroke-width="${bw}"${dash}` : ''}/>`;
+    const x = anchor === 'center' ? W / 2 : anchor === 'right' ? W - pad - bw / 2 : pad + bw / 2;
+    const top = pad + bw / 2 + (lh + fs * 0.7) / 2;
+    const rows = lines.map((l, i) => `<tspan x="${x}" y="${Math.round((top + i * lh) * 10) / 10}">${xml(l)}</tspan>`).join('');
+    return svg(`0 0 ${W} ${H}`, `${box}
+<text class="hc-txt" text-anchor="${{ left: 'start', center: 'middle', right: 'end' }[anchor]}" font-size="${fs}"${bold ? ' font-weight="700"' : ''}${italic ? ' font-style="italic"' : ''} fill="${xml(cssColor(color) || C.ink)}" style="white-space:pre">${rows}</text>`);
+  }
+
   // ---------- tap / consumer ----------
   /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
   function tap({ flow = null, t = null, mirror = false } = {}) {
@@ -1220,7 +1287,7 @@ ${rowSvg}`);
     tap: { in: [0, 30, 'left'] },
     junction: { port: [0, 0, null] },
     gate: { port: [0, 22, 'left', 'optional'] },
-    badge: {}, gauge: {}, housing: {}, tile: {},
+    badge: {}, gauge: {}, housing: {}, tile: {}, text: {},
   };
 
   // Find the tank outline at the requested height or width, including rounded corners.
@@ -1553,7 +1620,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, tap, junction,
+    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
@@ -1576,7 +1643,7 @@ ${rowSvg}`);
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile', 'text'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -1868,8 +1935,10 @@ ${rowSvg}`);
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
-  /** A tank's ports are static geometry and labels, never bindings. */
-  const staticProp = (c, key) => c.type === 'tank' && key === 'ports';
+  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"). */
+  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text';
+  /** A text without a "more" slot is decoration: not clickable, no setup status. */
+  const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
   function resolveProps(c, val) {
     const props = isObj(c.props) ? c.props : {};
@@ -2797,6 +2866,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
+          if (passive(c)) return `<g pointer-events="none" data-cid="${esc(c.id)}">${art}</g>`;
           const st = status && status[c.id];
           const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
           const link = this._linkOf(c);
@@ -2811,7 +2881,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     _compStatus() {
       const st = {};
       for (const c of this._drawing.components) {
-        if (!isObj(c) || ['housing', 'junction'].includes(c.type)) continue;
+        if (!isObj(c) || ['housing', 'junction'].includes(c.type) || passive(c)) continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(this._own(c.id)));
         st[c.id] = mine.some((s) => !s.optional && !this._hass.states[this._bindings[s.key]]) ? 'missing' : 'ok';
       }
@@ -3098,7 +3168,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
 
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
-    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps,
+    validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
     isProject, drawingsOf, waterValue, pipeOn, pipeStates, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -248,6 +248,28 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 
 Only the listed sensors are drawn; the colour gradient uses those with values (one sensor = one colour).
 
+**Text (`text`)** puts a free label or note on the drawing. Every prop is optional and
+static: the text shows as written, even when it starts with `$`.
+
+```jsonc
+"props": {
+  "text": "Boiler room\nService: 0800 123",   // \n starts a new line
+  "size": 14,                                   // font size in px
+  "bold": true, "italic": false,
+  "align": "left",                              // left | center | right
+  "color": "#e6ebf1",                           // text colour
+  "bg": "#1f2630",                              // background; "none" (default) = transparent
+  "frame": "#9aa6b5", "frameWidth": 1.5,        // frame colour and thickness; "none" or 0 (default) = no frame
+  "frameStyle": "dashed",                       // solid | dashed | dotted
+  "padding": 8, "radius": 6,                    // space inside the frame, corner radius
+  "w": 200                                      // optional fixed width: lines wrap to it
+}
+```
+
+Colours are `#hex`, `rgb()`/`rgba()`, `hsl()`/`hsla()` or a CSS colour name; `none` works
+only for `bg` and `frame`. The designer rejects any other colour value. Without `w` the box
+fits the text. In the panel a text is not clickable unless it has a `more` slot.
+
 **Bindings in `props`, `t` and `active`:**
 
 | Form | Result |
@@ -297,7 +319,7 @@ field when sharing or transferring a drawing to preserve those pipe endpoints.
 | `vessel` | `port` (bottom) |
 | `junction` | `port`, with no preferred direction |
 | `gate` | `port` on its blunt end, opposite `props.dir` (optional: a gate may stand alone) |
-| `badge`, `gauge`, `housing`, `tile` | No ports |
+| `badge`, `gauge`, `housing`, `tile`, `text` | No ports |
 
 Tank fractions run from 0 to 1, measured from the top for left/right ports and from the
 left for top/bottom ports. Both named and inline fractional ports follow the rounded body.
@@ -547,7 +569,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
      circuit, tap), *Water supply* (house connection, well,
      cistern, check valve, water filter, water meter, toilet, dishwasher, washing machine,
      shower, bathtub, washbasin / sink, garden tap), *Sensors & displays* (temperature badge,
-     pressure gauge), *Piping & layout* (junction, housing) and *Tabs & navigation* (gate,
+     pressure gauge), *Piping & layout* (junction, housing, text) and *Tabs & navigation* (gate,
      tile). All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
      e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
