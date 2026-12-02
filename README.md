@@ -580,8 +580,10 @@ file ask first when the drawing has changes that you have not downloaded or copi
      first pipe's settings (in drawing order), the bends you placed on either pipe, and the
      tee point where the route turns there. It keeps its drawn route until one of its ends
      moves. Deleting a tee with three or more pipes still removes its attached
-     port-referenced pipes. A join involving a legacy absolute route is also stored as an
-     absolute route. Undo restores the previous pipes and tee.
+     port-referenced pipes. A join that ends at a free end of a legacy absolute route is
+     also stored as an absolute route; when deleting several tees joins one into a pipe
+     between two ports, its points become fixed bends. Undo restores the previous pipes
+     and tee.
    - Drag the interior of a housing to move it with the parts and bends inside its frame.
      To resize without moving anything inside, select the housing and drag an edge or
      corner. Moved edges snap to the grid when *Snap* is on (the top edge keeps the label

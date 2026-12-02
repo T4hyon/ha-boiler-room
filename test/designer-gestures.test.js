@@ -130,6 +130,32 @@ test('joins legacy tee legs without changing the layout schema', () => {
   }
 });
 
+test('joining a tee chain through a legacy route keeps fixed points fixed and auto bends automatic, in either order', () => {
+  for (const order of [['teeA', 'teeB'], ['teeB', 'teeA']]) {
+    const at = { teeA: [300, 140], teeB: [300, 400] };
+    const ed = new Editor({
+      ...blankLayout(),
+      components: [
+        { id: 'pump', type: 'pump', x: 100, y: 100 },
+        ...order.map((id) => ({ id, type: 'junction', x: at[id][0], y: at[id][1] })),
+        { id: 'valve', type: 'valve2', x: 500, y: 450 },
+      ],
+      pipes: [
+        { from: 'pump.out', to: 'teeA.port', via: [[240, 140]] },
+        { pts: [[300, 140], [360, 140], [360, 400], [300, 400]] },
+        { from: 'teeB.port', to: 'valve.in', via: [[440, 500]] },
+      ],
+    });
+    ed.sel = ['c:teeA', 'c:teeB'];
+    ed.deleteSelection();
+    const fixed = [[240, 140], [360, 140], [360, 400], [300, 400]];
+    assert.deepEqual(ed.pipes, [{ from: 'pump.out', to: 'valve.in', via: [...fixed, [300, 500, 'auto'], [440, 500]] }]);
+    assert.deepEqual(ed.route(0), [[180, 140], [360, 140], [360, 400], [300, 400], [300, 500], [500, 500]]);
+    ed.moveBy(['valve'], 0, 40);
+    assert.deepEqual(ed.pipes, [{ from: 'pump.out', to: 'valve.in', via: [...fixed, [440, 500]] }]);
+  }
+});
+
 test('reconnecting either end to a tank nozzle, tee or fixed port changes only that end and is undoable', () => {
   const ed = twoPipeTee();
   ed.addComponent('tank', 700, 100);

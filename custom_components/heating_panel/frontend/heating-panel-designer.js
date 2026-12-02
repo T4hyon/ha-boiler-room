@@ -485,8 +485,8 @@
 
   /**
    * One pipe from the two legs of a tee, with the first leg's settings, direction and place
-   * in draw order. Explicit bends stay explicit, the tee point is kept where the route turns,
-   * and the other corners are auto bends.
+   * in draw order. Explicit bends and the points of an absolute route stay explicit, the tee
+   * point is kept where the route turns, and the other corners are auto bends.
    */
   function joinAtTee(a, b) {
     const [start, end] = a.atTo ? [a, b] : [b, a];
@@ -494,7 +494,8 @@
     const from = other(start), to = other(end);
     if (from && from === to) return null;
     const stops = (leg, reverse) => {
-      const points = routeStops(leg.pts, leg.p.via || []);
+      const points = leg.stops ? leg.stops.slice()
+        : Array.isArray(leg.p.pts) ? leg.pts.map((q) => [q[0], q[1]]) : routeStops(leg.pts, leg.p.via || []);
       return reverse ? points.reverse() : points;
     };
     const before = stops(start, start.atFrom), after = stops(end, end.atTo).slice(1);
@@ -508,7 +509,7 @@
     if (from && to && route.length > 2) p.via = route.slice(1, -1);
     // Keep track of any remaining reference while deleting other parts in this selection,
     // even if the result required an absolute route to preserve a legacy pipe's free end.
-    return { i: a.i, p, pts, from, to };
+    return { i: a.i, p, pts, stops: route, from, to };
   }
 
   /** Nearest point on a route to p: {point, dist, seg}. */
