@@ -144,7 +144,8 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts; the first option is what the symbol draws when the prop is absent),
+   * enum (opts; the first option is what the symbol draws when the prop is absent, except
+   * tank sensorStyle on legacy temps tanks: see defaultSensorStyle),
    * color ({ def: colour shown when the prop is absent, none: "none" allowed }).
    * Paths are dotted.
    */
