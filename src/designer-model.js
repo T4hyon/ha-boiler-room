@@ -482,6 +482,66 @@
     return null;
   }
 
+  const pipeGeometry = new Set(['from', 'to', 'via', 'pts']);
+  const pipeOptions = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => !pipeGeometry.has(k)));
+
+  /** Where this pipe attaches to a tee (legacy pipes attach by position). */
+  function teeEnds({ from, to, p }, tee) {
+    const ref = `${tee.id}.port`, point = [tee.x, tee.y];
+    const at = (r, q) => r ? r === ref : Array.isArray(q) && samePoint(q, point);
+    const pts = Array.isArray(p?.pts) ? p.pts : [];
+    return [at(from, pts[0]), at(to, pts.at(-1))];
+  }
+
+  /**
+   * A route's stops in traversal order: its waypoints as they are (explicit or auto), even
+   * when they lie on a straight segment, and the router's own corners as auto bends.
+   */
+  function routeStops(pts, via) {
+    const stops = [pts[0]];
+    let j = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      let distance = 0;
+      while (j < via.length && onSeg(via[j], a, b) && segLen(a, via[j]) >= distance) {
+        const q = via[j++];
+        distance = segLen(a, q);
+        if (!samePoint(stops.at(-1), q)) stops.push(isAuto(q) ? [q[0], q[1], AUTO] : [q[0], q[1]]);
+      }
+      if (!samePoint(stops.at(-1), b)) stops.push(i < pts.length - 1 ? [b[0], b[1], AUTO] : b);
+    }
+    return stops;
+  }
+
+  /**
+   * One pipe from the two legs of a tee, with the first leg's settings, direction and place
+   * in draw order. Explicit bends and the points of an absolute route stay explicit, the tee
+   * point is kept where the route turns, and the other corners are auto bends.
+   */
+  function joinAtTee(a, b) {
+    const [start, end] = a.atTo ? [a, b] : [b, a];
+    const other = (leg) => leg.atFrom ? leg.to : leg.from;
+    const from = other(start), to = other(end);
+    if (from && from === to) return null;
+    const stops = (leg, reverse) => {
+      const points = leg.stops ? leg.stops.slice()
+        : Array.isArray(leg.p.pts) ? leg.pts.map((q) => [q[0], q[1]]) : routeStops(leg.pts, leg.p.via || []);
+      return reverse ? points.reverse() : points;
+    };
+    const before = stops(start, start.atFrom), after = stops(end, end.atTo).slice(1);
+    const join = before.pop(), prev = before.at(-1), following = after[0];
+    if (!((prev[0] === following[0] || prev[1] === following[1]) && onSeg(join, prev, following))) before.push([join[0], join[1]]);
+    const route = before.concat(after);
+    if (samePoint(route[0], route.at(-1))) return null;
+    const pts = route.map((q) => [q[0], q[1]]);
+    const opts = pipeOptions(a.p);
+    const p = from && to ? { ...opts, from, to } : { ...opts, pts };
+    if (from && to && route.length > 2) p.via = route.slice(1, -1);
+    // Keep track of any remaining reference while deleting other parts in this selection,
+    // even if the result required an absolute route to preserve a legacy pipe's free end.
+    return { i: a.i, p, pts, stops: route, from, to };
+  }
+
   /** Nearest point on a route to p: {point, dist, seg}. */
   function nearestOnRoute(pts, [px, py]) {
     let best = null;
@@ -1235,13 +1295,55 @@
       this.applyDrag(this.dragPlan(ids), dx, dy, snap);
     }
 
+    /** Resize only the housing, using the frame at pointer-down and keeping the opposite sides still. */
+    resizeHousing(id, frame, edge, dx, dy, { snap = true } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'housing') return;
+      const grid = snap ? this.grid : 1, min = Math.max(30, grid);
+      const coord = (value) => snap ? this.snap(value) : value;
+      const lower = (value, limit) => Math.min(coord(value), snap ? Math.floor(limit / grid) * grid : limit);
+      const upper = (value, limit) => Math.max(coord(value), snap ? Math.ceil(limit / grid) * grid : limit);
+      const west = edge.includes('w'), north = edge.includes('n');
+      const { x, y, w, h } = frame;
+      const right = x + w, bottom = y + h;
+      const left = west ? lower(x + dx, right - min) : x;
+      const top = north ? lower(y + dy - 16, bottom - min - 16) + 16 : y;
+      const props = {};
+      if (west || edge.includes('e')) props.w = (west ? right : upper(right + dx, x + min)) - left;
+      if (north || edge.includes('s')) props.h = (north ? bottom : upper(bottom + dy, y + min)) - top;
+      this.edit(() => {
+        if (west) c.x = left;
+        if (north) c.y = top - 16;
+        c.props = { ...c.props, ...props };
+      });
+    }
+
+    /** Delete selected parts and pipes. A deleted tee with exactly two pipes joins them. */
     deleteSelection() {
       const ids = new Set(this.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2)));
-      const pipes = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
-      const touches = (p) => isObj(p) && [p.from, p.to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
+      const removed = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
+      const touches = ({ from, to }) => [from, to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
       this.edit((d) => {
+        if (Array.isArray(d.pipes)) {
+          const tees = d.components.filter((c) => c?.type === 'junction' && ids.has(c.id));
+          const routes = tees.length ? this.prepared().routes : null;
+          const next = d.pipes.map((p, i) => ({ p, i, pts: routes?.get(i), from: p?.from, to: p?.to }));
+          for (const tee of tees) {
+            // Count all attachments, including any pipe explicitly selected for deletion.
+            const legs = next.flatMap((entry) => {
+              if (!entry) return [];
+              const [atFrom, atTo] = teeEnds(entry, tee);
+              return atFrom || atTo ? [{ ...entry, atFrom, atTo }] : [];
+            });
+            if (legs.length !== 2 || legs.some(({ i, pts, atFrom, atTo }) => atFrom === atTo || removed.has(i) || !pts)) continue;
+            const [a, b] = legs, joined = joinAtTee(a, b);
+            if (!joined) continue;
+            next[a.i] = joined;
+            next[b.i] = null;
+          }
+          d.pipes = next.filter((entry) => entry && !removed.has(entry.i) && !touches(entry)).map(({ p }) => p);
+        }
         d.components = d.components.filter((c) => !(isObj(c) && ids.has(c.id)));
-        if (Array.isArray(d.pipes)) d.pipes = d.pipes.filter((p, i) => !pipes.has(i) && !touches(p));
       });
       this.sel = [];
     }
@@ -1693,7 +1795,7 @@
     /** Move one end of a port pipe to another port. */
     reconnect(i, end, ref) {
       const p = this.pipes[i];
-      if (!isObj(p) || p.pts || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
+      if (!isObj(p) || p.pts || (end !== 'from' && end !== 'to') || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
       this.edit(() => { p[end] = ref; });
       return true;
     }
@@ -1934,7 +2036,7 @@
 
   root.HPDesigner = {
     Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
-    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort,
+    nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
