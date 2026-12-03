@@ -142,32 +142,42 @@
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
     checkPipeStyle(L, errors);
-    const components = new Map();
+    const components = new Map(), indexes = new Map(), partIssues = new Map();
+    const notePart = (index, level, text) => {
+      if (index === undefined) return;
+      if (!partIssues.has(index)) partIssues.set(index, []);
+      partIssues.get(index).push({ level, text });
+    };
+    const report = (index, level, text) => {
+      (level === 'error' ? errors : warnings).push(text);
+      notePart(index, level, text);
+    };
     L.components.forEach((c, i) => {
       const at = `components[${i}]${c && c.id ? ` "${c.id}"` : ''}`;
       if (!c || typeof c !== 'object' || Array.isArray(c)) return errors.push(`${at}: not an object.`);
-      if (!c.id) errors.push(`${at}: missing "id".`);
-      else if (String(c.id).includes('.')) errors.push(`${at}: "id" must not contain "."; port references such as "pump.out" split at the first dot.`);
-      else if (components.has(c.id)) errors.push(`${at}: duplicate id.`);
-      else components.set(c.id, c);
-      if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
-      if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      const error = (text) => report(i, 'error', text), warn = (text) => report(i, 'warning', text);
+      if (!c.id) error(`${at}: missing "id".`);
+      else if (String(c.id).includes('.')) error(`${at}: "id" must not contain "."; port references such as "pump.out" split at the first dot.`);
+      else if (components.has(c.id)) error(`${at}: duplicate id.`);
+      else { components.set(c.id, c); indexes.set(c.id, i); }
+      if (!TYPES.includes(c.type)) error(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
+      if (!isNum(c.x) || !isNum(c.y)) error(`${at}: "x" and "y" must be numbers.`);
       if ('scale' in c && !(HC.canScale(c) && HC.validScale(c.scale))) {
-        warnings.push(`${at}: ${HC.canScale(c) ? '"scale" must be a percentage from 50 to 200' : `type "${c.type}" cannot be scaled`}; it is drawn at 100%.`);
+        warn(`${at}: ${HC.canScale(c) ? '"scale" must be a percentage from 50 to 200' : `type "${c.type}" cannot be scaled`}; it is drawn at 100%.`);
       }
       if (HC.LABEL_TYPES.includes(c.type) && isObj(c.props)) {
         const { labelPos, labelAt } = c.props;
-        if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
-        if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
+        if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warn(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
+        if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warn(`${at}: "labelAt" must be [dx, dy].`);
       }
       if (c.type === 'watersource' && c.props?.kind === 'well' && c.props.outlets !== undefined && !HC.validWellOutlets(c.props.outlets)) {
-        warnings.push(`${at}: "outlets" must be a whole number from 1 to ${HC.MAX_WELL_OUTLETS}; using the single side outlet.`);
+        warn(`${at}: "outlets" must be a whole number from 1 to ${HC.MAX_WELL_OUTLETS}; using the single side outlet.`);
       }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
-        if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
-        else if (!viewIds.includes(target)) errors.push(`component "${c.id}": unknown target tab ${JSON.stringify(target)}.`);
-        else if (selves.includes(target)) warnings.push(`component "${c.id}": links to the tab it is shown in.`);
+        if (target == null || target === '') warn(`component "${c.id}": no target tab; set props.tab.`);
+        else if (!viewIds.includes(target)) error(`component "${c.id}": unknown target tab ${JSON.stringify(target)}.`);
+        else if (selves.includes(target)) warn(`component "${c.id}": links to the tab it is shown in.`);
       }
     });
     if (L.pipes != null && !Array.isArray(L.pipes)) errors.push('"pipes" must be a list.');
@@ -186,9 +196,15 @@
       const dir = leaving(pts);
       if (dir) end.dirs.push(dir);
     };
+    const pipeProblem = (p, i, message) => {
+      const text = `pipes[${i}]: ${message}`;
+      errors.push(text);
+      const ids = new Set([p?.from, p?.to].filter((ref) => typeof ref === 'string').map((ref) => ref.split('.', 1)[0]));
+      for (const id of ids) notePart(indexes.get(id), 'error', text);
+    };
     const pipes = [];
     (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
-      const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
+      const problem = (message) => pipeProblem(p, i, message);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
       if (p.kind && !HC.PIPE_KINDS.includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
       checkPipeSizes(p, ['radius', 'hopRadius', 'bridgeMerge'], problem);
@@ -232,16 +248,17 @@
       attach(from.end, pipe.pts);
       attach(to.end, pipe.pts.slice().reverse());
     }
-    for (const { i, pts } of pipes) if (!pts) errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`);
+    for (const { p, i, pts } of pipes) if (!pts) pipeProblem(p, i, 'cannot route between the specified ports and waypoints.');
     // A junction with one pipe is an open end: the pipe goes on, but is not connected here.
     const openEnds = {};
     for (const { c, name, count, dirs } of ends.values()) {
+      const index = indexes.get(c.id);
       if (c.type === 'junction') {
         if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
-        else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
-      } else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
+        else if (count < 2) report(index, 'error', `junction "${c.id}": open end; connect at least two pipe ends.`);
+      } else if (!count) report(index, 'warning', `port "${c.id}.${name}": open end; no pipe is connected.`);
     }
-    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds };
+    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds, partIssues };
   }
 
   // Component ids contain no dot, so a reference splits at the first one ("tank.coil1.in").
@@ -561,6 +578,7 @@
   function deriveSlots(L, { drafts = false } = {}) {
     const slots = new Map();
     const add = (key, kind, owner, optional) => {
+      if (typeof key !== 'string' || !key) return;
       let s = slots.get(key);
       if (!s) slots.set(key, s = { key, kind, owners: new Set(), optional: true, label: key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) });
       if (s.kind === 'any' && kind !== 'any') s.kind = kind;
@@ -611,6 +629,120 @@
     for (const [k, v] of Object.entries(isObj(L.header) ? L.header : {})) walk(v, k, 'header', true);
     for (const [k, o] of Object.entries(isObj(labels) ? labels : {})) { const s = slots.get(k); if (s && isObj(o)) Object.assign(s, o); }
     return slots;
+  }
+
+  // ---------------------------------------------------------------- parts list, shared by setup and the designer
+  function drawingParts(drawing, prepared, slots, extraWarning) {
+    if (!Array.isArray(drawing?.components)) return [];
+    const ids = new Set();
+    return drawing.components.flatMap((c, i) => {
+      if (!isObj(c)) return [];
+      // A malformed or duplicate id cannot reliably select a unique canvas object.
+      const target = typeof c.id === 'string' && c.id && !ids.has(c.id) ? c.id : null;
+      if (target) ids.add(target);
+      const label = [c.label, c.props?.label, c.props?.title, c.props?.text].find((s) => typeof s === 'string' && s.trim() && !s.startsWith('$'));
+      const id = String(c.id || ''), type = String(c.type || 'Unknown type');
+      const issues = [...(prepared?.partIssues?.get(i) || [])];
+      const warning = extraWarning?.(c);
+      if (warning) issues.push({ level: 'warning', text: warning });
+      return [{ i, target, name: label?.trim() || id || `Component ${i + 1}`, id, type, issues,
+        slots: [...deriveSlots({ components: [c] }).keys()].map((key) => slots.get(key)) }];
+    }).sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  function partSlotIssue(slot, entity, states) {
+    if (!states) return null; // No Home Assistant context (standalone designer).
+    if (!entity) return slot.optional ? null : { level: 'warning', text: `Unlinked required slot: ${slot.key}.` };
+    const state = Object.hasOwn(states, entity) ? states[entity]?.state : undefined;
+    const reason = state === undefined ? 'not found in Home Assistant' : ['unknown', 'unavailable'].includes(state) ? state : null;
+    return reason ? { level: 'warning', text: `${slot.key}: ${entity} is ${reason}.` } : null;
+  }
+
+  function filterParts(parts, query, problemsOnly, slotIssue = () => null) {
+    const words = query.trim().toLowerCase().split(/\s+/);
+    return parts.flatMap((p) => {
+      const issues = [...p.issues, ...p.slots.map(slotIssue).filter(Boolean)];
+      if (problemsOnly && !issues.length) return [];
+      const text = [p.name, p.id, p.type, ...issues.map((m) => m.text)].join(' ').toLowerCase();
+      return words.every((word) => text.includes(word)) ? [{ ...p, issues }] : [];
+    });
+  }
+
+  const PARTS_CSS = `
+.hp-parts{flex:none;padding:8px 12px;border-bottom:1px solid rgba(127,127,127,.3);margin:0}
+.hp-parts summary{cursor:pointer;color:inherit;font-weight:600}
+.hp-parts-controls{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:6px 0}
+.hp-parts-controls input[type=search]{flex:1;min-width:100px;border:1px solid rgba(127,127,127,.4);border-radius:6px;background:transparent;color:inherit;padding:5px 6px;font:inherit}
+.hp-parts-controls label{font-size:12px;white-space:nowrap}
+.hp-parts-list{list-style:none;padding:0;margin:0;max-height:min(25vh,240px);overflow:auto;overscroll-behavior:contain}
+.hp-parts-list:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.hp-parts-list li{margin:0 0 3px;padding:0;overflow-wrap:anywhere}
+.hp-parts-list .hp-part-group{margin:8px 0 3px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.8}
+.hp-parts-list button,.hp-part-static{display:block;width:100%;text-align:left;white-space:normal;border:1px solid transparent;border-radius:6px;background:rgba(127,127,127,.08);color:inherit;font:inherit;padding:5px 8px}
+.hp-parts-list button{cursor:pointer}
+.hp-parts-list button:hover,.hp-parts-list button[aria-current=true]{border-color:var(--hp-accent,var(--acc,#03a9f4))}
+.hp-part-id,.hp-part-issue{display:block;font-size:12px}
+.hp-part-id{opacity:.75}.hp-part-issue{color:var(--hp-parts-warning,#ffcb78)}.hp-part-issue.error{color:var(--hp-parts-error,#ff9d9d)}
+`;
+
+  const EMPTY_PARTS = [];
+  const noParts = () => EMPTY_PARTS;
+
+  class PartsList {
+    constructor(section, select) {
+      this.section = section;
+      section.classList.add('hp-parts');
+      section.innerHTML = `<summary>Parts</summary><div class="hp-parts-controls">
+<input type="search" aria-label="Search parts" placeholder="Search parts" autocomplete="off">
+<label><input type="checkbox"> Problems only</label></div>
+<ul class="hp-parts-list" aria-label="Parts results" tabindex="0"></ul>`;
+      this.search = section.querySelector('input[type=search]');
+      this.problems = section.querySelector('input[type=checkbox]');
+      this.list = section.querySelector('ul');
+      section.addEventListener('toggle', () => this.render());
+      this.search.addEventListener('input', () => this.render());
+      this.problems.addEventListener('change', () => this.render());
+      this.list.addEventListener('click', (e) => {
+        const button = e.target.closest('button[data-part]');
+        if (button) select(button.dataset.part);
+      });
+    }
+
+    update(getParts, states, bindings = {}, selected) {
+      Object.assign(this, { getParts, states, bindings, selected });
+      this.render();
+    }
+
+    render() {
+      if (!this.section.open || !this.getParts) return;
+      const parts = this.getParts();
+      const isNew = parts !== this.parts;
+      if (isNew) {
+        this.parts = parts;
+        this.slots = new Map(parts.flatMap((p) => p.slots.map((s) => [s.key, s])));
+      }
+      const health = this.states && [...this.slots.keys()].map((key) => {
+        const entity = Object.hasOwn(this.bindings, key) ? this.bindings[key] : null;
+        const state = Object.hasOwn(this.states, entity) ? this.states[entity]?.state : undefined;
+        return [entity, state === undefined || state === 'unknown' || state === 'unavailable' ? state : 'ok'];
+      });
+      const key = JSON.stringify([this.search.value, this.problems.checked, health]);
+      if (isNew || this.key !== key) {
+        const focused = this.list.getRootNode().activeElement?.dataset.part;
+        const rows = filterParts(parts, this.search.value, this.problems.checked,
+          (slot) => partSlotIssue(slot, Object.hasOwn(this.bindings, slot.key) ? this.bindings[slot.key] : null, this.states));
+        this.list.innerHTML = rows.map((p, i) => {
+          const group = p.type !== rows[i - 1]?.type ? `<li class="hp-part-group">${esc(p.type)}</li>` : '';
+          const info = `<strong>${esc(p.name)}</strong><span class="hp-part-id">${esc(p.type)} · ${esc(p.id || 'no id')}</span>`;
+          const issues = p.issues.map(({ level, text }) => `<span class="hp-part-issue ${level}">${level === 'error' ? 'Error' : 'Warning'}: ${esc(text)}</span>`).join('');
+          return `${group}<li>${p.target ? `<button type="button" data-part="${esc(p.target)}">${info}${issues}</button>` : `<span class="hp-part-static">${info}${issues}</span>`}</li>`;
+        }).join('') || `<li>${parts.length ? 'No matching parts.' : 'No parts in this drawing.'}</li>`;
+        if (focused && !isNew) [...this.list.querySelectorAll('button')].find((b) => b.dataset.part === focused)?.focus({ preventScroll: true });
+        this.key = key;
+      } else if (this.shown === this.selected) return;
+      this.shown = this.selected;
+      for (const b of this.list.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.part === this.selected ? 'true' : 'false');
+    }
   }
 
   // ---------------------------------------------------------------- styles
@@ -699,7 +831,9 @@
 .pop .water-history svg{display:block;width:100%;height:65px}
 .pop .water-history small{opacity:.75}
 aside{width:360px;flex:none;border-left:1px solid var(--divider-color,rgba(255,255,255,.08));background:var(--card-background-color,#1a1f26);display:flex;flex-direction:column;min-height:0}
-aside[hidden]{display:none}
+aside[hidden],#setup-parts[hidden]{display:none}
+#setup-parts{--hp-parts-warning:var(--warning-color,#ffcb78);--hp-parts-error:var(--error-color,#ff9d9d);font-size:14px}
+#assign{display:flex;flex-direction:column;flex:1;min-height:0}
 .side-head{padding:14px 16px 10px;border-bottom:1px solid rgba(255,255,255,.08)}
 .side-head h3{margin:0;font-size:16px;font-weight:600} .side-head .sub{font-size:12px;opacity:.7;margin-top:4px}
 .bar{height:6px;border-radius:3px;background:#2b323c;margin-top:8px;overflow:hidden} .bar i{display:block;height:100%;background:#3ddc84}
@@ -717,7 +851,9 @@ aside[hidden]{display:none}
 .side-foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
 .empty{padding:20px 12px;opacity:.6;font-size:13px}
 @media(max-width:870px){
- aside{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+ aside{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.5);overflow-y:auto}
+ #setup-parts .hp-parts-list{max-height:16vh}
+ .body:has(>aside:not([hidden])) .content{padding-bottom:62vh}
 }`;
 
   // ---------------------------------------------------------------- panel
@@ -728,14 +864,18 @@ aside[hidden]{display:none}
       this._setup = false; this._sel = null; this._pick = null; this._q = ''; this._all = false;
       this._sig = {}; this._motion = new Map();
       this._views = []; this._req = null; this._trail = []; this._shown = null; this._settingsOpen = false;
-      this.shadowRoot.innerHTML = `<style>${CSS}</style>
+      this.shadowRoot.innerHTML = `<style>${CSS}${PARTS_CSS}</style>
 <div id="panel-view"><div class="toolbar" id="tb"></div><nav class="tabs" id="tabs" hidden></nav>
 <div class="body"><div class="content" id="content"><div class="crumbs" id="crumbs" hidden></div><div id="banner"></div><div class="card" id="card"></div>
 <div class="chips" id="chips"></div><div class="note" id="note"></div><div class="pop" id="pop" hidden></div></div>
-<aside id="side" hidden></aside></div>
+<aside id="side" hidden><details id="setup-parts"></details><div id="assign"></div></aside></div>
 <div class="dlg-wrap" id="dlg" hidden></div></div>
 <div id="designer" hidden></div>`;
       this.$ = (id) => this.shadowRoot.getElementById(id);
+      this._parts = new PartsList(this.$('setup-parts'), (id) => {
+        this._revealPart = true;
+        this._selectPart(id);
+      });
       this.shadowRoot.addEventListener('click', (e) => this._onClick(e));
       this.shadowRoot.addEventListener('keydown', (e) => {
         if (this._designerSession) return;
@@ -816,7 +956,9 @@ aside[hidden]{display:none}
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
         const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
-        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds };
+        let parts;
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds,
+          getParts: () => parts ??= drawingParts(view.drawing, view, this._slots) };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;
@@ -980,7 +1122,7 @@ aside[hidden]{display:none}
     _render() {
       if (!this._hass || !this._cfg) return;
       if (this._designerSession) {
-        if (this._isAdmin) return;
+        if (this._isAdmin) { this._designerSession.refreshParts(); return; }
         this._designerSession.detach();
       }
       this._renderToolbar();
@@ -989,6 +1131,16 @@ aside[hidden]{display:none}
       this._renderBanner();
       if (this._layoutOk && this._drawing) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; this._sig.card = this._sig.chips = ''; }
       this._renderNote();
+      if (this._setup && this._layoutOk) this._parts.update(this._cur?.getParts || noParts, this._hass.states, this._bindings, this._sel);
+      const outline = this._revealPart && this.$('card').querySelector('.outline.sel');
+      this._revealPart = false;
+      if (outline) {
+        // On narrow screens the setup sheet overlays the bottom of the viewport. A scroll margin
+        // of its height centres the part above it, whether .content or the page itself scrolls.
+        const side = this.$('side');
+        if (getComputedStyle(side).position === 'fixed') outline.style.scrollMarginBottom = `${side.getBoundingClientRect().height}px`;
+        outline.scrollIntoView({ block: 'center', inline: 'center' });
+      }
     }
 
     _renderTabs() {
@@ -1285,11 +1437,16 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         const pipeSvg = pipes.map(({ p, i, d, color, on, sp, pv }) => p.kind === 'wire'
           ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp, pv })}</g>`
           : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color, flow: on ? 1 : 0, speed: sp })}</g>`).join('');
+        const outlineFor = (c, x, y, w, h, st) => this._setup && isNum(x) && isNum(y) && (this._sel === c.id || st)
+          ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
         const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
-          try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
+          try {
+            const art = HC.housing(p), [, w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(art) || [];
+            return `<g pointer-events="none">${HC.place(art, c.x, c.y)}${w ? outlineFor(c, c.x, c.y, +w, +h) : ''}</g>`;
+          } catch (e) { return ''; }
         }).join('');
         const junctionSvg = comps.filter(({ c }) => c.type === 'junction' && isNum(c.x) && isNum(c.y))
-          .map(({ c, p }) => `<g pointer-events="none">${HC.place(HC.junction({ open: p.open }), c.x, c.y)}</g>`).join('');
+          .map(({ c, p }) => `<g pointer-events="none">${HC.place(HC.junction({ open: p.open }), c.x, c.y)}${outlineFor(c, c.x - 4, c.y - 4, 8, 8)}</g>`).join('');
         const compSvg = comps.filter(({ c }) => !['housing', 'junction'].includes(c.type)).map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
@@ -1301,9 +1458,8 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
-          if (passive(c)) return `<g pointer-events="none" data-cid="${esc(c.id)}">${art}</g>`;
-          const st = status && status[c.id];
-          const outline = st ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${c.x - 6}" y="${c.y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
+          const outline = outlineFor(c, c.x, c.y, w, h, status?.[c.id]);
+          if (passive(c)) return `<g pointer-events="none" data-cid="${esc(c.id)}">${art}${outline}</g>`;
           const link = this._linkOf(c);
           const label = link ? ` role="link" tabindex="0" aria-label="${esc(`Open ${this._viewTitle(link)}`)}"` : '';
           return `<g class="comp${link ? ' link' : ''}" data-cid="${esc(c.id)}"${label}>${art}${outline}</g>`;
@@ -1314,7 +1470,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       });
     }
     _compStatus() {
-      const st = {};
+      const st = Object.create(null);
       for (const c of this._drawing.components) {
         if (!isObj(c) || ['housing', 'junction'].includes(c.type) || passive(c)) continue;
         const mine = [...this._slots.values()].filter((s) => s.owners.has(this._own(c.id)));
@@ -1344,10 +1500,15 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     }
 
     // ---- setup side panel ----
+    _selectPart(id) {
+      this._sel = id; this._pick = null; this._schedule(); this._renderSide();
+    }
     _renderSide() {
       const side = this.$('side');
       if (!this._setup || !this._layoutOk) { side.hidden = true; return; }
       side.hidden = false;
+      this.$('setup-parts').hidden = !!this._pick;
+      const assign = this.$('assign');
       const slots = [...this._slots.values()];
       const req = slots.filter((s) => !s.optional);
       const done = req.filter((s) => this._hass && this._hass.states[this._bindings[s.key]]).length;
@@ -1366,7 +1527,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
 <label class="chk"><input type="checkbox" id="all" ${this._all ? 'checked' : ''}> Show all entities</label>
 <div class="side-body" id="plist"></div>
 <div class="side-foot">${this._bindings[s.key] ? `<button class="pill" data-clear="${esc(s.key)}">Remove assignment</button>` : ''}</div>`;
-        side.innerHTML = body;
+        assign.innerHTML = body;
         this._renderPickList();
         const q = this.$('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
         return;
@@ -1386,7 +1547,7 @@ ${missing.length ? `<div class="sec">Missing</div>${missing.map(row).join('')}` 
 ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((k) => `<div class="slot opt"><span class="st"></span><span class="txt"><div class="name">${esc(k)}</div><div class="ent">${esc(this._bindings[k])}</div></span><button class="linkbtn" data-clear="${esc(k)}">Remove</button></div>`).join('')}` : ''}
 </div>`;
       }
-      side.innerHTML = `${body}<div class="side-foot"><button class="pill" data-action="reload">Reload layout file</button><button class="pill primary" data-action="done">Done</button></div>`;
+      assign.innerHTML = `${body}<div class="side-foot"><button class="pill" data-action="reload">Reload layout file</button><button class="pill primary" data-action="done">Done</button></div>`;
     }
     _renderPickList() {
       const list = this.$('plist'); if (!list) return;
@@ -1524,7 +1685,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       const comp = path.find((n) => n.classList && n.classList.contains('comp'));
       if (comp) {
         const cid = comp.dataset.cid;
-        if (this._setup) { this._sel = cid; this._pick = null; this._sig.card = ''; this._schedule(); return this._renderSide(); }
+        if (this._setup) return this._selectPart(cid);
         const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === cid);
         const link = this._linkOf(c);
         if (link) return this._go(link, { via: true });
@@ -1606,6 +1767,7 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
+    drawingParts, partSlotIssue, filterParts, PartsList, PARTS_CSS,
     isProject, drawingsOf, waterValue, pipeOn, pipeStates, drawProps, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -38,7 +38,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null, spaceHold = null, overCanvas = false;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
-  $('styles').innerHTML = HC.junction(); // the library's shared animation CSS
+  $('styles').innerHTML = `${HC.junction()}<style>${Lib.PARTS_CSS}</style>`;
   applyGrid();
 
   function safeParse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -98,7 +98,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     surface.classList.toggle('test', view.mode === 'test');
     renderToolbar();
     renderViews();
-    if (!gesture) { renderSide(); renderIssues(); }
+    if (!gesture) { renderSide(); renderIssues(); refreshParts(); }
     if (embedded) embedded.onDraw();
     saveView();
   }
@@ -1457,6 +1457,27 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     stage.scrollTop = (pt[1] + MARGIN) * view.zoom - r.height / 2;
   }
 
+  const partsList = new Lib.PartsList($('editor-parts'), (id) => {
+    if (gesture || !ed.exists(`c:${id}`)) return;
+    setMode('edit');
+    ed.sel = [`c:${id}`];
+    reveal(ed.sel[0]);
+    schedule();
+  });
+  let partsVersion = -1, parts;
+  function getParts() {
+    if (partsVersion !== ed.version) {
+      parts = Lib.drawingParts(ed.cur, ed.prepared().v, Lib.deriveSlots(ed.doc, { drafts: true }), (c) => ed.outsideWarning(c));
+      partsVersion = ed.version;
+    }
+    return parts;
+  }
+  function refreshParts() {
+    const { states, bindings = {} } = embedded?.partsContext?.() || {};
+    const selected = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.sel[0].slice(2) : null;
+    partsList.update(getParts, states, bindings, selected);
+  }
+
   // ------------------------------------------------------------------ tabs and drawings
   let viewsKey = '';
   function renderViews() {
@@ -1725,6 +1746,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 </ul>
 <h4>Test and save</h4><ul>
 <li><b>Test</b> (${k('T')}): click pumps and valves to switch them and check the flow; gates and tiles open their tab.</li>
+<li>Open <b>Parts</b> to search the current drawing by name, type or ID. Use <b>Problems only</b> to find parts needing attention and select a row to jump to it.</li>
 <li>The badge next to Test counts validation problems; the list below the properties jumps to each.</li>
 ${save}
 </ul>
@@ -1823,7 +1845,7 @@ ${save}
     if (embedded && mod && key === 's') { ev.preventDefault(); embedded.save(); return; }
     const typing = tag === 'TEXTAREA' || ev.target.isContentEditable || (tag === 'INPUT' && !NON_TEXT_INPUTS.has(ev.target.type));
     // Space held: dragging pans (text fields keep Space; away from the drawing, so do buttons, folds and form controls).
-    if (ev.key === ' ' && !mod && !typing && (spaceHold || overCanvas || !ev.target.closest?.('button, a, summary, input, select'))) {
+    if (ev.key === ' ' && !mod && !typing && (spaceHold || overCanvas || !ev.target.closest?.('button, a, summary, input, select, .hp-parts-list'))) {
       ev.preventDefault();
       holdSpace();
       return;
@@ -1837,7 +1859,7 @@ ${save}
     else if (mod && key === 'c' && comps.length) copySel(comps);
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
-    else if (mod) handled = false;
+    else if (mod || ev.target.closest?.('.hp-parts')) handled = false;
     else if (ev.key === '?') openHelp();
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
@@ -1898,6 +1920,7 @@ ${save}
   }
   hint('Drag parts from the palette; drag from a port marker to connect.');
   return {
+    refreshParts,
     load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
     cancelGesture() {
       if (gesture) { cancelEdit(gesture); gesture = null; pointers.clear(); schedule(); }

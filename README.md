@@ -820,6 +820,13 @@ file ask first when the drawing has changes that you have not downloaded or copi
 6. **Validation**: the list under the properties shows the same errors and warnings as the
    panel, plus parts outside the drawing area, for the drawing on screen and then for the
    other drawings. Click a message to select the part or open the drawing.
+   Open **Parts** in the sidebar for the current drawing's components, grouped by type.
+   Search by name, type, or ID and use **Problems only** to show parts with errors,
+   warnings, or open required ports. Select a row to centre the drawing on that part and
+   edit its properties. In Home Assistant the list also flags unlinked required slots and
+   links to missing, unavailable, or unknown entities; unlinked optional slots and a
+   junction left open on purpose (one pipe) are not problems. **Parts** in the panel's
+   setup mode highlights the part and shows its inputs for assignment.
 7. **Export (standalone)**: *Save* (after *Open folder…*, or <kbd>Ctrl</kbd>+<kbd>S</kbd>) writes
    `panel.json` and one file per drawing back into the folder and removes the files of
    drawings you deleted; a plain layout is saved as `layout.json`. A plain layout is not

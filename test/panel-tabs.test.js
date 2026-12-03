@@ -14,8 +14,22 @@ globalThis.HTMLElement = class {
         if (!nodes.has(id)) {
           nodes.set(id, {
             hidden: true, innerHTML: '', textContent: '', value: '', style: {}, focus() {}, setSelectionRange() {},
-            getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
+            getBoundingClientRect: () => ({ left: 0, top: 0 }), querySelector: () => null,
+            scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
           });
+          if (id === 'setup-parts') {
+            const children = new Map();
+            Object.assign(nodes.get(id), {
+              classList: { add() {} }, addEventListener() {},
+              querySelector(selector) {
+                if (!children.has(selector)) children.set(selector, {
+                  value: '', innerHTML: '', checked: false, addEventListener(type, cb) { this[type] = cb; },
+                  querySelectorAll: () => [], getRootNode: () => ({}),
+                });
+                return children.get(selector);
+              },
+            });
+          }
         }
         return nodes.get(id);
       },
@@ -62,6 +76,88 @@ function open(cfg = {}, route = { prefix: '/heating', path: '' }) {
   panel._render();
   return panel;
 }
+
+test('setup Parts scopes rows to the tab, tracks live state and selects the component', () => {
+  const panel = open();
+  const section = panel.$('setup-parts'), list = section.querySelector('ul');
+  section.open = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.match(list.innerHTML, /data-part="tile_1"/);
+  assert.doesNotMatch(list.innerHTML, /data-part="pump"/);
+  const toggle = section.querySelector('input[type=checkbox]');
+  toggle.checked = true;
+  toggle.change();
+  assert.match(list.innerHTML, /No matching parts/);
+  panel.hass = { ...panel.hass, states: { ...states, 'sensor.flow': { ...states['sensor.flow'], state: 'unavailable' } } };
+  panel._render();
+  assert.match(list.innerHTML, /sensor.flow is unavailable/);
+  panel._go('central');
+  panel._render();
+  assert.match(list.innerHTML, /data-part="pump"/);
+  assert.doesNotMatch(list.innerHTML, /data-part="tile_1"/);
+  list.click({ target: { closest: () => ({ dataset: { part: 'pump' } }) } });
+  panel._render();
+  assert.match(panel.$('assign').innerHTML, /pump · pump/);
+  assert.match(panel.$('card').innerHTML, /class="outline sel" x="4" y="4"/);
+});
+
+test('setup Parts flags a slot that a pipe requires, as the setup outline does', () => {
+  const layout = project();
+  layout.drawings.plant.components.push({ id: 'shower', type: 'consumer', x: 100, y: 200, props: { kind: 'shower', flow: '$shower_flow' } });
+  layout.drawings.plant.pipes.push({ pts: [[0, 0], [10, 0]], kind: 'water', active: { $: 'shower_flow', gt: 0 } });
+  const panel = open({ layout }, { prefix: '/heating', path: '/central' });
+  const section = panel.$('setup-parts'), list = section.querySelector('ul');
+  section.open = true;
+  section.querySelector('input[type=checkbox]').checked = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.equal(panel._compStatus().shower, 'missing');
+  assert.match(list.innerHTML, /data-part="shower">(?:(?!<\/button>).)*Unlinked required slot: shower_flow\./s);
+});
+
+test('setup Parts shows the tab on screen as soon as the entity picker closes', () => {
+  const panel = open();
+  const section = panel.$('setup-parts'), list = section.querySelector('ul');
+  section.open = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.match(list.innerHTML, /data-part="tile_1"/);
+  panel._onClick({ composedPath: () => [{ dataset: { pick: 'flow' } }] });
+  assert.equal(section.hidden, true);
+  panel._go('central');
+  panel._render();
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'back' } }] });
+  assert.equal(section.hidden, false);
+  assert.match(list.innerHTML, /data-part="pump"/);
+  assert.doesNotMatch(list.innerHTML, /data-part="tile_1"/);
+});
+
+test('a part picked from Parts is scrolled into view above the narrow-screen setup sheet', (t) => {
+  const panel = open();
+  const section = panel.$('setup-parts'), list = section.querySelector('ul'), side = panel.$('side');
+  section.open = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  // Narrow screen: the sheet is fixed to the bottom and 533 px tall. Either .content or the
+  // page itself may scroll, so the reserved space must travel with the scroll request.
+  let sheet = 'fixed';
+  globalThis.getComputedStyle = (el) => ({ position: el === side ? sheet : 'static' });
+  t.after(() => { delete globalThis.getComputedStyle; });
+  side.getBoundingClientRect = () => ({ left: 0, top: 327, height: 533 });
+  const scrolls = [];
+  panel.$('card').querySelector = (selector) => selector !== '.outline.sel' ? null : {
+    style: {}, scrollIntoView(opts) { scrolls.push({ marginBottom: this.style.scrollMarginBottom, ...opts }); },
+  };
+  const pick = (part) => { list.click({ target: { closest: () => ({ dataset: { part } }) } }); panel._render(); };
+  pick('tile_1');
+  assert.deepEqual(scrolls, [{ marginBottom: '533px', block: 'center', inline: 'center' }]);
+  panel._render();
+  assert.equal(scrolls.length, 1, 'only picking from the list scrolls');
+  sheet = 'static'; // wide screen: the side panel sits beside the drawing
+  pick('tile_1');
+  assert.deepEqual(scrolls[1], { marginBottom: undefined, block: 'center', inline: 'center' });
+});
 
 test('a project shows a tab bar; the address picks the tab, the home tab is the default', () => {
   let panel = open();
@@ -254,11 +350,11 @@ test('setup mode and the settings window say when panel.json hides the layout fi
 test('setup mode: one slot list for all tabs; a slot names the drawings that use it', () => {
   const panel = open();
   panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
-  assert.match(panel.$('side').innerHTML, /data-pick="pressure"/, 'slots of other tabs are listed too');
+  assert.match(panel.$('assign').innerHTML, /data-pick="pressure"/, 'slots of other tabs are listed too');
   assert.equal(panel._usedBy(panel._slots.get('pump')), 'Used by Overview: tile_1; Plant: pump');
   panel._onClick({ composedPath: () => [comp('tile_1')] });
   assert.equal(panel._cur.id, 'home', 'in setup mode a tile selects instead of navigating');
-  assert.match(panel.$('side').innerHTML, /tile_1 · tile/);
+  assert.match(panel.$('assign').innerHTML, /tile_1 · tile/);
 });
 
 test('the live panel draws a nozzle at every connected tank port, inline and named alike', () => {
