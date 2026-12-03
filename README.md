@@ -274,6 +274,26 @@ Colours are `#hex`, `rgb()`/`rgba()`, `hsl()`/`hsla()` or a CSS colour name; `no
 only for `bg` and `frame`. The designer rejects any other colour value. Without `w` the box
 fits the text. In the panel a text is not clickable unless it has a `more` slot.
 
+**Part labels.** Pumps, valves (`valve3`, `mixer`, `valve2`, `valve`, `anglevalve`,
+`checkvalve`), water meters, radiators, solar collectors, heat pumps, PV panels and taps
+can show a name of their own next to the symbol. Parts that already draw a name (tank,
+boiler, heat exchanger, gauge, vessel, filter, consumer, water source, housing) keep it.
+
+```jsonc
+"props": {
+  "label": "Bathroom",        // the text; empty or absent = no label
+  "labelPos": "above",        // below (default) | above | left | right
+  "labelAt": [0, -80]         // optional: label centre relative to the symbol centre; wins over labelPos
+}
+```
+
+The label is always upright. `labelPos` and `labelAt` are geometry, never bindings. In
+the designer, select the part and drag its label to place it freely (it snaps to the grid
+with *Snap* on and stores `labelAt`); choosing a *Label position* puts it back on that side.
+A dragged label turns and mirrors with its part, so it keeps its place beside the same
+side of the symbol. In the panel, clicking the label works like clicking the part, and its
+value popover uses the label as its title.
+
 **Bindings in `props`, `t` and `active`:**
 
 | Form | Result |
@@ -367,6 +387,21 @@ Both components accept `actuator: "manual"` (lever or handwheel; the default), `
 (the **M** box, preselected for the Control valve preset), or `"diaphragm"` (dome).
 The actuator is a drawing option, not a control command. The zone valve (`valve2`) uses
 its existing `motor` switch; the check valve (`checkvalve`, Rückschlagventil) has no motor.
+
+The zone valve's **Type** reads *Zone/shut-off valve (default)* and also lists ball,
+globe/plug, diaphragm and control. Picking one of those turns the part into a `valve` of
+that type: the id, `open` binding (now `position`), `color`, rotation, motor (`motor` becomes
+`actuator: "motor"` or `"manual"`) and motor side stay, and so do the pipe ends. A
+left-pointing valve is mirrored rather than turned, so its origin moves 20 px to keep the
+ports in place. A `valve` with a manual or motor actuator lists *Zone/shut-off valve* and
+converts back the same way. Both conversions are a single undo step. Drawings are unchanged
+until you change the type.
+
+The zone valve reads `open` like a valve's `position` (see below), so a converted binding
+keeps its meaning: it is open above 0 % (`on`, `open`, `true` or a number up to 100) and
+closed at `off`, `closed`, `false`, 0, or an unknown state such as `opening` without a
+`current_position`. A zone valve without `open` is drawn open; converted to a `valve`, it gets
+`"position": "open"`.
 
 Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
 The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
@@ -615,6 +650,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
      turn or a second mirror puts the part back where it was. Existing drawings are not
      realigned on load; move a part on its own to align it, or turn *Snap* off to keep a free
      position.
+     Give a pump, valve, meter, radiator, collector, heat pump, PV panel or tap a *label*
+     in its properties and pick a *Label position*, or drag the label of the selected part
+     to place it freely.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
    - Connect by dragging from a port marker to another port. Connected and free ports stay

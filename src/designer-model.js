@@ -162,8 +162,8 @@
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
-    valve2: [['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
-    valve: [['type', 'enum', HC.VALVE_TYPES], ...VALVE_FIELDS],
+    valve2: [['type', 'valveType'], ['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
+    valve: [['type', 'valveType'], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
     watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
@@ -215,6 +215,52 @@
     }
     return s;
   }
+  // ------------------------------------------------------------------ zone valve <-> valve
+  /**
+   * The Type field of a zone valve (valve2) and an inline valve (valve) offers the zone/shut-off
+   * valve plus the valve family. Picking another family converts the part (see Editor.setValveType).
+   */
+  const ZONE_VALVE = 'zone';
+  const VALVE_TYPE_LABELS = { zone: 'Zone/shut-off valve', ball: 'ball', globe: 'globe/plug', diaphragm: 'diaphragm', control: 'control' };
+  /** Motor side of a motorised part, re-expressed for its new type (unset = that type's default). */
+  function carryMotorSide(fromType, toType, props, next) {
+    const from = HC.motorSides(fromType, props), to = HC.motorSides(toType, next);
+    const side = from.includes(props.motorSide) ? props.motorSide : from[0];
+    if (side !== to[0] && to.includes(side)) next.motorSide = side;
+  }
+  /** Props of a valve converted from zone valve props, as `type`. open becomes position (unset: open). */
+  function zoneToValveProps(props, type) {
+    const { open = 'open', motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
+    const motorised = motor !== false;
+    const next = { type, actuator: motorised ? 'motor' : 'manual', position: open };
+    if (color !== undefined) next.color = color;
+    if (dir !== undefined) next.dir = dir;
+    if (motorised) carryMotorSide('valve2', 'valve', { dir, motorSide }, next);
+    return { ...next, ...rest };
+  }
+  /**
+   * Props of a zone valve converted from valve props; null when the zone valve cannot show
+   * them (a diaphragm actuator or an actuator the designer does not know).
+   */
+  function valveToZoneProps(props) {
+    const { type, actuator = 'manual', position, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
+    if (actuator !== 'manual' && actuator !== 'motor') return null;
+    const next = {};
+    if (position !== undefined) next.open = position;
+    if (color !== undefined) next.color = color;
+    if (actuator === 'manual') next.motor = false;
+    if (dir !== undefined) next.dir = dir;
+    if (actuator === 'motor') carryMotorSide('valve', 'valve2', { dir, motorSide }, next);
+    return { ...next, ...rest };
+  }
+  /** Type field of c: { opts, def, value, labels } for the enum select, or null for other parts. */
+  function valveTypeField(c) {
+    if (!c || (c.type !== 'valve2' && c.type !== 'valve')) return null;
+    if (c.type === 'valve2') return { opts: [ZONE_VALVE, ...HC.VALVE_TYPES], def: ZONE_VALVE, value: undefined, labels: VALVE_TYPE_LABELS };
+    const zone = valveToZoneProps(c.props) ? [ZONE_VALVE] : [];
+    return { opts: [...HC.VALVE_TYPES, ...zone], def: HC.VALVE_TYPES[0], value: c.props?.type, labels: VALVE_TYPE_LABELS };
+  }
+
   /** Fields of one tile row (props.rows[i]). */
   const ROW_FIELDS = [['label', 'text'], ['value', 'bind'], ['unit', 'text']];
   const COIL_FIELDS = [['side', 'enum', ['left', 'right']], ['y', 'num'], ['turns', 'num'], ['pitch', 'num'], ['t', 'bind'], ['active', 'bind']];
@@ -242,6 +288,34 @@
       sizeCache.set(key, size);
     }
     return size;
+  }
+
+  /**
+   * The part's own label (see HC.partLabel), or null. props: the props it is drawn with
+   * (bindings resolved, e.g. with test values); default the raw props.
+   */
+  function partLabel(c, props) {
+    if (!isObj(c) || !HC.LABEL_TYPES.includes(c.type)) return null;
+    const [w, h] = symbolSize(c);
+    return HC.partLabel(c, isObj(props) ? props : isObj(c.props) ? c.props : {}, w, h);
+  }
+
+  /**
+   * Keep a dragged label (labelAt) in place relative to the symbol when its pose changes
+   * (dir, mirror): the offset goes back into the part's own frame under the old pose and
+   * out again under the new one, so it stays beside the same side of the symbol. The text
+   * itself stays upright. Named sides (labelPos) stay where they are.
+   */
+  function turnLabel(c, before, after) {
+    const at = c.props?.labelAt;
+    if (!Array.isArray(at) || !isNum(at[0]) || !isNum(at[1])) return;
+    if (before.turns === after.turns && before.mirror === after.mirror) return;
+    let [dx, dy] = at;
+    for (let k = 0; k < before.turns; k++) [dx, dy] = [dy, -dx];
+    if (before.mirror) dx = -dx;
+    if (after.mirror) dx = -dx;
+    for (let k = 0; k < after.turns; k++) [dx, dy] = [-dy, dx];
+    c.props.labelAt = [dx + 0, dy + 0];
   }
 
   /** Bounding box in drawing coordinates. Junctions are anchored at their centre. */
@@ -1498,6 +1572,77 @@
       return true;
     }
 
+    /**
+     * Move the label of part id so its centre sits at point (drawing coordinates), snapped to
+     * the grid unless snap is false. Stores labelAt (relative to the symbol centre) and drops
+     * labelPos. Returns the stored offset, or null when the part has no label.
+     */
+    moveLabel(id, point, { snap = true } = {}) {
+      const c = this.component(id);
+      if (!partLabel(c)) return null;
+      const [w, h] = symbolSize(c);
+      const r = (v) => Math.round(v * 100) / 100;
+      const [x, y] = snap ? point.map((v) => this.snap(v)) : point;
+      const at = [r(x - c.x - w / 2), r(y - c.y - h / 2)];
+      this.edit(() => {
+        c.props.labelAt = at;
+        delete c.props.labelPos;
+      });
+      return at;
+    }
+
+    /** Put the label of part id on a named side (undefined = the default, below); drops a dragged position. */
+    setLabelPos(id, side) {
+      const c = this.component(id);
+      if (!c) return;
+      this.edit(() => {
+        if (!isObj(c.props)) c.props = {};
+        if (side === undefined) delete c.props.labelPos; else c.props.labelPos = side;
+        delete c.props.labelAt;
+      });
+    }
+
+    /**
+     * Change the Type of a zone valve or inline valve. Another valve family turns a zone valve
+     * into a `valve` (open -> position, motor -> actuator); zone turns a valve back when
+     * valveTypeField offers it. The id, bindings, rotation and motor side stay; the part moves
+     * only when its ports would (a left-pointing valve mirrors instead of turning), so every
+     * pipe end stays where it is. One undo step. Returns false when nothing could change.
+     */
+    setValveType(id, value) {
+      const c = this.component(id);
+      if (!c || (c.type !== 'valve2' && c.type !== 'valve')) return false;
+      const zone = value === undefined ? c.type === 'valve2' : value === ZONE_VALVE;
+      if (c.type === 'valve' && !zone) { this.setProp(id, 'type', value); return true; }
+      if (c.type === 'valve2' && zone) return true;
+      if (!zone && !HC.VALVE_TYPES.includes(value)) return false;
+      const props = zone ? valveToZoneProps(c.props) : zoneToValveProps(c.props, value);
+      if (!props) return false;
+      this.edit(() => {
+        const next = { ...c, type: zone ? 'valve2' : 'valve', props };
+        const native = (part) => new Map(HC.portNames(part).map((n) => [n, HC.resolvePort({ ...part, portAnchors: undefined }, n)]));
+        const before = native(c), after = native(next);
+        const shifts = [...before].map(([n, p]) => p && after.get(n) && [p.point[0] - after.get(n).point[0], p.point[1] - after.get(n).point[1]]);
+        const [dx, dy] = shifts.length && shifts.every((d) => d && d[0] === shifts[0][0] && d[1] === shifts[0][1]) ? shifts[0] : [0, 0];
+        if (isObj(c.portAnchors)) {
+          // Keep each fitted pipe end where it was: re-key it by the new native port.
+          const anchors = {};
+          for (const [n, p] of before) {
+            const a = p && c.portAnchors[HC.portKey({ point: [p.point[0] - c.x, p.point[1] - c.y], dir: p.dir })];
+            const q = after.get(n);
+            if (!Array.isArray(a) || !q) continue;
+            const local = [q.point[0] - c.x, q.point[1] - c.y], fitted = [a[0] - dx, a[1] - dy];
+            if (fitted[0] !== local[0] || fitted[1] !== local[1]) anchors[HC.portKey({ point: local, dir: q.dir })] = fitted;
+          }
+          if (Object.keys(anchors).length) c.portAnchors = anchors; else delete c.portAnchors;
+        }
+        c.type = next.type;
+        c.props = props;
+        if (isNum(c.x) && isNum(c.y)) { c.x += dx; c.y += dy; }
+      });
+      return true;
+    }
+
     /** Set a prop by path (array or dotted string); undefined deletes it. */
     setProp(id, path, value) {
       const c = this.component(id);
@@ -1521,8 +1666,10 @@
         const last = keys.at(-1);
         const changed = o[last] !== value;
         const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
+        const pose = portShape && changed ? HC.labelPose(c.type, c.props) : null;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
+        if (pose) turnLabel(c, pose, HC.labelPose(c.type, c.props));
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
@@ -2165,9 +2312,9 @@
   }
 
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
+    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, partLabel, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
-    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
+    TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, valveTypeField, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, defaultSensorStyle, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -152,6 +152,11 @@
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if (HC.LABEL_TYPES.includes(c.type) && isObj(c.props)) {
+        const { labelPos, labelAt } = c.props;
+        if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
+        if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
+      }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
         if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
@@ -307,8 +312,8 @@
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
-  /** Tank ports and corner radius are static, as are all props of a text symbol. */
-  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text';
+  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -1175,15 +1180,17 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c, refs = HC.pipeRefs(this._drawing.pipes)) {
       const p = resolveProps(c, (key) => this._val(key));
+      let percentage = false;
+      const position = (raw) => resolveBinding(raw, (key) => {
+        const id = this._bindings[key], st = this._state(key);
+        percentage ||= hasPositionPercent(id, st);
+        return valveEntityPosition(id, st);
+      });
       if (HC.isPositionValve(c.type)) {
-        let percentage = false;
-        p.position = resolveBinding(c.props?.position, (key) => {
-          const id = this._bindings[key], st = this._state(key);
-          percentage ||= hasPositionPercent(id, st);
-          return valveEntityPosition(id, st);
-        });
+        p.position = position(c.props?.position);
         p.positionMissing = percentage && HC.valvePosition(p.position) === null;
       }
+      if (c.type === 'valve2' && c.props?.open !== undefined) p.open = position(c.props.open);
       p.connected = [...(refs.get(c.id) || [])];
       if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
@@ -1234,7 +1241,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
             const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y);
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, p, w, h);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
@@ -1363,7 +1370,9 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       const pop = this.$('pop'), content = this.$('content');
       const slots = [...this._slots.values()].filter((s) => s.owners.has(this._own(compId)) || s.key === compId);
       const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === compId);
-      const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
+      const shown = c && HC.LABEL_TYPES.includes(c.type) && isObj(c.props) ? this._r(c.props.label) : null;
+      const own = shown != null && typeof shown !== 'object' && String(shown).trim();
+      const title = c ? (c.label || own || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       if (c?.type === 'meter') {
         pop.innerHTML = `<h4>${esc(title)}</h4><div class="meter-rows"></div><div class="meter-history"></div>`;
         const open = this._openMeter = { component: c, rows: pop.querySelector('.meter-rows') };

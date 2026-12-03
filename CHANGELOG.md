@@ -9,9 +9,25 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 - Storage tanks have an optional corner radius, including square corners. Existing drawings
   keep their outline by default; connections and readings follow the adjusted shape.
+- Part labels: pumps, valves, water meters, radiators, solar collectors, heat pumps, PV
+  panels and taps take an optional `label`. Place it `below` (default), `above`, `left` or
+  `right` of the symbol with `labelPos`, or select the part in the designer and drag its
+  label anywhere (`labelAt`, snapped to the grid). A dragged label turns and mirrors with
+  its part; the text stays upright. Both designers edit it, and the panel draws it and
+  titles the part's value popover with it. Existing drawings look the same.
+- Designer: the zone valve has a **Type** field. *Zone/shut-off valve* is the default; choose
+  ball, globe/plug, diaphragm or control to turn it into that valve, keeping its id, binding
+  (`open` becomes `position`), rotation, motor side and pipe connections. A manual or
+  motorised valve converts back to a zone valve the same way. Each change is one undo step,
+  in the standalone designer and in the editor in Home Assistant.
 
 ### Changed
 
+- The zone valve reads `open` like a valve position, so a binding keeps its meaning when the
+  type changes: `closed`, `off`, 0 and unknown states (such as `opening` without a
+  `current_position`) draw it closed, and HA `valve` entities use `current_position` when
+  reported. Before, any text, including `closed`, drew it open. A zone valve without `open`
+  still draws open.
 - Both designers manage named and legacy tank nozzles in the *Ports* list. Adding a nozzle
   uses a free grid position. Removing a connected nozzle, coil or heating rod asks before
   removing its pipes in the same undoable edit.
