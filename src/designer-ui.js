@@ -285,10 +285,14 @@ window.HPDesignerUI = { mount(root, embedded) {
     }).join('');
   }
 
+  /** The label of part c as the canvas draws it (bindings resolved with the test values), or null. */
+  function shownLabel(c) {
+    return c && HC.LABEL_TYPES.includes(c.type) ? D.partLabel(c, Lib.resolveProps(c, (k) => test.val(k))) : null;
+  }
   /** Drag area over the label of the one selected part: drag to place the label. */
   function labelHandle() {
     const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
-    const l = D.partLabel(c);
+    const l = shownLabel(c);
     if (!l) return '';
     const { x, y, w, h } = l.box, pad = px(3);
     return `<rect data-h="label" data-k="${esc(c.id)}" class="h-label${gesture?.type === 'label' ? ' on' : ''}" x="${x - pad}" y="${y - pad}" width="${w + 2 * pad}" height="${h + 2 * pad}" rx="${px(4)}" stroke-width="${px(1.2)}"><title>Drag to place the label</title></rect>`;
@@ -435,7 +439,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     if (handle?.dataset.h === 'label' && !ev.shiftKey) {
-      const l = D.partLabel(ed.component(handle.dataset.k));
+      const l = shownLabel(ed.component(handle.dataset.k));
       if (!l) return;
       gesture = { type: 'label', id: handle.dataset.k, at: [l.x, l.y], start: p, started: false };
       return;

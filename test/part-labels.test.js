@@ -127,6 +127,39 @@ test('a dragged label turns and mirrors with the part; named sides and the text 
   assert.equal(named.component('p').props.labelAt, undefined);
 });
 
+test('a dragged label follows the pose the symbol really draws, e.g. a straight valve mirrored to the left', () => {
+  const ed = new D.Editor(layout({ id: 'v', type: 'valve', x: 100, y: 100, props: { type: 'ball', label: 'V1', labelAt: [20, -60] } }));
+  const at = () => ed.component('v').props.labelAt;
+  // Left is a mirror of right (the handle stays on top), so the label stays above, mirrored across.
+  ed.setProp('v', 'dir', 'left');
+  assert.deepEqual(HC.labelPose('valve', ed.component('v').props), { turns: 0, mirror: true });
+  assert.deepEqual(at(), [-20, -60]);
+  // Down is a real quarter turn from right: back to the own frame, then turned.
+  ed.setProp('v', 'dir', 'down');
+  assert.deepEqual(at(), [60, 20]);
+  ed.setProp('v', 'dir', 'right');
+  assert.deepEqual(at(), [20, -60]);
+  // A full rotation through every pose returns the label to where it was.
+  for (let k = 0; k < 4; k++) ed.rotate('v');
+  assert.deepEqual(at(), [20, -60]);
+  // An angle valve turns at left like every other part.
+  assert.deepEqual(HC.labelPose('anglevalve', { dir: 'left' }), { turns: 2, mirror: false });
+});
+
+test('a bound label is measured and titled with its value, not the binding', () => {
+  const c = radiator({ label: '$room' });
+  assert.equal(D.partLabel(c, Lib.resolveProps(c, (k) => (k === 'room' ? 'Kitchen' : null))).text, 'Kitchen');
+  assert.equal(D.partLabel(c, Lib.resolveProps(c, () => null)), null, 'no value: no label to drag');
+  const panel = new HeatingPanel();
+  panel.hass = { states: { 'sensor.room': { entity_id: 'sensor.room', state: 'Kitchen', attributes: {} } } };
+  panel._setCfg({ layout: layout(c), bindings: { room: 'sensor.room' } });
+  panel._render();
+  assert.match(panel.$('card').innerHTML, /data-part-label[^>]*>Kitchen<\/text>/);
+  panel.$('content').getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 });
+  panel._showPop('rad', { clientX: 10, clientY: 10 });
+  assert.match(panel.$('pop').innerHTML, /<h4>Kitchen<\/h4>/);
+});
+
 test('existing drawings keep their look: no label props, no label', () => {
   const demo = require('../src/demo-project.json');
   for (const d of Object.values(demo.drawings)) {

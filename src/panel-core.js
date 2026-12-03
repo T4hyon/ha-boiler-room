@@ -1368,7 +1368,8 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       const pop = this.$('pop'), content = this.$('content');
       const slots = [...this._slots.values()].filter((s) => s.owners.has(this._own(compId)) || s.key === compId);
       const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === compId);
-      const own = c && HC.LABEL_TYPES.includes(c.type) && isObj(c.props) && typeof c.props.label === 'string' && c.props.label.trim();
+      const shown = c && HC.LABEL_TYPES.includes(c.type) && isObj(c.props) ? this._r(c.props.label) : null;
+      const own = shown != null && typeof shown !== 'object' && String(shown).trim();
       const title = c ? (c.label || own || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       if (c?.type === 'meter') {
         pop.innerHTML = `<h4>${esc(title)}</h4><div class="meter-rows"></div><div class="meter-history"></div>`;

@@ -1362,6 +1362,19 @@ ${rowSvg}`);
     }
     return { text, x, y, anchor, box: { x: x - tw / 2, y: y - th / 2, w: tw, h: th } };
   }
+  /**
+   * How a label-carrying part is posed in the drawing: { turns, mirror } (clockwise quarter
+   * turns after reflecting its own frame). A straight valve pointing left is a mirrored
+   * right-pointing one, as the symbol draws it (see valveOrientation).
+   */
+  function labelPose(type, props) {
+    const p = props && typeof props === 'object' ? props : {};
+    if (type === 'tap') return { turns: 0, mirror: p.mirror === true };
+    if (type === 'valve' && p.dir === 'left') return { turns: 0, mirror: true };
+    if (['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter'].includes(type)) return { turns: pumpTurns(p.dir), mirror: false };
+    if (type === 'valve3' || type === 'mixer') return { turns: pumpTurns(p.dir), mirror: p.mirror === true };
+    return { turns: 0, mirror: false };
+  }
   /** SVG text of a part label (see partLabel), or '' when there is none. */
   function partLabelSvg(c, props, w, h) {
     const l = partLabel(c, props, w, h);
@@ -1740,7 +1753,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
-    LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg,
+    LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

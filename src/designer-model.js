@@ -244,29 +244,31 @@
     return size;
   }
 
-  /** The part's own label as drawn with no values (see HC.partLabel), or null. */
-  function partLabel(c) {
+  /**
+   * The part's own label (see HC.partLabel), or null. props: the props it is drawn with
+   * (bindings resolved, e.g. with test values); default the raw props.
+   */
+  function partLabel(c, props) {
     if (!isObj(c) || !HC.LABEL_TYPES.includes(c.type)) return null;
     const [w, h] = symbolSize(c);
-    return HC.partLabel(c, isObj(c.props) ? c.props : {}, w, h);
+    return HC.partLabel(c, isObj(props) ? props : isObj(c.props) ? c.props : {}, w, h);
   }
 
-  const LABEL_DIRS = ['right', 'down', 'left', 'up'];
   /**
-   * Keep a dragged label (labelAt) in place relative to the part when its dir or mirror
-   * changes: a quarter turn per dir step, clockwise; mirror reflects across the part's axis.
-   * The text itself stays upright. Named sides (labelPos) stay where they are.
+   * Keep a dragged label (labelAt) in place relative to the symbol when its pose changes
+   * (dir, mirror): the offset goes back into the part's own frame under the old pose and
+   * out again under the new one, so it stays beside the same side of the symbol. The text
+   * itself stays upright. Named sides (labelPos) stay where they are.
    */
-  function turnLabel(c, key, before, after) {
+  function turnLabel(c, before, after) {
     const at = c.props?.labelAt;
     if (!Array.isArray(at) || !isNum(at[0]) || !isNum(at[1])) return;
+    if (before.turns === after.turns && before.mirror === after.mirror) return;
     let [dx, dy] = at;
-    if (key === 'dir') {
-      const turns = (Math.max(0, LABEL_DIRS.indexOf(after)) - Math.max(0, LABEL_DIRS.indexOf(before)) + 4) % 4;
-      for (let k = 0; k < turns; k++) [dx, dy] = [-dy, dx];
-    } else if (!!before !== !!after) {
-      if (['down', 'up'].includes(c.props.dir)) dy = -dy; else dx = -dx;
-    } else return;
+    for (let k = 0; k < before.turns; k++) [dx, dy] = [dy, -dx];
+    if (before.mirror) dx = -dx;
+    if (after.mirror) dx = -dx;
+    for (let k = 0; k < after.turns; k++) [dx, dy] = [-dy, dx];
     c.props.labelAt = [dx + 0, dy + 0];
   }
 
@@ -1564,9 +1566,10 @@
         const last = keys.at(-1);
         const changed = o[last] !== value;
         const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
-        if (portShape && changed && (key === 'dir' || key === 'mirror')) turnLabel(c, key, o[key], value);
+        const pose = portShape && changed ? HC.labelPose(c.type, c.props) : null;
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
+        if (pose) turnLabel(c, pose, HC.labelPose(c.type, c.props));
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
           if (this.grid > 1) this.alignComponent(c, c.x, c.y, { refit: true });
           else delete c.portAnchors;
