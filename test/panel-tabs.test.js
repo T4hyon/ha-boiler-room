@@ -102,6 +102,23 @@ test('setup Parts scopes rows to the tab, tracks live state and selects the comp
   assert.match(panel.$('card').innerHTML, /class="outline sel" x="4" y="4"/);
 });
 
+test('setup Parts shows the tab on screen as soon as the entity picker closes', () => {
+  const panel = open();
+  const section = panel.$('setup-parts'), list = section.querySelector('ul');
+  section.open = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.match(list.innerHTML, /data-part="tile_1"/);
+  panel._onClick({ composedPath: () => [{ dataset: { pick: 'flow' } }] });
+  assert.equal(section.hidden, true);
+  panel._go('central');
+  panel._render();
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'back' } }] });
+  assert.equal(section.hidden, false);
+  assert.match(list.innerHTML, /data-part="pump"/);
+  assert.doesNotMatch(list.innerHTML, /data-part="tile_1"/);
+});
+
 test('a project shows a tab bar; the address picks the tab, the home tab is the default', () => {
   let panel = open();
   assert.equal(panel._cur.id, 'home');

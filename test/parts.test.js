@@ -30,7 +30,7 @@ test('component and adjacent pipe diagnostics retain their severity and attribut
   const layout = drawing([
     part('gate', 'gate', { tab: 'missing' }), part('p', 'pump', { labelPos: 'somewhere' }),
     part('tee', 'junction', {}, 240), part('q', 'pump', {}, 300),
-    part('q', 'pump', { label: 'Duplicate' }, 400), part('bad', 'invented'),
+    part('q', 'pump', { label: 'Duplicate' }, 400), part('bad', 'invented'), part('lone', 'junction', {}, 500),
   ], [{ from: 'p.out', to: 'tee.port' }, { from: 'q.in', to: 'p.typo' }, { from: 'gate.port' }]);
   const parts = inventory(layout), at = (i) => parts.find((p) => p.i === i);
   assert.match(issueText(at(0)), /unknown target tab.*\n.*open end: missing "to"/);
@@ -39,7 +39,9 @@ test('component and adjacent pipe diagnostics retain their severity and attribut
   assert.match(issueText(at(1)), /unknown port "p.typo"/);
   assert.match(issueText(at(1)), /port "p.in": open end/);
   assert.doesNotMatch(issueText(at(1)), /"p.out": open end/);
-  assert.match(issueText(at(2)), /junction "tee": open end/);
+  assert.deepEqual(at(2).issues, [], 'a junction with one pipe is a deliberate open end');
+  assert.deepEqual(at(6).issues.map((m) => m.level), ['error']);
+  assert.match(issueText(at(6)), /junction "lone": open end/);
   assert.match(issueText(at(3)), /unknown port "p.typo"/);
   assert.match(issueText(at(4)), /duplicate id/);
   assert.equal(at(4).target, null);
@@ -55,22 +57,24 @@ test('absolute pipes satisfy fixed ports; unconnected optional ports are ignored
   assert.deepEqual(inventory(drawing([h], pipes))[0].issues, []);
 });
 
-test('only HA state context produces entity problems, including optional and more slots', () => {
+test('only HA state context produces entity problems: bad links and unlinked required slots', () => {
   const parts = inventory(drawing([
     { ...part('tile', 'tile', { tab: 'main', title: 'Water', rows: [{ value: { avg: ['$temp', { $: 'stale' }] } }, { value: '$absent' }, { value: '$live' }], status: '$status' }), more: 'details' },
     { ...part('text', 'text', { text: 'Readout' }), more: 'live' },
+    { ...part('note', 'text', { text: 'Note' }), more: 'extra' },
   ]));
   const bindings = { stale: 'sensor.stale', absent: 'sensor.absent', status: 'binary_sensor.status', live: 'sensor.live' };
   const states = { 'sensor.stale': { state: 'unknown' }, 'binary_sensor.status': { state: 'unavailable' }, 'sensor.live': { state: '12' } };
   assert.doesNotMatch(issueText(filterParts(parts, 'tile', false)[0]), /slot|sensor/);
   const matches = filterParts(parts, 'tile', true, (s) => partSlotIssue(s, bindings[s.key], states));
-  assert.match(issueText(matches[0]), /Unlinked slot: temp\./);
-  assert.match(issueText(matches[0]), /Unlinked slot: details \(optional\)\./);
+  assert.match(issueText(matches[0]), /Unlinked required slot: temp\./);
+  assert.doesNotMatch(issueText(matches[0]), /details/, 'an unlinked optional slot is not a problem');
   assert.match(issueText(matches[0]), /sensor.stale is unknown/);
   assert.match(issueText(matches[0]), /sensor.absent is not found/);
   assert.match(issueText(matches[0]), /binary_sensor.status is unavailable/);
   assert.doesNotMatch(issueText(matches[0]), /sensor.live/);
   assert.deepEqual(filterParts(parts, 'Readout', true, (s) => partSlotIssue(s, bindings[s.key], states)), []);
+  assert.deepEqual(filterParts(parts, 'Note', true, (s) => partSlotIssue(s, bindings[s.key], states)), []);
 });
 
 test('editor inventory follows tab and draft changes and includes out-of-bounds warnings', () => {

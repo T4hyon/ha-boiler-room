@@ -254,11 +254,8 @@
     for (const { c, name, count, dirs } of ends.values()) {
       const index = indexes.get(c.id);
       if (c.type === 'junction') {
-        const text = `junction "${c.id}": open end; connect at least two pipe ends.`;
-        if (count === 1 && dirs.length === 1) {
-          openEnds[c.id] = OPPOSITE[dirs[0]];
-          notePart(index, 'warning', text); // Deliberate stubs are allowed; note them in Parts only.
-        } else if (count < 2) report(index, 'error', text);
+        if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
+        else if (count < 2) report(index, 'error', `junction "${c.id}": open end; connect at least two pipe ends.`);
       } else if (!count) report(index, 'warning', `port "${c.id}.${name}": open end; no pipe is connected.`);
     }
     return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds, partIssues };
@@ -655,7 +652,7 @@
 
   function partSlotIssue(slot, entity, states) {
     if (!states) return null; // No Home Assistant context (standalone designer).
-    if (!entity) return { level: 'warning', text: `Unlinked slot: ${slot.key}${slot.optional ? ' (optional)' : ''}.` };
+    if (!entity) return slot.optional ? null : { level: 'warning', text: `Unlinked required slot: ${slot.key}.` };
     const state = Object.hasOwn(states, entity) ? states[entity]?.state : undefined;
     const reason = state === undefined ? 'not found in Home Assistant' : ['unknown', 'unavailable'].includes(state) ? state : null;
     return reason ? { level: 'warning', text: `${slot.key}: ${entity} is ${reason}.` } : null;
@@ -854,8 +851,9 @@ aside[hidden],#setup-parts[hidden]{display:none}
 .side-foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
 .empty{padding:20px 12px;opacity:.6;font-size:13px}
 @media(max-width:870px){
- .body{flex-direction:column}
- aside{width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0}
+ aside{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.5);overflow-y:auto}
+ #setup-parts .hp-parts-list{max-height:16vh}
+ .body:has(>aside:not([hidden])) .content{padding-bottom:62vh;scroll-padding-bottom:62vh}
 }`;
 
   // ---------------------------------------------------------------- panel
@@ -1133,7 +1131,7 @@ aside[hidden],#setup-parts[hidden]{display:none}
       this._renderBanner();
       if (this._layoutOk && this._drawing) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; this._sig.card = this._sig.chips = ''; }
       this._renderNote();
-      if (this._setup && this._layoutOk && !this._pick) this._parts.update(this._cur?.getParts || noParts, this._hass.states, this._bindings, this._sel);
+      if (this._setup && this._layoutOk) this._parts.update(this._cur?.getParts || noParts, this._hass.states, this._bindings, this._sel);
       if (this._revealPart) {
         this._revealPart = false;
         this.$('card').querySelector('.outline.sel')?.scrollIntoView({ block: 'center', inline: 'center' });

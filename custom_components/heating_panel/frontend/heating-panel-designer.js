@@ -4265,7 +4265,7 @@ ${save}
     else if (mod && key === 'c' && comps.length) copySel(comps);
     else if (mod && key === 'v' && clipboard) { setMode('edit'); pasteClip(); }
     else if (mod && key === 'a') ed.sel = ed.components.filter(isObj).map((c) => `c:${c.id}`);
-    else if (mod) handled = false;
+    else if (mod || ev.target.closest?.('.hp-parts')) handled = false;
     else if (ev.key === '?') openHelp();
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
