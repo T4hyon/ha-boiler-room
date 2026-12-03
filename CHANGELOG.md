@@ -7,6 +7,8 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- Storage tanks have an optional corner radius, including square corners. Existing drawings
+  keep their outline by default; connections and readings follow the adjusted shape.
 - Part labels: pumps, valves, water meters, radiators, solar collectors, heat pumps, PV
   panels and taps take an optional `label`. Place it `below` (default), `above`, `left` or
   `right` of the symbol with `labelPos`, or select the part in the designer and drag its
@@ -38,6 +40,9 @@ All notable changes to Heating Panel are documented here. The format is based on
   `current_position`) draw it closed, and HA `valve` entities use `current_position` when
   reported. Before, any text, including `closed`, drew it open. A zone valve without `open`
   still draws open.
+- Both designers manage named and legacy tank nozzles in the *Ports* list. Adding a nozzle
+  uses a free grid position. Removing a connected nozzle, coil or heating rod asks before
+  removing its pipes in the same undoable edit.
 - A junction with exactly one pipe is no longer an error: it is an open end. A junction with
   no pipe is still an error.
 - Fresh-water station and tap stubs attached to a cold-water (`water`) pipe take the water

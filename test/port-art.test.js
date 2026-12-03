@@ -17,7 +17,10 @@ const VARIANTS = {
   radiator: ['same', 'opposite'].flatMap((connect) => ['left', 'right'].map((side) => ({ connect, side }))),
   heatpump: [{}],
   pv: [{}],
-  tank: [{ coils: [{ y: 0.53 }, { y: 0.21, side: 'right' }], ports: { a: { side: 'left', at: 0.33 }, b: { side: 'top', at: 0.47 }, c: { side: 'right', at: 0.9 } } }],
+  tank: [undefined, 0, 60].map((cornerRadius) => ({
+    cornerRadius, coils: [{ y: 0.53 }, { y: cornerRadius ? 0.08 : 0.21, side: 'right' }],
+    ports: { a: { side: 'left', at: 0.33 }, b: { side: 'top', at: 0.47 }, c: { side: 'right', at: 0.9 } },
+  })),
 };
 
 /** End points of the absolute-coordinate paths in an artwork. */

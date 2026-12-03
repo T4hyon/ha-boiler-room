@@ -12,10 +12,12 @@ _spec.loader.exec_module(transfer)
 
 
 class UsedSlotsTest(unittest.TestCase):
-    def test_text_props_are_static_like_tank_ports(self):
+    def test_text_props_and_tank_geometry_are_static(self):
         drawing = {"components": [
             {"id": "note", "type": "text", "props": {"text": "$5 per kWh", "color": "$red"}, "more": "room_t"},
-            {"id": "tank", "type": "tank", "props": {"ports": {"a": {"label": "$x"}}, "sensors": {"top": "$tank_top"}}},
+            {"id": "tank", "type": "tank", "props": {
+                "ports": {"a": {"label": "$x"}}, "cornerRadius": "$radius", "sensors": {"top": "$tank_top"},
+            }},
         ]}
         self.assertEqual(transfer.used_slots({}, {"d": drawing}), {"room_t", "tank_top"})
 
