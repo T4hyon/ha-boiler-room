@@ -227,8 +227,24 @@ only from `drawings/<id>.json`.
 This is the format of a plain `layout.json` and of each drawing in `drawings/`.
 
 **Component types:** see the port table below. `more` names the slot whose entity opens
-when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
-`side: "left" | "right"`.
+when the component is clicked.
+
+**Boilers (`boiler`):** set `fuel` to `"oil"` (default), `"gas"`, `"pellet"` or
+`"wood gasification"`. All use the same `flow` and `return` ports on `side: "right"`
+(default) or `"left"`, so changing the fuel does not move or disconnect pipes. Bind `on`
+for the burner, `tFlow` / `tRet` for supply / return temperatures, and `flow` to animate
+water movement independently of the burner. Pellet and wood gasification boilers have additional optional bindings:
+
+| Fuel | Prop | Input |
+| --- | --- | --- |
+| `pellet` | `pelletLevel` | Pellet store level, 0–100 from a `%` entity |
+| `wood gasification` | `tFlue` | Flue gas temperature, displayed in the panel's temperature unit |
+| `wood gasification` | `burnPhase` | Text/state entity reporting `heating up`, `burning` or `burning out` (case-insensitive; spaces, `_` or `-` between words) |
+
+For other controller states, map them to these values, for example
+`"burnPhase": { "$": "wood_phase", "map": { "Anheizen": "heating up", "Abbrand": "burning", "Ausbrand": "burning out" } }`.
+Without a prop its reading is hidden; an unavailable configured reading shows `–`. The
+phase is informational and does not switch the burner or animate the pipes.
 
 **Symbol scale:** Fixed-size symbols such as pumps, valves and heat exchangers accept an
 optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes the whole
@@ -344,7 +360,7 @@ PV panel and tank are drawn to the fitted endpoints, so they meet the pipes exac
 | `valve` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the handle stays on top |
 | `anglevalve` | `in` (bottom), `out` (right). `props.dir` rotates the elbow in four steps |
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
-| `watersource` | `out` on the right, at a height set by `props.kind` |
+| `watersource` | `out` on the right for mains, cisterns and legacy wells; wells with `props.outlets` use `out`, `out2`, … on the cover |
 | `filter` | `in`, `out`, rotated by `props.dir` |
 | `pressurereducer` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the bonnet stays on top |
 | `drain` | `in` (at the top, faces up) |
@@ -491,7 +507,7 @@ pipe in that pipe's colour; with a heating pipe they keep their own colours.
 | Component | Props and slots |
 |---|---|
 | `watersource` — house connection | `kind: "mains"` (default); optional `p` (pressure) and `t` (temperature) |
-| `watersource` — well | `kind: "well"`; optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) and `pumpOn` (on/off; shows the pump status ring) |
+| `watersource` — well | `kind: "well"`; `outlets` (whole number from 1 to 8); optional `level` (m; `mm`, `cm`, `in` and `ft` are converted, negative depths are shown as is) |
 | `watersource` — cistern | `kind: "cistern"`; optional `fill` (0–100%) |
 | `checkvalve` | Arrow points from `in` to `out`. Use a separate ball valve or zone valve for shut-off. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
@@ -514,9 +530,23 @@ The hot inlet draws a short stub only when a pipe is connected to it: red, or th
 colour when a `hotwater` pipe feeds it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
-`"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
-pipe's `active` and animates the short internal pipe with the connected line. Without it,
-that pipe stays idle, except in a well whose pump is running.
+`"label": "Netz"`. On a house connection, cistern, side-outlet well or check valve, optional
+`active` takes the same forms as a pipe's `active` and animates the short internal pipe with
+the connected line. Without it, that pipe stays idle, except when a side-outlet well's
+built-in pump is running. A well's cover outlets do not use `active`: each one animates while
+the pipe connected to it carries flow, so outlets feeding pumps that run independently are
+animated independently.
+
+New wells start with one cover outlet. In either designer, select the well and use
+**Add outlet** or **Remove outlet** under **Ports**. Outlets are spaced evenly across the
+cover and named from left to right: `out`, `out2`, `out3`, and so on. Removal takes the
+last outlet first and asks before deleting any attached pipes; the first outlet always
+remains. Like the side outlet, `out` needs a pipe (otherwise validation reports an open
+end); further outlets may stay unused. Draw pumps as separate parts on their respective
+pipes, as the demo's water tab does. An older well without `outlets` keeps its original
+right-side `out`; adding an outlet moves it to the cover without changing the name used by
+port-referenced pipes. Existing `pumpOn` bindings continue to display the built-in pump, but
+the designer does not offer that field for new wells.
 
 Bind cumulative readings and period totals in `mL`, `L`, `m³`/`m3`, `ft³`, `CCF`, or
 `gal` (US gallons; `imp gal` is also supported). Rates can use those volume units per `s`,
@@ -668,15 +698,15 @@ file ask first when the drawing has changes that you have not downloaded or copi
    Gates and tiles have a *tab* picker; *Open "…"* jumps to the target tab.
 3. **Draw**:
    - Add parts from the palette: click one, or drag it onto the drawing. The palette has
-     four sections: *Energy supplies* (boiler, heat pump, solar collector, PV panel, PV
-     heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
-     heating circuit, tap), *Water* (house connection, well, cistern, water filter, pressure
-     reducer, water meter, check valve, drain, toilet, dishwasher, washing machine, shower,
-     bathtub, washbasin / sink, garden tap), *Piping* (junction, pump, 3-way, mixing, zone, ball, globe,
+     four sections: *Energy supplies* (oil/gas boiler, pellet boiler, wood gasification boiler,
+     heat pump, solar collector, PV panel, PV heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
+     heating circuit, tap), *Water* (house connection, well, cistern, water filter, pressure reducer,
+     water meter, check valve, drain, toilet, dishwasher, washing machine, shower, bathtub, washbasin /
+     sink, garden tap), *Piping* (junction, pump, 3-way, mixing, zone, ball, globe,
      diaphragm, control, angle and check valve, pressure gauge) and *Misc* (housing,
      text, temperature badge, gate, tile). The check valve is listed under *Water* and *Piping*.
      All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
-     e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
+     e.g. `dhw`, `gas`, `tee`, and German names such as `Pelletkessel`, `Holzvergaser`,
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or

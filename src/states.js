@@ -118,7 +118,8 @@
     ] },
     { id: 'watersource', title: 'Water sources', states: [
       ['mains', 'House connection', () => HC.watersource({ p: 3.2, t: 12 })],
-      ['well', 'Well pump running', () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: true })],
+      ['well', 'Well with three outlets, two in use', () => HC.watersource({ kind: 'well', outlets: 3, level: 2.8, livePorts: ['out', 'out3'] })],
+      ['well-legacy', 'Legacy well with built-in pump', () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: true })],
       ['cistern', 'Cistern – 68% full', () => HC.watersource({ kind: 'cistern', fill: 68 })],
     ] },
     { id: 'checkvalve', title: 'Non-return valve', states: [
@@ -192,6 +193,16 @@
       ['off', 'Standby', () => HC.boiler({ fuel: 'gas', on: false, tFlow: 30, tRet: 29 })],
       ['on', 'Burner on, pump running', () => HC.boiler({ fuel: 'gas', on: true, flow: true, tFlow: 62, tRet: 42 })],
       ['fault', 'Fault', () => HC.boiler({ fuel: 'gas', fault: true, tFlow: 35, tRet: 34 })],
+    ] },
+    { id: 'pelletboiler', title: 'Pellet boiler / Pelletkessel', states: [
+      ['off', 'Standby', () => HC.boiler({ fuel: 'pellet', pelletLevel: 72, tFlow: 32, tRet: 30 })],
+      ['on', 'Firing, low pellet level', () => HC.boiler({ fuel: 'pellet', pelletLevel: 18, on: true, flow: true, tFlow: 66, tRet: 45 })],
+      ['unknown', 'Pellet level unavailable', () => HC.boiler({ fuel: 'pellet', pelletLevel: null })],
+    ] },
+    { id: 'woodgasifier', title: 'Wood gasification boiler / Holzvergaser', states: [
+      ['heatup', 'Heating up', () => HC.boiler({ fuel: 'wood gasification', on: true, tFlow: 44, tRet: 32, tFlue: 95, burnPhase: 'heating up' })],
+      ['burning', 'Burning', () => HC.boiler({ fuel: 'wood gasification', on: true, flow: true, tFlow: 77, tRet: 60, tFlue: 176, burnPhase: 'burning' })],
+      ['burnout', 'Burning out', () => HC.boiler({ fuel: 'wood gasification', flow: true, tFlow: 63, tRet: 51, tFlue: 90, burnPhase: 'burning out' })],
     ] },
     { id: 'heatpump', title: 'Heat pump (monobloc)', states: [
       ['off', 'Off', () => HC.heatpump({ mode: 'off', tFlow: 28, tRet: 27, tOut: 4 })],
