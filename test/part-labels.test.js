@@ -146,6 +146,17 @@ test('a dragged label follows the pose the symbol really draws, e.g. a straight 
   assert.deepEqual(HC.labelPose('anglevalve', { dir: 'left' }), { turns: 2, mirror: false });
 });
 
+test('changing a zone valve type keeps the label and its place on the drawing', () => {
+  const ed = new D.Editor(layout({ id: 'z', type: 'valve2', x: 100, y: 100, props: { open: '$z', dir: 'left', label: 'Z', labelAt: [20, -60] } }));
+  // The part does not turn (its ports stay put), so neither does the label.
+  assert.ok(ed.setValveType('z', 'ball'));
+  assert.equal(ed.component('z').type, 'valve');
+  assert.equal(ed.component('z').props.label, 'Z');
+  assert.deepEqual(ed.component('z').props.labelAt, [20, -60]);
+  assert.ok(ed.setValveType('z', 'zone'));
+  assert.deepEqual(ed.component('z').props.labelAt, [20, -60]);
+});
+
 test('a bound label is measured and titled with its value, not the binding', () => {
   const c = radiator({ label: '$room' });
   assert.equal(D.partLabel(c, Lib.resolveProps(c, (k) => (k === 'room' ? 'Kitchen' : null))).text, 'Kitchen');
