@@ -84,7 +84,7 @@ are **generated**. Edit `src/`, then rebuild.
 - **Missing values never crash the drawing:** an unassigned slot is `null`, shown as
   "–" in grey. A listed sensor without a value is different from "no sensor".
 - **Read-only option (default on):** clicks show a value popover instead of HA's more-info.
-- Naming: in code, `boiler` = oil/gas heat generator; `tank` = storage (in German both
+- Naming: in code, `boiler` = fuel-fired heat generator; `tank` = storage (in German both
   are often called "Boiler").
 
 ## Layout format (current, v1)

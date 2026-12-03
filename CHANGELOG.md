@@ -5,8 +5,23 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Water parts for the panel and both designers: a rotatable pressure reducer
+  (*Druckminderer*) with optional inlet and outlet pressure chips, and a compact drain
+  (*Abfluss*, *Kanal*) that animates when its connected discharge pipe flows.
+- Pellet boilers (Pelletkessel) and wood gasification boilers (Holzvergaser) in the panel
+  and both designers. Pellet models show a hopper and auger with optional pellet level;
+  wood gasifiers show a fill door and firebox with optional flue temperature and burn phase.
+  Changing fuel on a boiler keeps its pipe connections.
+- Wells can have one to eight pipe outlets along the shaft cover. Both designers can add
+  or remove them and ask before removing an attached pipe. Each outlet animates with the
+  pipe connected to it. Draw new pumps as separate parts; existing wells keep their side
+  outlet and any built-in pump binding.
+
 ### Changed
 
+- The demo's well uses a cover outlet with a separate well pump on its pipe.
 - Designer: dragging on an empty area now draws a selection box (it used to pan); Shift+drag
   adds to the selection. Ctrl/Cmd+click toggles a part or pipe in the selection like
   Shift+click, and a click on an empty area clears it. Pan by holding Space and dragging,

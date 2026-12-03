@@ -135,9 +135,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
-    const { states, valveColors, media } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const { states, valveColors, media, livePorts } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
-    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, openEnds: v.openEnds });
+    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, livePorts, openEnds: v.openEnds });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k], { color, on, sp, pv } = states[k];
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
@@ -742,8 +742,10 @@ window.HPDesignerUI = { mount(root, embedded) {
     badge: () => HC.badge({ t: 45 }),
     text: () => HC.text({ text: 'Aa', size: 22, bold: true, frameWidth: 1.5 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
+    'boiler:pellet': () => HC.boiler({ fuel: 'pellet' }),
+    'boiler:wood gasification': () => HC.boiler({ fuel: 'wood gasification' }),
     'watersource:mains': () => HC.watersource(),
-    'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
+    'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, outlets: 1 }),
     'watersource:cistern': () => HC.watersource({ kind: 'cistern', fill: 68 }),
     meter: () => HC.meter({ reading: 128.437, flow: 0 }),
     // A consumer thumbnail shows only the stub and tile, not the text column.
@@ -1094,7 +1096,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
     const set = (path) => (v) => ed.setProp(id, path, v);
-    let h = `<h3>${esc(D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    let h = `<h3>${esc(D.TITLES[c.type === 'boiler' ? `boiler:${props.fuel}` : c.type] || D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
     h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
     h += stepMode();
     for (const key of ['x', 'y']) {
@@ -1104,9 +1106,20 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (HC.canScale(c)) h += scaleField(c);
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    const source = c.type === 'watersource', sourceKind = props.kind || 'mains';
+    const well = source && sourceKind === 'well', cover = well && HC.validWellOutlets(props.outlets);
     for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
-      const sourceKind = props.kind || 'mains';
-      if (c.type === 'watersource' && !['kind', 'label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
+      if (source && path === 'kind') {
+        h += field(path, kind, props.kind, (v) => {
+          const count = v === 'well' ? 0 : ed.wellOutletPipes(id, 1).size;
+          if (confirmRemoval('the extra well outlets', count)) ed.setWaterSourceKind(id, v, { removePipes: true });
+          else sideKey = '';
+        }, spec);
+        continue;
+      }
+      if (source && !['label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
+      if (well && path === 'pumpOn' && props.pumpOn == null) continue;
+      if (cover && path === 'active') continue;
       if (kind === 'valveType') {
         const t = D.valveTypeField(c);
         h += field('type', 'enum', t.value, (v) => ed.setValveType(id, v), { opts: t.opts, def: t.def }, t.labels);
@@ -1115,7 +1128,9 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
-        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius',
+        pumpOn: 'Legacy built-in pump', pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase',
+        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
         : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;
@@ -1140,6 +1155,13 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         if (tank) return action(tank.label || `${tank.side} @ ${fmtFrac(tank.at)}`, () => selectTankPort(p.ref));
         return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
       }).join('')}</div>`;
+      if (well) {
+        const count = ports.length;
+        h += `<div class="acts">${count < HC.MAX_WELL_OUTLETS ? action('Add outlet', () => ed.setWellOutletCount(id, count + 1)) : ''}${count > 1 ? action(`Remove outlet (${ports.at(-1).name})`, () => {
+          const connected = ed.wellOutletPipes(id, count - 1).size;
+          if (confirmRemoval(`outlet ${ports.at(-1).name}`, connected)) ed.setWellOutletCount(id, count - 1, { removePipes: true });
+        }, 'danger') : ''}</div><p class="help">Connect a pipe to each outlet you need. Place pumps separately on the pipes.</p>`;
+      }
       if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => {
         const ref = ed.addTankPort(id);
         if (ref) selectTankPort(ref);
@@ -1151,7 +1173,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     return h;
   }
 
-  function confirmTankRemoval(label, count) {
+  function confirmRemoval(label, count) {
     return !count || confirm(`Remove ${label} and ${count === 1 ? 'its connected pipe' : `its ${count} connected pipes`}?`);
   }
 
@@ -1159,7 +1181,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     const p = ed.tankPort(ref);
     if (!p) return;
     const connected = ed.tankPipesForPorts([p.ref]).size;
-    if (confirmTankRemoval('this tank port', connected) && ed.removeTankPort(p.ref, { removePipes: true })) ed.sel = [`c:${p.id}`];
+    if (confirmRemoval('this tank port', connected) && ed.removeTankPort(p.ref, { removePipes: true })) ed.sel = [`c:${p.id}`];
   }
 
   function tankPortPanel(p) {
@@ -1231,7 +1253,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     coils.forEach((coil, n) => {
       h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
         const attached = ed.tankPipesForPorts([`${id}.coil${n + 1}.in`, `${id}.coil${n + 1}.out`]);
-        if (confirmTankRemoval(`coil ${n + 1}`, attached.size)) ed.removeTankCoil(id, n, { removePipes: true });
+        if (confirmRemoval(`coil ${n + 1}`, attached.size)) ed.removeTankCoil(id, n, { removePipes: true });
       }, 'danger')}</div>`;
       for (const [key, kind, opt] of D.COIL_FIELDS) {
         const path = ['coils', n, key];
@@ -1244,7 +1266,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += `<h4>Heating rod</h4>`;
     h += field('fitted', 'bool', !!heater, (v) => {
       if (v) ed.setProp(id, 'heater', { power: `$${id}_rod_power`, maxPower: 3000 });
-      else if (confirmTankRemoval('the heating rod', ed.tankPipesForPorts([`${id}.heater`]).size)) ed.removeTankHeater(id, { removePipes: true });
+      else if (confirmRemoval('the heating rod', ed.tankPipesForPorts([`${id}.heater`]).size)) ed.removeTankHeater(id, { removePipes: true });
       else sideKey = ''; // restore the checkbox after cancel
     }, false);
     if (heater) {

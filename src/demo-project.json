@@ -1181,7 +1181,7 @@
    "version": 1,
    "title": "Water",
    "width": 1120,
-   "height": 800,
+   "height": 850,
    "components": [
     {
      "id": "house_water",
@@ -1190,7 +1190,7 @@
      "y": 100,
      "props": {
       "w": 880,
-      "h": 275,
+      "h": 325,
       "label": "Domestic cold water"
      }
     },
@@ -1212,11 +1212,21 @@
      "id": "water_well",
      "type": "watersource",
      "x": 40,
-     "y": 267,
+     "y": 310,
      "props": {
       "kind": "well",
-      "level": 2.8,
-      "pumpOn": {
+      "outlets": 1,
+      "level": 2.8
+     }
+    },
+    {
+     "id": "water_well_pump",
+     "type": "pump",
+     "label": "Well pump",
+     "x": 160,
+     "y": 250,
+     "props": {
+      "on": {
        "$": "water_well_flow",
        "gt": 0
       }
@@ -1237,7 +1247,7 @@
     {
      "id": "water_well_valve",
      "type": "valve2",
-     "x": 220,
+     "x": 260,
      "y": 240,
      "more": "water_well_open",
      "props": {
@@ -1280,13 +1290,13 @@
     {
      "id": "tee_cold_feed",
      "type": "junction",
-     "x": 840,
+     "x": 920,
      "y": 230
     },
     {
      "id": "gate_fws",
      "type": "gate",
-     "x": 755,
+     "x": 835,
      "y": 20,
      "more": "fw_cold",
      "props": {
@@ -1320,76 +1330,85 @@
      }
     },
     {
+     "id": "water_reducer",
+     "type": "pressurereducer",
+     "x": 820,
+     "y": 190,
+     "props": {
+      "pOut": 3
+     }
+    },
+    {
      "id": "tee_riser",
      "type": "junction",
      "x": 940,
-     "y": 420
+     "y": 470
     },
     {
      "id": "tee_row_b",
      "type": "junction",
      "x": 940,
-     "y": 600
+     "y": 650
     },
     {
      "id": "tee_a1",
      "type": "junction",
      "x": 100,
-     "y": 420
+     "y": 470
     },
     {
      "id": "tee_a2",
      "type": "junction",
      "x": 320,
-     "y": 420
+     "y": 470
     },
     {
      "id": "tee_a3",
      "type": "junction",
      "x": 540,
-     "y": 420
+     "y": 470
     },
     {
      "id": "tee_a4",
      "type": "junction",
      "x": 760,
-     "y": 420
+     "y": 470
     },
     {
      "id": "tee_b1",
      "type": "junction",
      "x": 100,
-     "y": 600
+     "y": 650
     },
     {
      "id": "tee_b2",
      "type": "junction",
      "x": 320,
-     "y": 600
+     "y": 650
     },
     {
      "id": "tee_b3",
      "type": "junction",
      "x": 540,
-     "y": 600
+     "y": 650
     },
     {
      "id": "hot_a2",
      "type": "junction",
      "x": 340,
-     "y": 440
+     "y": 490
     },
     {
      "id": "hot_a3",
      "type": "junction",
      "x": 560,
-     "y": 440
+     "y": 490
     },
     {
      "id": "shower",
      "type": "consumer",
      "x": 40,
-     "y": 460,
+     "y": 510,
      "props": {
       "kind": "shower",
       "dir": "down",
@@ -1400,7 +1419,7 @@
      "id": "bathtub",
      "type": "consumer",
      "x": 260,
-     "y": 460,
+     "y": 510,
      "props": {
       "kind": "bathtub",
       "dir": "down",
@@ -1411,7 +1430,7 @@
      "id": "basin",
      "type": "consumer",
      "x": 480,
-     "y": 460,
+     "y": 510,
      "props": {
       "kind": "basin",
       "dir": "down",
@@ -1422,7 +1441,7 @@
      "id": "garden_tap",
      "type": "consumer",
      "x": 700,
-     "y": 460,
+     "y": 510,
      "props": {
       "kind": "garden",
       "dir": "down",
@@ -1433,7 +1452,7 @@
      "id": "toilet",
      "type": "consumer",
      "x": 40,
-     "y": 640,
+     "y": 690,
      "props": {
       "kind": "toilet",
       "dir": "down",
@@ -1444,7 +1463,7 @@
      "id": "dishwasher",
      "type": "consumer",
      "x": 260,
-     "y": 640,
+     "y": 690,
      "props": {
       "kind": "dishwasher",
       "dir": "down",
@@ -1456,7 +1475,7 @@
      "id": "washer",
      "type": "consumer",
      "x": 480,
-     "y": 640,
+     "y": 690,
      "props": {
       "kind": "washer",
       "dir": "down",
@@ -1470,7 +1489,7 @@
      "type": "tap",
      "label": "Cold tap",
      "x": 850,
-     "y": 610,
+     "y": 660,
      "props": {
       "flow": "$water_cold_flow",
       "t": "$fw_cold",
@@ -1481,7 +1500,7 @@
      "id": "gate_dhw",
      "type": "gate",
      "x": 960,
-     "y": 418,
+     "y": 468,
      "more": "fw_hot",
      "props": {
       "tab": "heating",
@@ -1523,6 +1542,15 @@
     },
     {
      "from": "water_well.out",
+     "to": "water_well_pump.in",
+     "kind": "water",
+     "active": {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    },
+    {
+     "from": "water_well_pump.out",
      "to": "water_well_valve.in",
      "kind": "water",
      "active": {
@@ -1579,6 +1607,23 @@
     },
     {
      "from": "water_filter.out",
+     "to": "water_reducer.in",
+     "kind": "water",
+     "active": {
+      "any": [
+       {
+        "$": "water_mains_flow",
+        "gt": 0
+       },
+       {
+        "$": "water_well_flow",
+        "gt": 0
+       }
+      ]
+     }
+    },
+    {
+     "from": "water_reducer.out",
      "to": "tee_cold_feed.port",
      "kind": "water",
      "active": {
@@ -1773,7 +1818,7 @@
      "via": [
       [
        740,
-       600
+       650
       ]
      ],
      "kind": "water",
@@ -1899,7 +1944,7 @@
      "via": [
       [
        120,
-       440
+       490
       ]
      ]
     }

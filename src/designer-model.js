@@ -32,17 +32,20 @@
   const TITLES = {
     pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
+    'boiler:pellet': 'Pellet boiler', 'boiler:wood gasification': 'Wood gasification boiler',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing', text: 'Text',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
     valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
     'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
     checkvalve: 'Check valve', meter: 'Water meter', filter: 'Water filter',
+    pressurereducer: 'Pressure reducer', drain: 'Drain / sewer',
     consumer: 'Water consumer', 'consumer:toilet': 'Toilet', 'consumer:dishwasher': 'Dishwasher', 'consumer:washer': 'Washing machine',
     'consumer:shower': 'Shower', 'consumer:bathtub': 'Bathtub', 'consumer:basin': 'Washbasin / sink', 'consumer:garden': 'Garden tap',
     gate: 'Gate (pipe to another tab)', tile: 'Tile (tab summary)',
   };
   const SUBTITLES = {
+    'boiler:pellet': 'Pelletkessel', 'boiler:wood gasification': 'Holzvergaser',
     'valve:ball': 'Kugelhahn', 'valve:globe': 'Durchgangsventil · Kegelventil',
     'valve:diaphragm': 'Membranventil', 'valve:control': 'Regelventil',
     anglevalve: 'Eckventil', checkvalve: 'Rückschlagventil',
@@ -53,8 +56,8 @@
    * gauges) and misc (housing, text, badges, tab links). The check valve is in water and piping.
    */
   const PALETTE_GROUPS = [
-    { id: 'energy', title: 'Energy supplies', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
-    { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
+    { id: 'energy', title: 'Energy supplies', types: ['boiler', 'boiler:pellet', 'boiler:wood gasification', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
+    { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'pressurereducer', 'meter', 'checkvalve', 'drain',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'piping', title: 'Piping', types: ['junction', 'pump', 'valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`),
       'anglevalve', 'checkvalve', 'gauge'] },
@@ -63,13 +66,17 @@
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
   // Extra words the palette search finds a part by.
   const KEYWORDS = {
-    boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
+    boiler: 'burner furnace', 'boiler:pellet': 'pellets heater pelletsheizung pelletheizung',
+    'boiler:wood gasification': 'wood log furnace holzvergaserkessel scheitholzkessel stückholzkessel holzheizung',
+    heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group', text: 'label note caption title comment annotation',
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
+    pressurereducer: 'pressure reducing valve druckminderer druckreduzierventil',
+    drain: 'wastewater abfluss kanal abwasser',
     'consumer:toilet': 'wc toilette loo flush consumer', 'consumer:dishwasher': 'geschirrspüler spülmaschine appliance consumer',
     'consumer:washer': 'waschmaschine laundry appliance consumer', 'consumer:shower': 'dusche bathroom consumer',
     'consumer:bathtub': 'badewanne bath bathroom consumer', 'consumer:basin': 'waschbecken spüle sink washbasin bathroom kitchen consumer',
@@ -122,16 +129,16 @@
       case 'hx': return { label: 'Heat exchanger', primary: s('_primary'), secondary: s('_secondary') };
       case 'collector': return { tTop: s('_top'), tBot: s('_bottom') };
       case 'radiator': return { tIn: s('_in'), tOut: s('_out') };
-      case 'boiler': return { on: s(), tFlow: s('_flow'), side: 'right', fuel: 'oil' };
+      case 'boiler': return { on: s(), tFlow: s('_flow'), side: 'right', fuel: HC.BOILER_FUELS.includes(variant) ? variant : 'oil' };
       case 'heatpump': return { mode: { $: id, map: { true: 'heat', false: 'off' } }, tFlow: s('_flow'), tRet: s('_return') };
       case 'pv': return { power: s('_power') };
       case 'regulator': return { power: s('_power') };
       case 'vessel': return { p: s('_pressure') };
       case 'gauge': return { label: 'Pressure', p: s('_pressure') };
       case 'tap': return { flow: s('_flow') };
-      case 'watersource': return { kind: 'mains' };
+      case 'watersource': return variant === 'well' ? { kind: 'well', outlets: 1 } : { kind: 'mains' };
       case 'meter': return { reading: s('_reading'), flow: s('_flow') };
-      case 'filter': return {};
+      case 'filter': case 'pressurereducer': case 'drain': return {};
       case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
@@ -145,7 +152,7 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts, optionally computed; a computed enum can return null to hide a field; the
+   * enum (opts, optionally computed; a computed field spec can return null to hide a field; the
    * first option is what the symbol draws when the prop is absent, except tank sensorStyle
    * on legacy temps tanks: see defaultSensorStyle),
    * color ({ def: colour shown when the prop is absent, none: "none" allowed }).
@@ -170,6 +177,8 @@
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
+    pressurereducer: [DIR_FIELD, ['pIn', 'bind'], ['pOut', 'bind']],
+    drain: [],
     consumer: [['kind', 'enum', HC.CONSUMER_KINDS], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'],
       ['flow', 'bind'], ['today', 'bind'], ['month', 'bind']],
     tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['cornerRadius', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
@@ -178,8 +187,10 @@
       ['tSin', 'bind'], ['tSout', 'bind'], ['speedP', 'bind'], ['speedS', 'bind']],
     collector: [['connect', 'enum', ['same', 'opposite']], ['side', 'enum', ['right', 'left']], ['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
     radiator: [['connect', 'enum', ['opposite', 'same']], ['side', 'enum', ['left', 'right']], ['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
-    boiler: [['label', 'text'], ['fuel', 'enum', ['oil', 'gas']], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
-      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind']],
+    boiler: [['label', 'text'], ['fuel', 'enum', HC.BOILER_FUELS], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
+      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'],
+      ['pelletLevel', 'bind', ({ props }) => props.fuel === 'pellet' || props.pelletLevel !== undefined ? undefined : null],
+      ...['tFlue', 'burnPhase'].map((key) => [key, 'bind', ({ props }) => props.fuel === 'wood gasification' || props[key] !== undefined ? undefined : null])],
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
@@ -267,7 +278,7 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'consumer', 'gate'].includes(c.type);
   const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
@@ -344,12 +355,11 @@
   /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
-    const table = HC.ports[c.type];
+    const required = new Set(HC.requiredPorts(c.type));
     return HC.portNames(c).map((name) => {
       const r = HC.resolvePort(c, name);
       if (!r) return null;
-      const optional = typeof table === 'function' || table[name][3] === 'optional';
-      return { ref: `${c.id}.${name}`, name, point: r.point, dir: r.dir, optional, wire: isWirePort(c.type, name) };
+      return { ref: `${c.id}.${name}`, name, point: r.point, dir: r.dir, optional: !required.has(name), wire: isWirePort(c.type, name) };
     }).filter(Boolean);
   }
   const isWirePort = (type, name) => (WIRE_PORTS[type] || []).includes(name);
@@ -1665,8 +1675,9 @@
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
       const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
+      const sourceShape = c.type === 'watersource' && (key === 'kind' || (key === 'outlets' && c.props?.kind === 'well'));
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || sourceShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'w' && c.type === 'gate')
       );
       const sides = key === 'orientation' && vesselShape ? HC.vesselSides
         : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
@@ -1896,12 +1907,16 @@
       return refs;
     }
 
-    /** Attached pipe indices, including old point-based routes that end on a port. */
     tankPipesForPorts(ports) {
-      const refs = new Set(ports.flatMap((ref) => {
+      return this.pipesForPortRefs(ports.flatMap((ref) => {
         const p = this.tankPort(ref);
         return p ? [...this.tankPortRefs(p)] : [ref];
       }));
+    }
+
+    /** Attached pipe indices, including old point-based routes that end on a port. */
+    pipesForPortRefs(ports) {
+      const refs = new Set(ports);
       const points = [...refs].map((r) => this.resolveRef(r)?.point).filter(Boolean);
       const indices = new Set();
       this.pipes.forEach((pipe, i) => {
@@ -1912,6 +1927,47 @@
         }
       });
       return indices;
+    }
+
+    wellOutletPipes(id, count) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource' || c.props?.kind !== 'well') return new Set();
+      return this.pipesForPortRefs(HC.portNames(c).slice(count).map((name) => `${id}.${name}`));
+    }
+
+    _dropWellOutletPipes(d, attached) {
+      if (!attached.size) return;
+      const open = this._openEnds();
+      d.pipes = d.pipes.filter((_, i) => !attached.has(i));
+      this._dropOpenEnds(d, open);
+    }
+
+    /** Later outlets can be removed without renaming any surviving ports. */
+    setWellOutletCount(id, count, { removePipes = false } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource' || c.props?.kind !== 'well' || !HC.validWellOutlets(count)) return false;
+      const attached = this.wellOutletPipes(id, count);
+      if (attached.size && !removePipes) return false;
+      this.edit((d) => {
+        this._dropWellOutletPipes(d, attached);
+        this.setProp(id, 'outlets', count);
+      });
+      return true;
+    }
+
+    setWaterSourceKind(id, kind, { removePipes = false } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource') return false;
+      const attached = kind !== 'well' ? this.wellOutletPipes(id, 1) : new Set();
+      if (attached.size && !removePipes) return false;
+      this.edit((d) => {
+        this._dropWellOutletPipes(d, attached);
+        if (kind === 'well' && c.props?.kind !== 'well' && c.props?.outlets === undefined && c.props?.pumpOn === undefined) {
+          this.setProp(id, 'outlets', 1);
+        }
+        this.setProp(id, 'kind', kind);
+      });
+      return true;
     }
 
     /** The caller must explicitly allow removal of pipes along with the port. */
@@ -2191,7 +2247,7 @@
   // ------------------------------------------------------------------ test mode
   // Fake slot values, so pumps and valves can be switched and the pipes show flow through
   // their existing "active" expressions. Values are internal units, like the panel's.
-  const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
+  const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'], burnPhase: ['heating up', 'burning', 'burning out'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
@@ -2280,7 +2336,7 @@
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
     if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
-    if (kind === 'temperature') return [20, 45, 65];
+    if (kind === 'temperature') return u?.props.has('tFlue') ? [140, 180, 90] : [20, 45, 65];
     return null;
   }
 
@@ -2314,7 +2370,7 @@
         const u = usage.get(s.key), c = candidates(s.kind, u);
         this.cands.set(s.key, c);
         if (!this.values.has(s.key) || (c && !c.includes(this.values.get(s.key)) && typeof this.values.get(s.key) !== 'number')) {
-          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
+          this.values.set(s.key, s.kind === 'temperature' && !u?.props.has('tFlue') ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
         }
       }
       return this;

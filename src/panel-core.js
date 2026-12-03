@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile', 'text'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'drain', 'consumer', 'gate', 'tile', 'text'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -159,6 +159,9 @@
         const { labelPos, labelAt } = c.props;
         if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
         if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
+      }
+      if (c.type === 'watersource' && c.props?.kind === 'well' && c.props.outlets !== undefined && !HC.validWellOutlets(c.props.outlets)) {
+        warnings.push(`${at}: "outlets" must be a whole number from 1 to ${HC.MAX_WELL_OUTLETS}; using the single side outlet.`);
       }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
@@ -321,25 +324,34 @@
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
   /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
-  const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  const MEDIA_TYPES = ['consumer', 'hx', 'tap', 'pressurereducer', 'drain'];
+  /** Symbols whose port stubs animate with the attached pipe (render-only prop livePorts). */
+  const LIVE_PORT_TYPES = ['watersource'];
   /**
    * Add the render-only props that come from the drawing rather than from bindings: fitted
    * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
-   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * stub colours of attached domestic water pipes (media, from pipeStates), the ports
+   * whose attached pipe carries flow (livePorts, from pipeStates) and the
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, openEnds } = {}) {
+  function drawProps(c, p, { media, livePorts, openEnds } = {}) {
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
+    const live = livePorts?.get(c.id);
+    if (LIVE_PORT_TYPES.includes(c.type) && live) p.livePorts = [...live];
+    if (c.type === 'drain' || c.type === 'pressurereducer') {
+      p.active = !!(live?.has('in') || (c.type === 'pressurereducer' && live?.has('out')));
+    }
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
-  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+  /** Geometry, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
+    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -374,8 +386,9 @@
   /** A series run of port-connected position valves shares the most restrictive opening.
    * Valves only gate demand that a pipe in the run already signals; they never start flow.
    * Stop at other parts (especially tees); this is not pump or full circuit inference.
-   * Also returns valveColors (valve id -> colour of its medium) and media (component id ->
-   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES). */
+   * Also returns valveColors (valve id -> colour of its medium), media (component id ->
+   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES) and
+   * livePorts (component id -> Set of port names attached to a pipe with flow). */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
     const incident = new Map(), valveColors = new Map(), media = new Map();
     const states = pipes.map(({ p }) => {
@@ -427,7 +440,8 @@
         pipe.sp *= opening / 100;
       }
     }
-    return { states, valveColors, media };
+    const livePorts = HC.pipeRefs(pipes.filter(({ p }, i) => p.kind !== 'wire' && p.pts === undefined && states[i].on === true).map(({ p }) => p));
+    return { states, valveColors, media, livePorts };
   }
 
   // ---------------------------------------------------------------- units
@@ -509,7 +523,7 @@
     speed: 'percent', pos: 'percent', sun: 'percent', pv: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
     position: 'valvePosition',
   };
-  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip', 'status']);
+  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip', 'status', 'pelletLevel', 'tFlue', 'burnPhase']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
@@ -522,7 +536,7 @@
     pressure: { label: 'pressure sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'pressure' || /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(st.attributes.unit_of_measurement || '')) },
     power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
-    state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
+    state: { label: 'state entity (select, text, sensor, …)', test: (id) => /^(select|input_select|text|input_text|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
     waterVolume: { label: 'water volume sensor', test: (_id, st) => !!st.attributes.unit_of_measurement && waterValue(0, st.attributes.unit_of_measurement, 'waterVolume') !== null },
     running: { label: 'on/off or numeric entity (e.g. power)', test: (id, st) => KINDS.binary.test(id, st) || KINDS.number.test(id, st) },
     waterRate: { label: 'water flow sensor', test: (_id, st) => waterValue(0, st.attributes.unit_of_measurement, 'waterRate') !== null && !!st.attributes.unit_of_measurement },
@@ -530,11 +544,13 @@
   };
 
   const TYPE_PROP_KIND = {
+    boiler: { pelletLevel: 'percent', tFlue: 'temperature', burnPhase: 'state' },
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
     consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
     filter: { status: 'any' },
+    pressurereducer: { pIn: 'pressure', pOut: 'pressure' },
   };
 
   /**
@@ -578,7 +594,7 @@
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'pressurereducer', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
@@ -1258,10 +1274,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors, media } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
       const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, openEnds });
+      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);

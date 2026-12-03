@@ -22,8 +22,8 @@ const places = (f) => (String(f).split('.')[1] || '').length;
 
 test('palette sections: energy supplies, water, piping and misc', () => {
   assert.deepEqual(D.PALETTE_GROUPS.map((g) => [g.id, g.title, g.types]), [
-    ['energy', 'Energy supplies', ['boiler', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap']],
-    ['water', 'Water', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
+    ['energy', 'Energy supplies', ['boiler', 'boiler:pellet', 'boiler:wood gasification', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap']],
+    ['water', 'Water', ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'pressurereducer', 'meter', 'checkvalve', 'drain',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden']],
     ['piping', 'Piping', ['junction', 'pump', 'valve3', 'mixer', 'valve2', 'valve:ball', 'valve:globe', 'valve:diaphragm', 'valve:control',
       'anglevalve', 'checkvalve', 'gauge']],
@@ -65,13 +65,13 @@ test('palette search filters across sections, ignoring case and word order', () 
   const ids = (q) => filterPalette(q).map((g) => `${g.id}:${g.types.join(',')}`);
   assert.equal(filterPalette('').length, D.PALETTE_GROUPS.length);
   assert.deepEqual(filterPalette('  '), filterPalette(''));
-  assert.deepEqual(ids('valve'), ['water:checkvalve', 'piping:valve3,mixer,valve2,valve:ball,valve:globe,valve:diaphragm,valve:control,anglevalve,checkvalve']);
+  assert.deepEqual(ids('valve'), ['water:pressurereducer,checkvalve', 'piping:valve3,mixer,valve2,valve:ball,valve:globe,valve:diaphragm,valve:control,anglevalve,checkvalve']);
   assert.deepEqual(ids('groundwater'), ['water:watersource:well']);
   assert.deepEqual(ids('camera volume'), ['water:meter']);
   assert.deepEqual(ids('PUMP'), ['energy:heatpump', 'piping:pump']);
   assert.deepEqual(ids('pump heat'), ['energy:heatpump']);
   assert.deepEqual(ids('dhw'), ['energy:tank,tap']);
-  assert.deepEqual(ids('gas'), ['energy:boiler']);
+  assert.deepEqual(ids('gas'), ['energy:boiler,boiler:wood gasification']);
   assert.deepEqual(ids('tee'), ['piping:junction']);
   assert.deepEqual(ids('misc'), ['misc:housing,text,badge,gate,tile'], 'a section title matches its parts');
   assert.deepEqual(ids('xyz'), []);

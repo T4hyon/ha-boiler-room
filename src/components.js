@@ -339,7 +339,18 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
 <text data-outline x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
   const sleeve = (x, y) => `<rect data-outline x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
 
-  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active } = {}) {
+  const MAX_WELL_OUTLETS = 8;
+  const validWellOutlets = (count) => Number.isInteger(count) && count >= 1 && count <= MAX_WELL_OUTLETS;
+  const wellOutletName = (index) => index === 0 ? 'out' : `out${index + 1}`;
+  // New wells have evenly spaced upward nozzles; without an explicit count, retain the v1 side outlet.
+  const wellCoverPorts = (count) => validWellOutlets(count)
+    ? Object.fromEntries(Array.from({ length: count }, (_, i) => [wellOutletName(i), [60 + 40 * i, 0, 'up']])) : {};
+
+  /**
+   * livePorts (render-only): names of the ports whose attached pipe carries flow; a well's
+   * cover outlets follow them one by one. Mains, cisterns and side-outlet wells use active.
+   */
+  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active, outlets, livePorts } = {}) {
     const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
     if (kind === 'well' || kind === 'cistern') {
       const well = kind === 'well';
@@ -349,16 +360,22 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
       const known = num(value) && (well || (value >= 0 && value <= 100));
       // A well level in metres has no implied full-scale depth; show a schematic waterline.
       const fy = well ? 55 : 98 - value * 0.74;
-      const x = well ? 19 : 15, end = well ? 86 : 110;
-      return svg('0 0 154 124', `
-<rect data-outline="body" x="9" y="8" width="${well ? 84 : 107}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
+      const cover = well && validWellOutlets(outlets);
+      const width = cover ? 120 + 40 * (outlets - 1) : 154;
+      const body = cover ? width - 18 : well ? 84 : 107;
+      const x = well ? 19 : 15, end = cover ? width - 19 : well ? 86 : 110;
+      const nozzles = cover ? Object.entries(wellCoverPorts(outlets)).map(([name, [px]]) =>
+        `${waterStub(`M${px} 30V0`, Array.isArray(livePorts) && livePorts.includes(name))}<g transform="rotate(90 ${px} 11)">${sleeve(px, 11)}</g>`).join('')
+        : waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing) + sleeve(well ? 102 : 118, y);
+      return svg(`0 0 ${width} 124`, `
+<rect data-outline="body" x="9" y="8" width="${body}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
 <rect x="${x}" y="20" width="${end - x}" height="79" rx="5" fill="#121820"/>
 ${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${end - 5} 99 H${x + 5} Q${x} 99 ${x} 94Z" fill="#21536b" stroke="${WATER}" stroke-width=".9"/>` : ''}
-<rect data-outline x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
-${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
+<rect data-outline x="${well ? 3 : 44}" y="7" width="${cover ? width - 6 : well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
+${nozzles}
 ${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
 ${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
-<text data-outline x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
+<text data-outline x="${cover ? width / 2 : 64}" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
     }
     if (label === undefined) label = 'Mains';
     return svg('0 0 154 124', `
@@ -430,6 +447,34 @@ ${waterStub('M0 40H80', !!active)}
 </g>
 ${status !== undefined ? `<circle cx="70" cy="10" r="5" fill="${xml(statusColor(status))}" stroke="#10151c" stroke-width="1.5"${statusColor(status) === C.fault ? ' class="hc-pulse"' : ''}/>` : ''}
 ${text ? `<text data-outline x="${vertical ? lx : 40}" y="${vertical ? 44 : 90}" text-anchor="${vertical ? 'start' : 'middle'}" class="hc-txt" font-size="10" fill="${C.muted}">${text}</text>` : ''}`);
+  }
+
+  // ---------- pressure reducer and drain ----------
+  function pressurereducer({ dir, pIn, pOut, active, media } = {}) {
+    const { transform } = valveOrientation(false, dir);
+    const vertical = pumpTurns(dir) % 2 !== 0;
+    const chips = [['In', pIn], ['Out', pOut]].filter(([, p]) => p !== undefined);
+    const w = vertical && chips.length ? 155 : 80;
+    const h = vertical ? 80 : Math.max(80, 56 + 20 * chips.length);
+    const chipX = vertical ? 75 : 0, chipY = vertical ? 40 - 10 * chips.length : 57;
+    return svg(`0 0 ${w} ${h}`, `<g transform="${transform}">
+${waterStub('M0 40H26', !!active, mediumAt(media, 'in', WATER))}
+${waterStub('M54 40H80', !!active, mediumAt(media, 'out', WATER))}
+${sleeve(12, 40)}${sleeve(68, 40)}
+<path data-outline="body" d="M22 30H58V50H22Z M27 30V23Q27 18 32 18H48Q53 18 53 23V30Z" fill="#495361" ${VSTROKE}/>
+<path data-outline d="M40 11V18M34 11H46" fill="none" ${VSTROKE}/>
+<path d="M31 39H49M44 34L49 39L44 44" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>${chips.map(([side, p], i) => waterChip(chipX, chipY + 20 * i, 80,
+    `${side} · ${num(p) ? `${fpv(p)} ${pUnit()}` : '–'}`, num(p) ? C.ink : C.muted)).join('')}`);
+  }
+
+  function drain({ active, media } = {}) {
+    const color = mediumAt(media, 'in', WATER);
+    return svg('0 0 80 64', `
+<path data-outline="body" d="M13 21H67L48 42V53H32V42Z" fill="#35404c" ${VSTROKE}/>
+<path d="M19 24H61L44 41H36Z" fill="#151b23"/>
+${waterStub('M40 0V47', !!active, color)}
+<path data-outline d="M12 21H68M27 56H53M33 61H47" fill="none" stroke="#8896a7" stroke-width="2" stroke-linecap="round"/>`);
   }
 
   // ---------- water consumers ----------
@@ -945,32 +990,71 @@ ${fins.join('')}
   }
 
   // ---------- boiler ----------
+  const BOILER_FUELS = ['oil', 'gas', 'pellet', 'wood gasification'];
+  const BURN_PHASES = { 'heating up': 'Heating up', burning: 'Burning', 'burning out': 'Burning out' };
+
+  function pelletFeed(g, level) {
+    const pct = num(level) ? Math.min(100, Math.max(0, level)) : null;
+    const hopper = 'M50 72H100V91L83 105H67L50 91Z';
+    return `<defs>
+<clipPath id="${g}h"><path d="${hopper}"/></clipPath>
+<pattern id="${g}s" width="10" height="7" patternUnits="userSpaceOnUse"><rect width="10" height="7" fill="#775027"/><path d="M1 2l3 1m2 2l3 -1" stroke="#d8ab65" stroke-width="2" stroke-linecap="round"/></pattern>
+</defs>
+<g data-pellet-store="">
+<path d="${hopper}" fill="#14191f" stroke="#9b8871"/>
+<rect x="50" y="${105 - (pct ?? (level === undefined ? 50 : 0)) * .33}" width="50" height="33" fill="url(#${g}s)" clip-path="url(#${g}h)"/>
+<path d="M48 72H102" stroke="#c2aa8b" stroke-width="3" stroke-linecap="round"/>
+${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" fill="#16191d"/><text x="75" y="88" text-anchor="middle" class="hc-txt" font-size="11" fill="${pct === null ? C.muted : C.ink}">${pct === null ? '–' : `${Math.round(pct)}%`}</text>`}
+</g>
+<g data-pellet-auger="">
+<path d="M75 105V129L88 144" fill="none" stroke="#8f806d" stroke-width="9" stroke-linejoin="round"/>
+<path d="M72 117l6 3 -6 3 6 3 -3 3 6 1 -2 5 6 0 -2 5" fill="none" stroke="#3b3024" stroke-width="1.5"/>
+</g>`;
+  }
+
+  function woodDoors() {
+    return `<g data-wood-fill-door="">
+<rect x="46" y="79" width="58" height="29" rx="4" fill="#242025" stroke="#9c8476"/>
+<path d="M54 84v19m6 -5l15 -10m-9 13l15 -10" stroke="#b58a65" stroke-width="3" stroke-linecap="round"/>
+<path d="M93 87v12h5" fill="none" stroke="#c3a78d" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<rect data-wood-firebox="" x="45" y="121" width="62" height="47" rx="5" fill="#141113" stroke="#846b61"/>`;
+  }
+
   /**
    * anchors: render-only fitted port endpoints (portAnchors). The internal loop keeps its
    * place above the burner; between the body and a fitted port it jogs to the port's height.
    */
-  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors, anchorScale } = {}) {
+  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1,
+    fuel = 'oil', pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
     const L = side === 'left';
     const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
     const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
-    const gas = fuel === 'gas';
-    if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
+    const gas = fuel === 'gas', pellet = fuel === 'pellet', wood = fuel === 'wood gasification';
+    const solid = pellet || wood;
+    if (label === undefined) label = pellet ? 'Pellet boiler' : wood ? 'Wood gasification' : gas ? 'Gas boiler' : 'Oil boiler';
     const g = uid('bo');
     const burning = on && !fault;
+    const phase = typeof burnPhase === 'string' ? burnPhase.trim().toLowerCase().replace(/[-_\s]+/g, ' ') : '';
+    const telemetry = (x, y, value, known, anchor = 'start') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="hc-txt" font-size="10" fill="${known ? C.ink : C.muted}">${value}</text>`;
+    const readings = [
+      wood && tFlue !== undefined && telemetry(24, 65, `Flue ${num(tFlue) ? ftL(tFlue, 0) : '–'}`, num(tFlue)),
+      wood && burnPhase !== undefined && telemetry(75, 76, Object.hasOwn(BURN_PHASES, phase) ? BURN_PHASES[phase] : '–', Object.hasOwn(BURN_PHASES, phase), 'middle'),
+    ].filter(Boolean).join('');
     const flames = !burning ? '' : gas
       ? [58, 66, 74, 82, 90, 98, 106].map((x, i) => `
 <path class="hc-flick" style="animation-delay:${(i * 0.05).toFixed(2)}s" d="M${x} 160 C${x - 4} 154 ${x - 3} 148 ${x} ${140 + (i % 2) * 4} C${x + 3} 148 ${x + 4} 154 ${x} 160Z" fill="url(#${g}b)"/>`).join('')
-      : [62, 76, 90, 104].map((x, i) => `
+      : (pellet ? [86, 96] : wood ? [59, 73, 87] : [62, 76, 90, 104]).map((x, i) => `
 <path class="hc-flick" style="animation-delay:${i * 0.07}s" d="M${x} 160 C${x - 8} 150 ${x - 5} 140 ${x} ${128 + (i % 2) * 6} C${x + 5} 140 ${x + 8} 150 ${x} 160Z" fill="url(#${g}f)"/>`).join('');
     return svg('0 0 160 200', `
 <defs>
- <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pellet ? '#63736b' : wood ? '#70605b' : gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${pellet ? '#323d39' : wood ? '#393033' : gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
  <linearGradient id="${g}p" gradientUnits="userSpaceOnUse" x1="0" y1="108" x2="0" y2="158"><stop offset="0" stop-color="${tempColor(tFlow)}"/><stop offset="1" stop-color="${tempColor(tRet)}"/></linearGradient>
  <radialGradient id="${g}f" cx=".5" cy=".85" r=".8"><stop offset="0" stop-color="#fff7c2"/><stop offset=".35" stop-color="#ffc233"/><stop offset=".75" stop-color="#ff6a1a"/><stop offset="1" stop-color="#d2301a" stop-opacity=".2"/></radialGradient>
  <radialGradient id="${g}b" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".35" stop-color="#6cc0ff"/><stop offset=".8" stop-color="#2f6be0"/><stop offset="1" stop-color="#ffb040" stop-opacity=".5"/></radialGradient>
  <radialGradient id="${g}g" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="${gas ? .4 : .55}"/><stop offset="1" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="0"/></radialGradient>
 </defs>
-<rect data-outline x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
+<rect data-outline="" x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
 <rect x="13" y="23" width="130" height="165" rx="10" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
 <rect x="22" y="32" width="62" height="24" rx="4" fill="#0c1117" stroke="#3e4754"/>
@@ -978,13 +1062,13 @@ ${fins.join('')}
 <circle cx="102" cy="44" r="4" fill="${fault ? C.fault : burning ? C.ok : C.muted}"${fault ? ' class="hc-pulse"' : ''}/>
 <circle cx="118" cy="44" r="4" fill="#3b4451"/>
 <rect x="22" y="98" width="106" height="74" rx="8" fill="#0a0e13" stroke="#56606d" stroke-width="1.4"/>
-${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
+${pellet ? pelletFeed(g, pelletLevel) : wood ? woodDoors() : ''}${readings}${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
 ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
 ${(() => { const d = `M${e} ${ry}${ry === 156 ? '' : `H${j}V156`}${L ? 'H104Q114 156 114 146V122Q114 112 104 112' : 'H46Q36 156 36 146V122Q36 112 46 112'}${fy === 112 ? '' : `H${j}V${fy}`}H${e}`;
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
-  return `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
-<text data-outline x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
+  return `<path data-outline="" d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
+<text data-outline="" x="75" y="${solid ? 181 : 80}" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label == null ? '' : xml(label)}</text>`);
   }
 
   // ---------- heat pump (monobloc outdoor unit) ----------
@@ -1535,6 +1619,8 @@ ${rowSvg}`);
     meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
     watersource: { out: [154, 61, 'right'] },
     filter: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    pressurereducer: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    drain: { in: [40, 0, 'up'] },
     consumer: { in: [0, 60, 'left'], hot: [0, 80, 'left', 'optional'] },
     tank: tankPort,
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
@@ -1590,7 +1676,8 @@ ${rowSvg}`);
     const { type, props } = c;
     if (!Object.hasOwn(ports, type)) return null;
     const table = ports[type], p = props || {};
-    const local = typeof table === 'function' ? table(name, p) : Object.hasOwn(table, name) ? table[name] : null;
+    const geometry = type === 'watersource' && p.kind === 'well' && validWellOutlets(p.outlets) ? wellCoverPorts(p.outlets) : table;
+    const local = typeof geometry === 'function' ? geometry(name, p) : Object.hasOwn(geometry, name) ? geometry[name] : null;
     if (!local) return null;
     let [px, py, dir] = local;
     if (type === 'pump') {
@@ -1607,7 +1694,7 @@ ${rowSvg}`);
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
       [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
-    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || isPositionValve(type)) {
+    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || type === 'pressurereducer' || isPositionValve(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const threeWay = type === 'valve3' || type === 'mixer';
       if (threeWay && p.mirror != null && typeof p.mirror !== 'boolean') return null;
@@ -1631,7 +1718,7 @@ ${rowSvg}`);
       }
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
     } else if (type === 'watersource') {
-      if (p.kind === 'well') py = 23;
+      if (p.kind === 'well' && !validWellOutlets(p.outlets)) py = 23;
       else if (p.kind === 'cistern') py = 87;
     } else if (type === 'radiator' || type === 'collector') {
       const sides = presetSides(type, p);
@@ -1697,6 +1784,7 @@ ${rowSvg}`);
   function portNames(c) {
     if (!Object.hasOwn(ports, c.type)) return [];
     const table = ports[c.type], p = c.props || {};
+    if (c.type === 'watersource' && p.kind === 'well' && validWellOutlets(p.outlets)) return Object.keys(wellCoverPorts(p.outlets));
     if (typeof table !== 'function') return Object.keys(table);
     const names = [];
     if (Array.isArray(p.coils)) p.coils.forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
@@ -1896,7 +1984,8 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    MAX_WELL_OUTLETS, validWellOutlets,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
