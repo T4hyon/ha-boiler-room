@@ -30,6 +30,21 @@ const config = (components) => ({ layout: { version: 1, width: 400, height: 300,
 const pump = { id: 'pump', type: 'pump', x: 10, y: 10, props: { on: '$pump_on' } };
 const flush = () => new Promise(setImmediate);
 
+test('panel draws scaled artwork, attached pipes and matching setup outlines', () => {
+  const panel = new HeatingPanel();
+  const cfg = config([{ ...pump, scale: 150 }, { id: 'target', type: 'pump', x: 200, y: 30 }]);
+  cfg.layout.pipes.push({ from: 'pump.out', to: 'target.in' });
+  panel.hass = { user: { is_admin: true }, states: {} };
+  panel._setCfg(cfg);
+  panel._setup = true;
+  panel._renderSchematic();
+  const html = panel.$('card').innerHTML;
+  assert.match(html, /<svg x="10" y="10" width="120" height="129"[^>]+viewBox="0 0 80 86"/);
+  assert.match(html, /<svg x="200" y="30" width="80" height="86"[^>]+viewBox="0 0 80 86"/);
+  assert.match(html, /d="M130 70 L200 70"/);
+  assert.match(html, /class="outline missing" x="4" y="4" width="132" height="141"/);
+});
+
 test('Edit layout is admin-only and independent of read-only device mode', async () => {
   const panel = new HeatingPanel();
   const opened = [];

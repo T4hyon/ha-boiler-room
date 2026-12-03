@@ -3,6 +3,13 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Both designers can resize fixed-size symbols from 50% to 200%. Ports follow the artwork
+  and refit to the grid with Snap on; labels and value chips stay readable in the panel.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

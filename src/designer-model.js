@@ -241,7 +241,8 @@
       if (sizeCache.size > 500) sizeCache.clear();
       sizeCache.set(key, size);
     }
-    return size;
+    const scale = HC.symbolScale(c);
+    return scale === 1 ? size : size.map((v) => v * scale);
   }
 
   /** Bounding box in drawing coordinates. Junctions are anchored at their centre. */
@@ -1704,8 +1705,24 @@
       return true;
     }
 
+    /** Resize fixed-size artwork and refit its ports in the same undo step. */
+    setScale(id, value) {
+      const c = this.component(id);
+      if (!HC.canScale(c) || (value !== undefined && !HC.validScale(value))) return;
+      const scale = value === 100 ? undefined : value;
+      if (c.scale === scale) return;
+      this.edit(() => {
+        const before = HC.symbolScale(c);
+        if (scale === undefined) delete c.scale; else c.scale = scale;
+        if (before === HC.symbolScale(c)) return;
+        delete c.portAnchors;
+        if (this.grid > 1 && isNum(c.x) && isNum(c.y)) this.alignComponent(c, c.x, c.y, { refit: true });
+      });
+    }
+
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
     setField(id, key, value) {
+      if (key === 'scale') return this.setScale(id, value);
       const c = this.component(id);
       if (!c || key === 'id' || key === 'type') return;
       this.edit(() => { if (value === undefined) delete c[key]; else c[key] = value; });

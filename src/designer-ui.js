@@ -80,7 +80,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       artCache.set(key, m);
     }
     if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
-    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y);
+    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y, HC.symbolScale(c));
   }
 
   function draw() {
@@ -1001,6 +1001,15 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
   }
 
+  const SCALE_PRESETS = [50, 75, 100, 125, 150, 175, 200];
+  function scaleField(c) {
+    const scale = HC.validScale(c.scale) ? c.scale : 100;
+    const choices = SCALE_PRESETS.includes(scale) ? SCALE_PRESETS : [...SCALE_PRESETS, scale].sort((a, b) => a - b);
+    const labels = Object.fromEntries(choices.map((v) => [v, `${v}%`]));
+    return field('Symbol scale', 'enum', String(scale),
+      (v) => ed.setScale(c.id, v === undefined ? undefined : Number(v)), { opts: choices.map(String), def: '100' }, labels);
+  }
+
   function componentPanel(c) {
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
@@ -1012,6 +1021,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       h += stepper(key, c[key], (v) => ed.setField(id, key, v === undefined ? 0 : v),
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
+    if (HC.canScale(c)) h += scaleField(c);
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
@@ -1490,6 +1500,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 </ul>
 <h4>Select, move, rotate</h4><ul>
 <li>Click a part to select it and edit its properties on the right; drag it to move it. With <i>Snap</i> on, ports land on the grid.</li>
+<li><i>Symbol scale</i> resizes fixed-size parts and their ports. Sized parts such as tanks keep their own dimensions.</li>
 <li>${k('Shift')}+click adds a part or pipe to the selection or removes it; ${k('Shift')}+drag on empty space selects an area; ${k('Ctrl', 'A')} selects all parts. Drag one selected part to move all of them.</li>
 <li>${k('R')} rotates, ${k('M')} mirrors (or the buttons in the properties). Arrow keys nudge by one grid step, with ${k('Shift')} by 1 px.</li>
 <li>Drag a housing by its interior to move it with everything inside. Select it, then drag an edge or corner to resize it without moving any parts.</li>

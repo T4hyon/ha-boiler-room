@@ -1233,8 +1233,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
-            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y);
+            const scale = HC.symbolScale(c);
+            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = vb[1] * scale; h = vb[2] * scale;
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y, scale);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
