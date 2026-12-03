@@ -7,6 +7,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- Designer: the zone valve has a **Type** field. *Zone/shut-off valve* is the default; choose
+  ball, globe/plug, diaphragm or control to turn it into that valve, keeping its id, binding
+  (`open` becomes `position`), rotation, motor side and pipe connections. A manual or
+  motorised valve converts back to a zone valve the same way. Each change is one undo step,
+  in the standalone designer and in the editor in Home Assistant.
 - Domestic hot-water pipes: besides cold water (`"kind": "water"`), a pipe can carry hot
   water (`"hotwater"`, light coral) or hot-water circulation (`"circulation"`, lilac). Both
   colours stay clear of the heating temperature scale and ignore `t`. Choose the kind in the
@@ -20,6 +25,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Changed
 
+- The zone valve reads `open` like a valve position, so a binding keeps its meaning when the
+  type changes: `closed`, `off`, 0 and unknown states (such as `opening` without a
+  `current_position`) draw it closed, and HA `valve` entities use `current_position` when
+  reported. Before, any text, including `closed`, drew it open. A zone valve without `open`
+  still draws open.
 - A junction with exactly one pipe is now a validation warning (open end) instead of an
   error. A junction with no pipe is still an error.
 - Fresh-water station and tap stubs attached to a cold-water (`water`) pipe take the water
