@@ -11,6 +11,8 @@ BINDINGS_FORMAT = "heating_panel.bindings"
 # Drawing and tab ids are also file names and address parts.
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
 ENTITY_ID = re.compile(r"\w+\.\w+", re.ASCII)
+# Domestic water pipe kinds have a fixed colour, so their "t" is not a slot (HC.mediumColor).
+WATER_PIPE_KINDS = ("water", "hotwater", "circulation")
 
 
 class ProjectError(Exception):
@@ -67,7 +69,7 @@ def used_slots(panel: dict, drawings: dict) -> set[str]:
         for pipe in _list(drawing.get("pipes")):
             pipe = _items(pipe)
             for key in ("active", "speed", "pv", "t"):
-                if key != "t" or pipe.get("kind") != "water":
+                if key != "t" or pipe.get("kind") not in WATER_PIPE_KINDS:
                     walk(pipe.get(key))
         for chip in _list(drawing.get("chips")):
             if isinstance(chip, list) and chip:

@@ -20,6 +20,18 @@ All notable changes to Heating Panel are documented here. The format is based on
   (`open` becomes `position`), rotation, motor side and pipe connections. A manual or
   motorised valve converts back to a zone valve the same way. Each change is one undo step,
   in the standalone designer and in the editor in Home Assistant.
+- Domestic hot-water pipes: besides cold water (`"kind": "water"`), a pipe can carry hot
+  water (`"hotwater"`, light coral) or hot-water circulation (`"circulation"`, lilac). Both
+  colours stay clear of the heating temperature scale and ignore `t`. Choose the kind in the
+  pipe properties of both designers; gates offer the same kinds. Consumer hot inlets, taps,
+  the fresh-water station and valves draw their stubs in the colour of an attached domestic
+  water pipe. The demo's hot-water and circulation lines use the new kinds.
+- Open pipe ends: a junction with only one pipe is drawn as an end cap with a short dashed
+  tail (the pipe goes on, but is not connected here), in the panel and both designers. In the
+  designer, drag a pipe from a port and drop it in free space to end it open; dragging that end
+  onto a port connects it and removes the open end, and deleting its pipe (or the part at the
+  pipe's other end) removes it too. An open end is not a validation problem: no warning and
+  no banner in the panel.
 
 ### Changed
 
@@ -31,6 +43,18 @@ All notable changes to Heating Panel are documented here. The format is based on
 - Both designers manage named and legacy tank nozzles in the *Ports* list. Adding a nozzle
   uses a free grid position. Removing a connected nozzle, coil or heating rod asks before
   removing its pipes in the same undoable edit.
+- A junction with exactly one pipe is no longer an error: it is an open end. A junction with
+  no pipe is still an error.
+- Fresh-water station and tap stubs attached to a cold-water (`water`) pipe take the water
+  colour instead of their temperature colour.
+
+### Fixed
+
+- The internal lines of the boiler, the solar collector, the radiator and the heat pump, PV
+  and tank nozzles and tank coil leads now end exactly at their ports when the designer fitted
+  a port to the grid. Before, they stopped a few units off the pipe, with a grey join between
+  them. The internal lines keep their place (the boiler's loop stays above the burner); only
+  the stub between the body and the port jogs to the fitted height.
 
 ## [0.9.0] - 2026-12-02
 

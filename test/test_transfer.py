@@ -21,6 +21,11 @@ class UsedSlotsTest(unittest.TestCase):
         ]}
         self.assertEqual(transfer.used_slots({}, {"d": drawing}), {"room_t", "tank_top"})
 
+    def test_domestic_water_pipes_ignore_t(self):
+        pipes = [{"kind": kind, "t": f"${kind}_t", "active": f"${kind}_on"} for kind in ("pipe", "water", "hotwater", "circulation")]
+        self.assertEqual(transfer.used_slots({}, {"d": {"components": [], "pipes": pipes}}),
+                         {"pipe_t", "pipe_on", "water_on", "hotwater_on", "circulation_on"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -844,7 +844,7 @@
      430
     ]
    ],
-   "t": "$fw_hot",
+   "kind": "hotwater",
    "active": {
     "any": [
      {
@@ -858,7 +858,7 @@
   {
    "from": "tee_fw_hot.port",
    "to": "tap.in",
-   "t": "$fw_hot",
+   "kind": "hotwater",
    "active": {
     "$": "fw_flow",
     "gt": 0
@@ -867,13 +867,13 @@
   {
    "from": "tee_fw_hot.port",
    "to": "pump_circ.in",
-   "t": "$fw_circ",
+   "kind": "circulation",
    "active": "$pump_circ"
   },
   {
    "from": "pump_circ.out",
    "to": "tee_fw_cold.port",
-   "t": "$fw_circ",
+   "kind": "circulation",
    "active": "$pump_circ"
   },
   {
@@ -888,7 +888,7 @@
   {
    "from": "tee_fw_cold.port",
    "to": "fws.secondaryIn",
-   "t": "$fw_cold",
+   "kind": "water",
    "active": {
     "$": "fw_flow",
     "gt": 0

@@ -308,6 +308,7 @@
     "tab": "heating",
     "label": "Hot water",
     "t": "$fw_hot",
+    "kind": "hotwater",
     "dir": "right",
     "w": 150
    }
@@ -667,7 +668,7 @@
   {
    "from": "gate_dhw.port",
    "to": "hot_a3.port",
-   "t": "$fw_hot",
+   "kind": "hotwater",
    "active": {
     "any": [
      {
@@ -688,12 +689,12 @@
   {
    "from": "hot_a3.port",
    "to": "basin.hot",
-   "t": "$fw_hot"
+   "kind": "hotwater"
   },
   {
    "from": "hot_a3.port",
    "to": "hot_a2.port",
-   "t": "$fw_hot",
+   "kind": "hotwater",
    "active": {
     "any": [
      {
@@ -710,12 +711,12 @@
   {
    "from": "hot_a2.port",
    "to": "bathtub.hot",
-   "t": "$fw_hot"
+   "kind": "hotwater"
   },
   {
    "from": "hot_a2.port",
    "to": "shower.hot",
-   "t": "$fw_hot",
+   "kind": "hotwater",
    "via": [
     [
      120,

@@ -132,8 +132,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
-    const { states, valveColors } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const { states, valveColors, media } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
+    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, openEnds: v.openEnds });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k], { color, on, sp, pv } = states[k];
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
@@ -141,8 +142,8 @@ window.HPDesignerUI = { mount(root, embedded) {
       if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
     });
     for (const c of comps) s += grabZone(c);
-    for (const c of comps) if (c.type === 'junction') s += symbol(c);
-    for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c, valves.get(c.id));
+    for (const c of comps) if (c.type === 'junction') s += symbol(c, drawn(c));
+    for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c, drawn(c));
     s += '<g class="shape-outlines" pointer-events="none" aria-hidden="true"/>';
     if (edit) s += housingHandles() + tankLayer() + labelHandle() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
@@ -449,13 +450,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       const ref = handle.dataset.k, port = ed.resolveRef(ref);
       if (!port) return;
       selectTankPort(ref);
-      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, target: null }
+      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, start: p, target: null }
         : { type: 'tank-port', ref, original: ref, start: p, at: port.point, started: false };
       schedule();
       return;
     }
     if (handle && handle.dataset.h === 'link') {
-      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, target: null };
+      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, start: p, target: null };
       schedule();
       return;
     }
@@ -617,7 +618,12 @@ window.HPDesignerUI = { mount(root, embedded) {
         ed.sel = g.shift ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
       } else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
-      else flash('Drop the pipe on a port, a tank side or another pipe.');
+      else {
+        // Dragged into free space: the pipe ends there, open.
+        const far = Math.hypot(g.cur[0] - g.start[0], g.cur[1] - g.start[1]) >= px(16);
+        if (far && ed.connectToPoint(g.anchor, g.cur, { snap: view.snap }) >= 0) flash('Open pipe end added. Drag the end onto a port to connect it.');
+        else flash('Drop the pipe on a port, a tank side or another pipe, or in free space for an open end.');
+      }
     } else if (g.type === 'end' && g.started) {
       const target = dropTarget(toLayout(ev), g);
       if (target?.ref && !ed.reconnect(g.i, g.end, target.ref)) flash('Cannot reconnect there.', true);
@@ -1065,7 +1071,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
       const labels = path === 'display' && c.type === 'vessel'
-        ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' } : undefined;
+        ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
+        : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
       const value = ed.getProp(id, path);
       h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), o, labels);
@@ -1205,12 +1212,14 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     return h;
   }
 
+  // Domestic water kinds have a fixed colour; heating pipes ('pipe') take theirs from t.
+  const PIPE_KIND_LABELS = { pipe: 'Heating pipe', water: 'Cold-water pipe', hotwater: 'Hot-water pipe', circulation: 'Hot-water circulation', wire: 'Wire' };
   function pipePanel(i) {
     const p = ed.pipes[i];
     if (!isObj(p)) return layoutPanel();
     const set = (key) => (v) => ed.setPipe(i, key, v);
-    const wire = p.kind === 'wire';
-    let h = `<h3>${wire ? 'Wire' : p.kind === 'water' ? 'Cold-water pipe' : 'Pipe'}<small>pipes[${i}]</small></h3>`;
+    const wire = p.kind === 'wire', medium = HC.mediumColor(p.kind);
+    let h = `<h3>${wire ? 'Wire' : medium ? PIPE_KIND_LABELS[p.kind] : 'Pipe'}<small>pipes[${i}]</small></h3>`;
     if (Array.isArray(p.pts)) h += `<p class="help">Absolute route with ${p.pts.length} points (<code>pts</code>). Edit it as JSON below.</p>`;
     else {
       h += field('from', 'ports', p.from, set('from'));
@@ -1226,8 +1235,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         h += `<div class="acts">${action(`Edit ${end} tank port`, () => selectTankPort(p[end]))}</div>`;
       }
     }
-    h += field('kind', 'enum', p.kind, set('kind'), ['pipe', 'water', 'wire']);
-    if (!wire && p.kind !== 'water') h += field('t (temperature)', 'bind', p.t, set('t'));
+    h += field('kind', 'enum', p.kind, set('kind'), HC.PIPE_KINDS, PIPE_KIND_LABELS);
+    if (!wire && !medium) h += field('t (temperature)', 'bind', p.t, set('t'));
     h += field('active (flow)', 'bind', p.active, set('active'));
     h += sharedNote([p.t, p.active, p.speed, p.pv]);
     h += field('speed', 'bind', p.speed, set('speed'));
@@ -1564,10 +1573,10 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 <li>Drag empty space to pan; ${k('Ctrl')}+wheel or pinch zooms; <b>Fit</b> shows the whole drawing.</li>
 </ul>
 <h4>Connect pipes</h4><ul>
-<li>Drag from a port marker to another port. Drop on a tank edge to connect at that height, or on a pipe to add a tee (junction).</li>
+<li>Drag from a port marker to another port. Drop on a tank edge to connect at that height, on a pipe to add a tee (junction), or in free space for an open end (a pipe that goes on but is not connected).</li>
 <li>To start a pipe at a junction or tank nozzle, select it and drag its + handle (or ${k('Alt')}+drag it).</li>
 <li>Select a pipe to bend it: drag a ◆ to add a bend, drag a ● to move it, double-tap a ● to remove it. Drag an end ring to a highlighted port to reconnect the pipe. Deleting a tee with two pipes joins them.</li>
-<li>A pipe's <i>kind</i> picks pipe, water (cold water) or wire (power).</li>
+<li>A pipe's <i>kind</i> picks a heating pipe (coloured by <i>t</i>), cold water, hot water, hot-water circulation or a wire (power).</li>
 </ul>
 <h4>Properties and inputs</h4><ul>
 <li><code>$slot</code> names an input, e.g. <code>$pump_heating</code>. Entities are assigned later in the panel's setup mode, not here.</li>
