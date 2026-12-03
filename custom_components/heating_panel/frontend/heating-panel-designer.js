@@ -3419,9 +3419,11 @@ window.HPDesignerUI = { mount(root, embedded) {
   function propertyPanels(type, sections) {
     const tabs = Object.keys(propertyTabs).filter((key) => sections[key]);
     if (tabs.length === 1) return sections[tabs[0]];
-    const preferred = propertyTabByType.get(type);
+    const sel = ed.sel.join(), list = $('props').querySelector('.prop-tabs');
+    const shown = list && list.dataset.propSel === sel ? list.querySelector('[aria-selected="true"]').dataset.propTab : null;
+    const preferred = tabs.includes(shown) ? shown : propertyTabByType.get(type);
     const active = tabs.includes(preferred) ? preferred : tabs[0];
-    return `<div class="prop-tabs" role="tablist" aria-label="Properties" data-prop-type="${esc(type)}">${tabs.map((key) =>
+    return `<div class="prop-tabs" role="tablist" aria-label="Properties" data-prop-type="${esc(type)}" data-prop-sel="${esc(sel)}">${tabs.map((key) =>
       `<button type="button" role="tab" id="prop-tab-${key}" data-prop-tab="${key}" aria-controls="prop-panel-${key}" aria-selected="${key === active}" tabindex="${key === active ? 0 : -1}">${propertyTabs[key]}</button>`).join('')}</div>`
       + tabs.map((key) => `<div role="tabpanel" id="prop-panel-${key}" aria-labelledby="prop-tab-${key}" tabindex="0"${key === active ? '' : ' hidden'}>${sections[key]}</div>`).join('');
   }

@@ -11,6 +11,8 @@ console.log(await page.eval(async () => {
       { id: 'b', type: 'pump', x: 310, y: 55 },
       { id: 'tee', type: 'junction', x: 140, y: 210 },
       { id: 'buffer', type: 'tank', x: 65, y: 246, props: { w: 110, h: 80, sensors: { top: '$top' } } },
+      { id: 'iv', type: 'valve', x: 420, y: 220 },
+      { id: 'zv', type: 'valve2', x: 420, y: 300 },
     ],
     pipes: [{ from: 'a.out', to: 'b.in' }, { pts: [[310, 170], [450, 170]] }],
   };
@@ -141,5 +143,14 @@ console.log(await page.eval(async () => {
   button('General').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   await frame();
   check(JSON.parse(visible('General').querySelector('[data-json]').value).label === 'Pump B', 'a tab click commits the edited field');
+  await select(460, 260);
+  check(field(visible('General'), 'id').value === 'iv', 'inline valve selected');
+  button('Values/Links').click();
+  await select(460, 340);
+  check(field(visible('General'), 'id').value === 'zv', 'zone valve opens to General');
+  await change(field(visible('General'), 'type'), 'globe');
+  check(field(visible('General'), 'type').value === 'globe', 'a type change keeps the current tab');
+  await select(460, 260);
+  check(field(visible('Values/Links'), 'more (slot)'), 'other valves keep their remembered tab');
   return `${panel ? 'Embedded' : 'Standalone'} designer: property tabs, focus, memory and edits passed at ${innerWidth}px`;
 }));
