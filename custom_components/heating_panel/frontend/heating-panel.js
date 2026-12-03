@@ -434,10 +434,8 @@ ${text ? `<text data-outline x="${vertical ? lx : 40}" y="${vertical ? 44 : 90}"
   }
 
   // ---------- pressure reducer and drain ----------
-  const reducerFrame = ({ dir, mirror } = {}) => quarterTurn(dir, 80, 80, mirror === true);
-
-  function pressurereducer({ dir, mirror, pIn, pOut, active, media } = {}) {
-    const { transform } = reducerFrame({ dir, mirror });
+  function pressurereducer({ dir, pIn, pOut, active, media } = {}) {
+    const { transform } = valveOrientation(false, dir);
     const vertical = pumpTurns(dir) % 2 !== 0;
     const chips = [['In', pIn], ['Out', pOut]].filter(([, p]) => p !== undefined);
     const w = vertical && chips.length ? 155 : 80;
@@ -1640,7 +1638,7 @@ ${rowSvg}`);
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
       [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
-    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || isPositionValve(type)) {
+    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || type === 'pressurereducer' || isPositionValve(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const threeWay = type === 'valve3' || type === 'mixer';
       if (threeWay && p.mirror != null && typeof p.mirror !== 'boolean') return null;
@@ -1649,12 +1647,6 @@ ${rowSvg}`);
       dir = orientation.direction(dir);
     } else if (type === 'vessel') {
       const frame = vesselFrame(p);
-      [px, py] = frame.point(px, py);
-      dir = frame.direction(dir);
-    } else if (type === 'pressurereducer') {
-      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
-      if (p.mirror != null && typeof p.mirror !== 'boolean') return null;
-      const frame = reducerFrame(p);
       [px, py] = frame.point(px, py);
       dir = frame.direction(dir);
     } else if (['checkvalve', 'meter', 'filter'].includes(type)) {

@@ -173,7 +173,7 @@
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
-    pressurereducer: [DIR_FIELD, ['mirror', 'bool', false], ['pIn', 'bind'], ['pOut', 'bind']],
+    pressurereducer: [DIR_FIELD, ['pIn', 'bind'], ['pOut', 'bind']],
     drain: [],
     consumer: [['kind', 'enum', HC.CONSUMER_KINDS], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'],
       ['flow', 'bind'], ['today', 'bind'], ['month', 'bind']],
@@ -273,7 +273,7 @@
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
   const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'consumer', 'gate'].includes(c.type);
-  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer', 'pressurereducer'].includes(c.type);
+  const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry
   const sizeCache = new Map();

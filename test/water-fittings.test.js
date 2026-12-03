@@ -18,20 +18,44 @@ test('both water parts are discoverable by English and German names', () => {
   }
 });
 
-test('reducer geometry follows rotation and mirror without moving its pressure chips onto the pipe', () => {
-  const dirs = ['left', 'up', 'right', 'down'];
-  const points = [[0, 40], [40, 0], [80, 40], [40, 80]];
-  for (const [i, dir] of ['right', 'down', 'left', 'up'].entries()) {
-    for (const mirror of [false, true]) {
-      const props = { dir, mirror, pOut: 3 };
-      const edge = (j) => ({ point: points[j % 4], dir: dirs[j % 4] });
-      assert.deepEqual(HC.resolvePort(at('pressurereducer', props), 'in'), edge(i + (mirror ? 2 : 0)));
-      assert.deepEqual(HC.resolvePort(at('pressurereducer', props), 'out'), edge(i + (mirror ? 0 : 2)));
-      const art = HC.pressurereducer(props);
-      assert.ok(art.includes(`transform="rotate(${90 * i} 40 40)${mirror ? ' translate(80 0) scale(-1 1)' : ''}"`));
-      assert.ok(art.includes(i % 2 ? '</g><rect data-outline x="75" y="30"' : '</g><rect data-outline x="0" y="57"'));
+/** Map a point through an SVG transform list (rotate, translate, scale), rounded. */
+function mapPoint(transform, [x, y]) {
+  const ops = [...transform.matchAll(/(\w+)\(([^)]*)\)/g)].map(([, op, args]) => [op, args.trim().split(/[\s,]+/).map(Number)]);
+  for (const [op, a] of ops.reverse()) {
+    if (op === 'translate') [x, y] = [x + a[0], y + (a[1] ?? 0)];
+    else if (op === 'scale') [x, y] = [x * a[0], y * (a[1] ?? a[0])];
+    else if (op === 'rotate') {
+      const [deg, cx = 0, cy = 0] = a, r = deg * Math.PI / 180, dx = x - cx, dy = y - cy;
+      [x, y] = [cx + dx * Math.cos(r) - dy * Math.sin(r), cy + dx * Math.sin(r) + dy * Math.cos(r)];
     }
   }
+  return [Math.round(x), Math.round(y)];
+}
+
+test('reducer geometry follows rotation, keeping its pressure chips clear of the symbol', () => {
+  const dirs = ['left', 'up', 'right', 'down'];
+  const points = [[0, 40], [40, 0], [80, 40], [40, 80]];
+  // Body and bonnet with handle in the symbol's own (rightward) frame.
+  const symbol = [[22, 11], [58, 11], [22, 50], [58, 50]];
+  for (const [i, dir] of ['right', 'down', 'left', 'up'].entries()) {
+    const edge = (j) => ({ point: points[j % 4], dir: dirs[j % 4] });
+    assert.deepEqual(HC.resolvePort(at('pressurereducer', { dir }), 'in'), edge(i));
+    assert.deepEqual(HC.resolvePort(at('pressurereducer', { dir }), 'out'), edge(i + 2));
+    for (const props of [{ dir, pOut: 3 }, { dir, pIn: 5, pOut: 3 }]) {
+      const art = HC.pressurereducer(props);
+      const transform = art.match(/<g transform="([^"]*)">/)[1];
+      const corners = symbol.map((pt) => mapPoint(transform, pt));
+      const [x0, x1] = [Math.min(...corners.map(([x]) => x)), Math.max(...corners.map(([x]) => x))];
+      const [y0, y1] = [Math.min(...corners.map(([, y]) => y)), Math.max(...corners.map(([, y]) => y))];
+      const chips = [...art.matchAll(/<rect data-outline x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="9"/g)]
+        .map((m) => m.slice(1).map(Number));
+      assert.equal(chips.length, props.pIn === undefined ? 1 : 2);
+      for (const [x, y, w, h] of chips) {
+        assert.ok(x >= x1 || x + w <= x0 || y >= y1 || y + h <= y0, `${dir}: chip at ${x},${y} covers the symbol ${x0}-${x1} x ${y0}-${y1}`);
+      }
+    }
+  }
+  assert.equal(D.canMirror(at('pressurereducer')), false);
   assert.deepEqual(HC.requiredPorts('drain'), ['in']);
   assert.deepEqual(HC.resolvePort(at('drain'), 'in'), { point: [40, 0], dir: 'up' });
   assert.equal(HC.resolvePort(at('drain'), 'out'), null);

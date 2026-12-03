@@ -346,7 +346,7 @@ PV panel and tank are drawn to the fitted endpoints, so they meet the pipes exac
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right, at a height set by `props.kind` |
 | `filter` | `in`, `out`, rotated by `props.dir` |
-| `pressurereducer` | `in`, `out`, rotated by `props.dir` and reflected by `props.mirror` |
+| `pressurereducer` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the bonnet stays on top |
 | `drain` | `in` (at the top, faces up) |
 | `consumer` | `in` (cold water); shower, bathtub and washbasin also have an optional `hot` inlet 20 units below (or, with inlets on top or bottom, right of) `in`. `props.dir` is the direction the water flows in: `right` (default) puts the inlets on the left, `down` on top, `left` on the right, `up` at the bottom; the symbol stays upright. Ports sit on multiples of 20 units |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
@@ -497,7 +497,7 @@ pipe in that pipe's colour; with a heating pipe they keep their own colours.
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 | `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
 | `pressurereducer` | Inline pressure reducer. Optional `pOut` is a fixed setting in bar (e.g. `3`) or a pressure sensor slot. Optional `pIn` is an inlet pressure slot. Configured values appear as **In** and **Out** chips in the panel's pressure unit, with a dash if the sensor is unavailable. This is a display only; it does not set or simulate the pressure. |
-| `drain` | Compact funnel for a discharge pipe, e.g. from a consumer, relief valve or backwash line. Connect the pipe to `in`. The drain animates when that pipe flows; it needs no binding of its own. |
+| `drain` | Compact funnel at the end of a discharge pipe, e.g. from a valve's `out` (a drain cock, or a valve standing in for a relief valve) or from a junction. Connect the pipe to `in`. The drain animates when that pipe flows; it needs no binding of its own. |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
 
 A consumer animates while it runs and shows *Running*, or *Idle* when its `active` or `flow`
@@ -796,7 +796,7 @@ file ask first when the drawing has changes that you have not downloaded or copi
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone, 3-way, mixing, ball,
 globe, diaphragm, control, angle and check valves, water filter, pressure reducer, water meter,
-water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves, pressure reducer),
+water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves),
 <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
