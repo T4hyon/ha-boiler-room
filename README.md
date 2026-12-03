@@ -363,6 +363,15 @@ Both components accept `actuator: "manual"` (lever or handwheel; the default), `
 The actuator is a drawing option, not a control command. The zone valve (`valve2`) uses
 its existing `motor` switch; the check valve (`checkvalve`, Rückschlagventil) has no motor.
 
+The zone valve's **Type** reads *Zone/shut-off valve (default)* and also lists ball,
+globe/plug, diaphragm and control. Picking one of those turns the part into a `valve` of
+that type: the id, `open` binding (now `position`), `color`, rotation, motor (`motor` becomes
+`actuator: "motor"` or `"manual"`) and motor side stay, and so do the pipe ends. A
+left-pointing valve is mirrored rather than turned, so its origin moves 20 px to keep the
+ports in place. A `valve` with a manual or motor actuator lists *Zone/shut-off valve* and
+converts back the same way. Both conversions are a single undo step. Drawings are unchanged
+until you change the type.
+
 Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
 The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
 use `current_position` when reported, including while moving, or fall back to `open`/`closed`.
