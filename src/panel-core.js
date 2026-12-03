@@ -853,7 +853,7 @@ aside[hidden],#setup-parts[hidden]{display:none}
 @media(max-width:870px){
  aside{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:62%;border-left:0;border-top:1px solid rgba(255,255,255,.15);border-radius:16px 16px 0 0;z-index:10;box-shadow:0 -10px 30px rgba(0,0,0,.5);overflow-y:auto}
  #setup-parts .hp-parts-list{max-height:16vh}
- .body:has(>aside:not([hidden])) .content{padding-bottom:62vh;scroll-padding-bottom:62vh}
+ .body:has(>aside:not([hidden])) .content{padding-bottom:62vh}
 }`;
 
   // ---------------------------------------------------------------- panel
@@ -1132,9 +1132,14 @@ aside[hidden],#setup-parts[hidden]{display:none}
       if (this._layoutOk && this._drawing) { this._renderSchematic(); this._renderChips(); } else { this.$('card').innerHTML = ''; this.$('chips').innerHTML = ''; this._sig.card = this._sig.chips = ''; }
       this._renderNote();
       if (this._setup && this._layoutOk) this._parts.update(this._cur?.getParts || noParts, this._hass.states, this._bindings, this._sel);
-      if (this._revealPart) {
-        this._revealPart = false;
-        this.$('card').querySelector('.outline.sel')?.scrollIntoView({ block: 'center', inline: 'center' });
+      const outline = this._revealPart && this.$('card').querySelector('.outline.sel');
+      this._revealPart = false;
+      if (outline) {
+        // On narrow screens the setup sheet overlays the bottom of the viewport. A scroll margin
+        // of its height centres the part above it, whether .content or the page itself scrolls.
+        const side = this.$('side');
+        if (getComputedStyle(side).position === 'fixed') outline.style.scrollMarginBottom = `${side.getBoundingClientRect().height}px`;
+        outline.scrollIntoView({ block: 'center', inline: 'center' });
       }
     }
 

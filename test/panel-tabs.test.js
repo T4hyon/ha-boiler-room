@@ -133,6 +133,32 @@ test('setup Parts shows the tab on screen as soon as the entity picker closes', 
   assert.doesNotMatch(list.innerHTML, /data-part="tile_1"/);
 });
 
+test('a part picked from Parts is scrolled into view above the narrow-screen setup sheet', (t) => {
+  const panel = open();
+  const section = panel.$('setup-parts'), list = section.querySelector('ul'), side = panel.$('side');
+  section.open = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  // Narrow screen: the sheet is fixed to the bottom and 533 px tall. Either .content or the
+  // page itself may scroll, so the reserved space must travel with the scroll request.
+  let sheet = 'fixed';
+  globalThis.getComputedStyle = (el) => ({ position: el === side ? sheet : 'static' });
+  t.after(() => { delete globalThis.getComputedStyle; });
+  side.getBoundingClientRect = () => ({ left: 0, top: 327, height: 533 });
+  const scrolls = [];
+  panel.$('card').querySelector = (selector) => selector !== '.outline.sel' ? null : {
+    style: {}, scrollIntoView(opts) { scrolls.push({ marginBottom: this.style.scrollMarginBottom, ...opts }); },
+  };
+  const pick = (part) => { list.click({ target: { closest: () => ({ dataset: { part } }) } }); panel._render(); };
+  pick('tile_1');
+  assert.deepEqual(scrolls, [{ marginBottom: '533px', block: 'center', inline: 'center' }]);
+  panel._render();
+  assert.equal(scrolls.length, 1, 'only picking from the list scrolls');
+  sheet = 'static'; // wide screen: the side panel sits beside the drawing
+  pick('tile_1');
+  assert.deepEqual(scrolls[1], { marginBottom: undefined, block: 'center', inline: 'center' });
+});
+
 test('a project shows a tab bar; the address picks the tab, the home tab is the default', () => {
   let panel = open();
   assert.equal(panel._cur.id, 'home');
