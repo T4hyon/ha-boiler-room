@@ -8,6 +8,9 @@
     ['unlinked', 'Not linked', () => render({})],
     ['unavailable', 'Position unavailable', () => render({ positionMissing: true })],
   ];
+  // Domestic water pipe kinds side by side.
+  const domestic = (flow) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100">${['water', 'hotwater', 'circulation']
+    .map((kind, k) => `<g opacity="${flow ? 1 : 0.45}">${HC.pipePath(`M10 ${25 + 25 * k}H150`, { color: HC.mediumColor(kind), flow })}</g>`).join('')}</svg>`;
   root.HC_STATES = [
     { id: 'pump', title: 'Circulation pump', states: [
       ['off', 'Off', () => HC.pump({ on: false })],
@@ -197,6 +200,9 @@
       ['idle', 'Idle', () => HC.crossing({})],
       ['fwd', 'Flow →, ↓', () => HC.crossing({ flowH: 1, flowV: 1 })],
       ['rev', 'Flow ←, ↑', () => HC.crossing({ flowH: -1, flowV: -1 })],
+      ['water', 'Cold water, hot water, circulation (flowing)', () => domestic(1)],
+      ['water-idle', 'Cold water, hot water, circulation (idle)', () => domestic(0)],
+      ['open', 'Open ends (not connected)', () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100">${HC.pipePath('M20 30H120', { color: HC.HOT_WATER })}${HC.openEnd([120, 30], 'right')}${HC.pipePath('M30 90V60', { color: HC.tempColor(40) })}${HC.openEnd([30, 60], 'up')}</svg>`],
     ] },
     { id: 'badge', title: 'Temperature labels', states: [
       ['cold', '18.4 °C', () => HC.badge({ t: 18.4, name: 'Return' })],

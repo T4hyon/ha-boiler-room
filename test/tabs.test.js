@@ -130,8 +130,9 @@ test('a gate on a cold-water pipe draws its stub in the water colour', () => {
   assert.match(HC.gate({ label: 'Cold water', target: 'Water', t: 12, kind: 'water' }), />12\.0°C · Water</, 'the temperature is still the reading');
   const ends = Lib.prepareLayout(demo).views.flatMap((v) => v.pipes.flatMap(({ p }) => [p.from, p.to].map((ref) =>
     [p.kind, v.drawing.components.find((c) => c.type === 'gate' && `${c.id}.port` === ref)]))).filter(([, gate]) => gate);
-  assert.deepEqual(ends.map(([kind, gate]) => [gate.id, kind, stub(HC.gate(gate.props)) === HC.WATER]),
-    [['gate_mains', 'water', true], ['gate_fws', 'water', true], ['gate_dhw', undefined, false]], 'the demo gates match their pipes');
+  assert.deepEqual(ends.map(([kind, gate]) => [gate.id, kind, stub(HC.gate(gate.props)) === HC.mediumColor(kind)]),
+    [['gate_mains', 'water', true], ['gate_fws', 'water', true], ['gate_dhw', 'hotwater', true]], 'the demo gates match their pipes');
+  for (const kind of ['hotwater', 'circulation']) assert.equal(stub(HC.gate({ t: 50, kind })), HC.mediumColor(kind), kind);
 });
 
 test('a status or temperature from an entity cannot leave its attribute', () => {

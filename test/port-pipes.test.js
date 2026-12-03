@@ -238,7 +238,7 @@ test('component ids must not contain a dot, and references split at the first do
   assert.deepEqual(pipes[0].pts, [[130, 435], [60, 435]]);
 });
 
-test('layout validation reports both bad endpoints, invalid waypoints and a dangling junction', () => {
+test('layout validation reports both bad endpoints, invalid waypoints and an open junction end', () => {
   const L = layout([
     junction('dead_end', 60, 50),
     { ...symbol('tank', { w: 100 }), id: 'buffer' },
@@ -256,9 +256,11 @@ test('layout validation reports both bad endpoints, invalid waypoints and a dang
     'pipes[1]: unknown port "missing.out" at "from".',
     'pipes[1]: unknown port "buffer.right@1.1" at "to".',
     'pipes[2]: "via" must be a list of [x, y] points.',
-    'junction "dead_end": open end; connect at least two pipe ends.',
   ]);
-  assert.deepEqual(validateLayout(L), { fatal, errors, warnings: [] });
+  // One pipe at a junction is an intentional open end: a warning, drawn with an end cap.
+  const warnings = ['junction "dead_end": open end; only one pipe is connected.'];
+  assert.deepEqual(validateLayout(L), { fatal, errors, warnings });
+  assert.deepEqual(prepareLayout(L).views[0].openEnds, { dead_end: 'down' });
   assert.deepEqual(pipes.map(({ i }) => i), [3]);
 });
 

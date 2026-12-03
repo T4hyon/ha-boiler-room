@@ -195,7 +195,7 @@
       ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
       ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
       ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
-    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
+    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water', 'hotwater', 'circulation']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
   /**
@@ -1814,11 +1814,35 @@
       });
     }
 
-    /** Move one end of a port pipe to another port. */
+    /**
+     * Run a pipe from a port to a free point: it ends at a new junction there (snapped to the
+     * grid unless snap is false), drawn as an open end (a pipe that goes on but is not
+     * connected). One undo step; returns the pipe index, or -1.
+     */
+    connectToPoint(ref, point, { snap = true } = {}) {
+      if (!this.resolveRef(ref) || !Array.isArray(point) || point.length !== 2 || !point.every(isNum)) return -1;
+      const id = this.uniqueId('end');
+      const [x, y] = point.map((v) => (snap ? this.snap(v) : Math.round(v)));
+      return this.edit((d) => {
+        d.components.push({ id, type: 'junction', x, y });
+        const i = this.connect(ref, `${id}.port`);
+        if (i < 0) d.components.pop();
+        return i;
+      });
+    }
+
+    /** Move one end of a port pipe to another port. An open end it leaves behind goes away. */
     reconnect(i, end, ref) {
       const p = this.pipes[i];
       if (!isObj(p) || p.pts || (end !== 'from' && end !== 'to') || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
-      this.edit(() => { p[end] = ref; });
+      const old = p[end], dot = typeof old === 'string' ? old.indexOf('.') : -1;
+      const left = dot > 0 && old.slice(dot + 1) === 'port' ? this.component(old.slice(0, dot)) : null;
+      this.edit((d) => {
+        p[end] = ref;
+        if (left?.type === 'junction' && !this.pipes.some((q) => isObj(q) && (q.from === old || q.to === old || Array.isArray(q.pts)))) {
+          d.components.splice(d.components.indexOf(left), 1);
+        }
+      });
       return true;
     }
 
