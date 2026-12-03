@@ -34,7 +34,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   const view = Object.assign({ zoom: 1, grid: 10, snap: true, precision: D.PRECISION },
     embedded ? pick1(safeParse(viewSaved), 'precision') : safeParse(viewSaved), { mode: 'edit', pxSteps: false });
   if (!PRECISIONS.includes(view.precision)) view.precision = D.PRECISION;
-  let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null, spaceHeld = false;
+  let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null, spaceHold = null, overCanvas = false;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
   $('styles').innerHTML = HC.junction(); // the library's shared animation CSS
@@ -417,15 +417,15 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     if (pointers.size > 2) return;
-    const mods = { button: ev.button, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, space: spaceHeld };
+    const mods = { button: ev.button, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, space: !!spaceHold };
     // Middle button or Space+drag pans anywhere, also over parts.
     const early = D.pressIntent({ ...mods, onPart: true });
-    if (early !== 'pan' && ev.button > 0) return;
+    if (!early) return;
     if (embedded) svg.focus({ preventScroll: true });
     capture(svg, ev.pointerId);
     if (early === 'pan') { ev.preventDefault(); startPan(ev); return; }
     const p = toLayout(ev);
-    const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    const add = early === 'toggle';
     if (view.mode === 'test') {
       const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
@@ -528,6 +528,9 @@ window.HPDesignerUI = { mount(root, embedded) {
   }
   // macOS turns Ctrl+click into a context menu; on the drawing it toggles the selection instead.
   svg.addEventListener('contextmenu', (ev) => { if (ev.ctrlKey && view.mode !== 'test') ev.preventDefault(); });
+
+  svg.addEventListener('pointerenter', () => { overCanvas = true; });
+  svg.addEventListener('pointerleave', () => { overCanvas = false; });
 
   svg.addEventListener('pointermove', (ev) => {
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
@@ -677,7 +680,7 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const prev = hover?.ref;
-    if (spaceHeld) {
+    if (spaceHold) {
       hover = null;
       svg.style.cursor = 'grab';
       hint('Space+drag pans the drawing.');
@@ -1732,12 +1735,11 @@ ${save}
     const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
     if (root.querySelector('dialog[open]')) return;
     if (embedded && mod && key === 's') { ev.preventDefault(); embedded.save(); return; }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    // Space held: dragging pans (buttons and folds keep Space for themselves).
-    if (ev.key === ' ' && !mod && !ev.target.closest?.('button, a, summary')) {
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target.isContentEditable) return;
+    // Space held: dragging pans (away from the drawing, buttons and folds keep Space for themselves).
+    if (ev.key === ' ' && !mod && (spaceHold || overCanvas || !ev.target.closest?.('button, a, summary'))) {
       ev.preventDefault();
-      if (!spaceHeld && !gesture) svg.style.cursor = 'grab';
-      spaceHeld = true;
+      holdSpace();
       return;
     }
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
@@ -1769,13 +1771,24 @@ ${save}
     if (handled) { ev.preventDefault(); schedule(); }
   });
 
+  function holdSpace() {
+    if (spaceHold) return;
+    spaceHold = new AbortController();
+    window.addEventListener('blur', releaseSpace, { signal: spaceHold.signal });
+    document.addEventListener('visibilitychange', releaseSpace, { signal: spaceHold.signal });
+    if (!gesture) svg.style.cursor = 'grab';
+  }
   function releaseSpace() {
-    if (!spaceHeld) return;
-    spaceHeld = false;
+    if (!spaceHold) return;
+    spaceHold.abort();
+    spaceHold = null;
     if (!gesture) svg.style.cursor = '';
   }
-  root.addEventListener('keyup', (ev) => { if (ev.key === ' ') releaseSpace(); });
-  window.addEventListener('blur', releaseSpace);
+  root.addEventListener('keyup', (ev) => {
+    if (ev.key !== ' ' || !spaceHold) return;
+    ev.preventDefault();
+    releaseSpace();
+  });
 
   // ------------------------------------------------------------------ autosave
   let savedAt = -1;
@@ -1801,6 +1814,7 @@ ${save}
     load(layout) { ed.load(layout, { tab: ed.currentTab, drawing: ed.currentTab == null ? ed.drawingId : null }); resetView(); },
     cancelGesture() {
       if (gesture) { cancelEdit(gesture); gesture = null; pointers.clear(); schedule(); }
+      releaseSpace();
     },
   };
 } };
