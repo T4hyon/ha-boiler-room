@@ -522,7 +522,7 @@ cover and named from left to right: `out`, `out2`, `out3`, and so on. Removal ta
 last outlet first and asks before deleting any attached pipes; the first outlet always
 remains. Like the side outlet, `out` needs a pipe (otherwise validation reports an open
 end); further outlets may stay unused. Draw pumps as separate parts on their respective
-pipes, as the demo's water tab does. A version 1 well without `outlets` keeps its original
+pipes, as the demo's water tab does. An older well without `outlets` keeps its original
 right-side `out`; adding an outlet moves it to the cover without changing the name used by
 port-referenced pipes. Existing `pumpOn` bindings continue to display the built-in pump, but
 the designer does not offer that field for new wells.
