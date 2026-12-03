@@ -611,9 +611,10 @@ Test mode, click pumps and valves or change their test input values to try other
   no fixed value or assigned entity, a two-way valve is assumed open, a three-way valve
   uses A, and a mixer sits at 50 % and opens both branches. **Assume closed without a
   signal** (`props.assumeClosed: true`) changes that fallback: a two-way valve is closed,
-  a three-way valve passes neither branch, and a mixer sits at 0 % (B only). The symbol
-  shows the assumed setting. An assigned but unavailable or invalid valve reading blocks
-  the passage instead of assuming it open.
+  a three-way valve passes neither branch, and a mixer sits at 0 %: the B bypass stays
+  open rather than blocking both branches. In a pumped heating loop the symbol shows
+  the assumed setting, but a missing percentage still reads `–%`. An assigned but
+  unavailable or invalid reading blocks the passage instead of using an assumption.
 - Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
   through; a heat exchanger's two sides stay separate. A tank's body ports share a
   reservoir (also suitable for drawing a hydraulic separator); each coil is a separate

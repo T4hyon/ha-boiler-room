@@ -140,7 +140,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     const flow = Lib.automaticFlow(ed.cur, pipes, resolved);
     const { states, valveColors, media, livePorts } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), Lib.consumerFeeds(resolved), flow);
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
-    const drawn = (c) => Lib.drawProps(c, props.get(c), { media, livePorts, openEnds: v.openEnds });
+    const drawn = (c) => Lib.drawProps(c, props.get(c), { media, livePorts, openEnds: v.openEnds, flow });
     const i = selectedPipe();
     pipeExplanation = isObj(ed.pipes[i]) ? Lib.explainPipe({ p: ed.pipes[i], i, state: states[pipes.findIndex((r) => r.i === i)], flow }) : '';
     pipes.forEach(({ p, i }, k) => {

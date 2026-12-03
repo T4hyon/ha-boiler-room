@@ -237,7 +237,7 @@ ${head.art}
 <polygon data-outline points="25,78 55,78 40,50" fill="${cAB}" ${VSTROKE}/>
 <polygon points="14,35 14,65 40,50" fill="none" ${VSTROKE}/><polygon points="66,35 66,65 40,50" fill="none" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
-</g>${head.label}${percentChip(...frame.point(67.5, 16), known ? Math.round(pos * 100) : '–')}`);
+</g>${head.label}${percentChip(...frame.point(67.5, 16), known && !props.positionAssumed ? Math.round(pos * 100) : '–')}`);
   }
 
   /** 2-way zone valve. open reads like a valve position (> 0 is open); unset draws open. */
@@ -273,7 +273,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     return num(value) && value >= 0 && value <= 100 ? value : null;
   }
 
-  function positionValve({ type, actuator: head = 'manual', position, positionMissing, color = C.hot, dir, motorSide } = {}, angle = false) {
+  function positionValve({ type, actuator: head = 'manual', position, positionMissing, positionAssumed, color = C.hot, dir, motorSide } = {}, angle = false) {
     if (!VALVE_TYPES.includes(type)) type = angle ? 'globe' : 'ball';
     const pct = valvePosition(position), open = pct > 0, closed = pct === 0;
     const partial = pct > 0 && pct < 100;
@@ -317,9 +317,9 @@ ${pct === null ? '' : `<path d="M32.43 ${y - 3.4}H47.57A8.3 8.3 0 0 1 47.57 ${y 
 ${ball ? `<circle data-outline cx="63" cy="${stemY}" r="3" fill="#c3ccd8"/>` : ''}`;
     }
     let chip = '';
-    if (partial || control || (pct === null && positionMissing)) {
+    if (partial || control || ((pct === null || positionAssumed) && positionMissing)) {
       const [x, cy] = angle ? point(67.5, 16) : dir === 'down' ? [62.5, 73] : dir === 'up' ? [14.5, 71] : [67.5, 16];
-      const label = pct === null ? '–' : partial && pct < 1 ? '&lt;1' : partial && pct > 99 ? '&gt;99' : Math.round(pct);
+      const label = pct === null || positionAssumed ? '–' : partial && pct < 1 ? '&lt;1' : partial && pct > 99 ? '&gt;99' : Math.round(pct);
       chip = percentChip(x, cy, label);
     }
     // The box/dome are shifted just enough to stay inside the angle valve's viewBox.
@@ -2055,24 +2055,26 @@ ${rowSvg}`);
     }
     // A pipe is automatic when it shares a loop with a pump, whatever the pump and valve states.
     const groups = blocks([...edges.values(), ...passages]);
-    const circuit = new Set([...edges].filter(([, e]) => groups.get(e)?.some((x) => x.type === 'pump')).map(([i]) => i));
-    return { edges, passages, circuit };
+    const pumped = (edge) => groups.get(edge)?.some((e) => e.type === 'pump');
+    const circuit = new Set([...edges].filter(([, edge]) => pumped(edge)).map(([i]) => i));
+    const valves = new Set(passages.filter((edge) => edge.setting && pumped(edge)).map(({ id }) => id));
+    return { edges, passages, circuit, valves };
   }
 
-  // Resolved props of unsensed valves take the assumed setting, so the symbol shows what the flow uses.
-  function assumeValves(comps, hasBinding) {
-    const assumed = new Set();
-    for (const { c, p } of comps) {
+  // Keep the assumed position separate from sensor readings and legacy pipe demand.
+  function valveAssumptions(comps, valves, hasBinding) {
+    const assumed = new Map();
+    for (const { c } of comps) {
+      if (!valves.has(c.id)) continue;
       const setting = VALVE_PROPS.get(c.type);
-      if (!setting || hasSignal(c.props?.[setting], hasBinding)) continue;
-      p[setting] = ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0];
-      assumed.add(c.id);
+      if (hasSignal(c.props?.[setting], hasBinding)) continue;
+      assumed.set(c.id, ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0]);
     }
     return assumed;
   }
 
-  function valvePassage(edge, p, assumed) {
-    const { setting, id, type, to } = edge, value = p[setting];
+  function valvePassage(edge, value, assumed) {
+    const { setting, id, type, to } = edge;
     const known = setting === 'path' ? value === 'A' || value === 'B'
       : setting === 'pos' ? number(value) && value >= 0 && value <= 1 : HC.valvePosition(value) !== null;
     const open = known && (setting === 'path' ? value === to
@@ -2087,7 +2089,7 @@ ${rowSvg}`);
     const parts = new Map(comps.map(({ c, p }) => [c.id, p]));
     return passages.map((edge) => {
       const { id, type, setting } = edge, p = parts.get(id);
-      if (setting) return valvePassage(edge, p, assumed.has(id));
+      if (setting) return assumed.has(id) ? valvePassage(edge, assumed.get(id), true) : valvePassage(edge, p[setting], false);
       if (type === 'pump') {
         const speed = number(p.speed) ? Math.min(1, Math.max(0, p.speed)) : DEFAULT_SPEED;
         const running = !!p.on && !p.fault && speed > 0;
@@ -2251,9 +2253,10 @@ ${rowSvg}`);
   const cache = new WeakMap();
   function evaluate(pipes, comps, hasBinding = () => true) {
     if (!cache.has(pipes)) cache.set(pipes, { graph: topology(pipes, comps) });
-    const memo = cache.get(pipes), passages = passageStates(memo.graph.passages, comps, assumeValves(comps, hasBinding));
-    const key = JSON.stringify(passages.map((e) => [e.pass, e.speed, e.blocked]));
-    if (key !== memo.key) { memo.key = key; memo.result = solve(memo.graph, passages); }
+    const memo = cache.get(pipes), assumed = valveAssumptions(comps, memo.graph.valves, hasBinding);
+    const passages = passageStates(memo.graph.passages, comps, assumed);
+    const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed]]);
+    if (key !== memo.key) { memo.key = key; memo.result = { ...solve(memo.graph, passages), assumed }; }
     return memo.result;
   }
 
@@ -2615,7 +2618,14 @@ ${rowSvg}`);
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, livePorts, openEnds } = {}) {
+  function drawProps(c, p, { media, livePorts, openEnds, flow } = {}) {
+    if (flow?.assumed.has(c.id)) {
+      const setting = flow.assumed.get(c.id);
+      if (c.type === 'valve2') p.open = setting;
+      else if (c.type === 'valve3') p.path = setting;
+      else if (c.type === 'mixer') { p.pos = setting; p.positionAssumed = true; }
+      else if (HC.isPositionValve(c.type)) { p.position = setting; p.positionAssumed = true; }
+    }
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
@@ -3711,7 +3721,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds, flow);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
       const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds });
+      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds, flow });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, x.direction, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);

@@ -60,24 +60,26 @@
     }
     // A pipe is automatic when it shares a loop with a pump, whatever the pump and valve states.
     const groups = blocks([...edges.values(), ...passages]);
-    const circuit = new Set([...edges].filter(([, e]) => groups.get(e)?.some((x) => x.type === 'pump')).map(([i]) => i));
-    return { edges, passages, circuit };
+    const pumped = (edge) => groups.get(edge)?.some((e) => e.type === 'pump');
+    const circuit = new Set([...edges].filter(([, edge]) => pumped(edge)).map(([i]) => i));
+    const valves = new Set(passages.filter((edge) => edge.setting && pumped(edge)).map(({ id }) => id));
+    return { edges, passages, circuit, valves };
   }
 
-  // Resolved props of unsensed valves take the assumed setting, so the symbol shows what the flow uses.
-  function assumeValves(comps, hasBinding) {
-    const assumed = new Set();
-    for (const { c, p } of comps) {
+  // Keep the assumed position separate from sensor readings and legacy pipe demand.
+  function valveAssumptions(comps, valves, hasBinding) {
+    const assumed = new Map();
+    for (const { c } of comps) {
+      if (!valves.has(c.id)) continue;
       const setting = VALVE_PROPS.get(c.type);
-      if (!setting || hasSignal(c.props?.[setting], hasBinding)) continue;
-      p[setting] = ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0];
-      assumed.add(c.id);
+      if (hasSignal(c.props?.[setting], hasBinding)) continue;
+      assumed.set(c.id, ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0]);
     }
     return assumed;
   }
 
-  function valvePassage(edge, p, assumed) {
-    const { setting, id, type, to } = edge, value = p[setting];
+  function valvePassage(edge, value, assumed) {
+    const { setting, id, type, to } = edge;
     const known = setting === 'path' ? value === 'A' || value === 'B'
       : setting === 'pos' ? number(value) && value >= 0 && value <= 1 : HC.valvePosition(value) !== null;
     const open = known && (setting === 'path' ? value === to
@@ -92,7 +94,7 @@
     const parts = new Map(comps.map(({ c, p }) => [c.id, p]));
     return passages.map((edge) => {
       const { id, type, setting } = edge, p = parts.get(id);
-      if (setting) return valvePassage(edge, p, assumed.has(id));
+      if (setting) return assumed.has(id) ? valvePassage(edge, assumed.get(id), true) : valvePassage(edge, p[setting], false);
       if (type === 'pump') {
         const speed = number(p.speed) ? Math.min(1, Math.max(0, p.speed)) : DEFAULT_SPEED;
         const running = !!p.on && !p.fault && speed > 0;
@@ -256,9 +258,10 @@
   const cache = new WeakMap();
   function evaluate(pipes, comps, hasBinding = () => true) {
     if (!cache.has(pipes)) cache.set(pipes, { graph: topology(pipes, comps) });
-    const memo = cache.get(pipes), passages = passageStates(memo.graph.passages, comps, assumeValves(comps, hasBinding));
-    const key = JSON.stringify(passages.map((e) => [e.pass, e.speed, e.blocked]));
-    if (key !== memo.key) { memo.key = key; memo.result = solve(memo.graph, passages); }
+    const memo = cache.get(pipes), assumed = valveAssumptions(comps, memo.graph.valves, hasBinding);
+    const passages = passageStates(memo.graph.passages, comps, assumed);
+    const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed]]);
+    if (key !== memo.key) { memo.key = key; memo.result = { ...solve(memo.graph, passages), assumed }; }
     return memo.result;
   }
 

@@ -353,7 +353,14 @@
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, livePorts, openEnds } = {}) {
+  function drawProps(c, p, { media, livePorts, openEnds, flow } = {}) {
+    if (flow?.assumed.has(c.id)) {
+      const setting = flow.assumed.get(c.id);
+      if (c.type === 'valve2') p.open = setting;
+      else if (c.type === 'valve3') p.path = setting;
+      else if (c.type === 'mixer') { p.pos = setting; p.positionAssumed = true; }
+      else if (HC.isPositionValve(c.type)) { p.position = setting; p.positionAssumed = true; }
+    }
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
@@ -1449,7 +1456,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds, flow);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
       const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds });
+      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds, flow });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, x.direction, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);

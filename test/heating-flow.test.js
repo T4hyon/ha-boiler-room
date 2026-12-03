@@ -19,7 +19,11 @@ function run(L, values = {}, { hasBinding, pipes = Lib.prepareDrawing(L).pipes }
   const flow = Lib.automaticFlow(L, pipes, comps, hasBinding);
   const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
   const { states } = Lib.pipeStates(pipes, valves, (p) => Lib.resolveBinding(p, val), Lib.consumerFeeds(comps), flow);
-  return { flow, states, comps, on: states.map((s) => !!s.on), why: (i) => Lib.explainPipe({ p: L.pipes[i], i, flow, state: states[i] }) };
+  const drawn = (id) => {
+    const { c, p } = comps.find(({ c }) => c.id === id);
+    return Lib.drawProps(c, { ...p }, { flow });
+  };
+  return { flow, states, drawn, on: states.map((s) => !!s.on), why: (i) => Lib.explainPipe({ p: L.pipes[i], i, flow, state: states[i] }) };
 }
 const pump = ['P1', 'pump', { on: '$running', speed: '$rate', dir: 'left' }];
 const withValve = (type, props, options) => drawing([pump, ['V1', type, props], ['R', 'radiator']], [
@@ -190,15 +194,15 @@ test('unsensed valves are drawn with the setting automatic flow assumes', () => 
   for (const [type, field, open] of [['valve2', 'open', true], ['valve', 'position', true], ['anglevalve', 'position', true]]) {
     const L = withValve(type, { [field]: '$position' });
     const assumedOpen = run(L, { running: true }, unsensed);
-    assert.equal(assumedOpen.comps[1].p[field], open);
-    assert.equal(HC.valvePosition(assumedOpen.comps[1].p[field]), 100);
+    assert.equal(assumedOpen.drawn('V1')[field], open);
+    assert.equal(HC.valvePosition(assumedOpen.drawn('V1')[field]), 100);
     assert.deepEqual(assumedOpen.on, [true, true, true]);
     L.components[1].props.assumeClosed = true;
     const assumedClosed = run(L, { running: true }, unsensed);
-    assert.equal(HC.valvePosition(assumedClosed.comps[1].p[field]), 0);
+    assert.equal(HC.valvePosition(assumedClosed.drawn('V1')[field]), 0);
     assert.deepEqual(assumedClosed.on, [false, false, false]);
     assert.match(assumedClosed.why(0), /valve V1 \(assumed closed\)/);
-    assert.equal(run({ ...L, flow: 'manual' }, { running: true }, unsensed).comps[1].p[field], null);
+    assert.equal(run({ ...L, flow: 'manual' }, { running: true }, unsensed).drawn('V1')[field], null);
   }
   const branches = [['P1.out', 'V1.AB'], ['V1.A', 'T.port'], ['V1.B', 'T.port'], ['T.port', 'P1.in']];
   for (const [type, field, open, closed, openOn, closedOn] of [
@@ -207,13 +211,44 @@ test('unsensed valves are drawn with the setting automatic flow assumes', () => 
   ]) {
     const L = drawing([pump, ['V1', type, { [field]: '$setting', dir: 'up', mirror: true }], ['T', 'junction']], branches);
     const assumedOpen = run(L, { running: true }, unsensed);
-    assert.equal(assumedOpen.comps[1].p[field], open);
+    assert.equal(assumedOpen.drawn('V1')[field], open);
     assert.deepEqual(assumedOpen.on, openOn);
     L.components[1].props.assumeClosed = true;
     const assumedClosed = run(L, { running: true }, unsensed);
-    assert.equal(assumedClosed.comps[1].p[field], closed);
+    assert.equal(assumedClosed.drawn('V1')[field], closed);
     assert.deepEqual(assumedClosed.on, closedOn);
     assert.deepEqual(run(L, { running: true, setting: open }).on, openOn, 'measured values take priority over the assumption');
+  }
+});
+
+test('heating valve assumptions never open a manual water valve run', () => {
+  const L = drawing([pump, ['V1', 'valve', { position: '$heatValve' }], ['R', 'radiator'],
+    ['Main', 'watersource'], ['V2', 'valve', { position: '$waterValve' }], ['C', 'consumer', { active: true }], ['T', 'junction']], [
+    ['P1.out', 'V1.in'], ['V1.out', 'R.in'], ['R.out', 'P1.in'],
+    ['Main.out', 'V2.in', { kind: 'water' }], ['V2.out', 'C.in', { kind: 'water' }],
+    ['V1.in', 'T.port', { kind: 'water', active: true }],
+  ]);
+  const unlinked = { hasBinding: () => false };
+  const automatic = run(L, { running: true }, unlinked);
+  const manual = run({ ...L, flow: 'manual' }, { running: true }, unlinked);
+  assert.deepEqual(automatic.on, [true, true, true, false, false, false]);
+  assert.deepEqual(automatic.on.slice(3), manual.on.slice(3));
+  assert.equal(automatic.drawn('V1').position, true);
+  assert.equal(automatic.drawn('V2').position, null);
+});
+
+test('assumed valve geometry does not present an unlinked percentage as a reading', () => {
+  const options = { hasBinding: () => false };
+  const position = withValve('valve', { type: 'control', position: '$position' });
+  const mixer = drawing([pump, ['V1', 'mixer', { pos: '$position' }], ['T', 'junction']], [
+    ['P1.out', 'V1.AB'], ['V1.A', 'T.port'], ['V1.B', 'T.port'], ['T.port', 'P1.in'],
+  ]);
+  for (const [L, render, measured, label] of [[position, HC.valve, 100, '100'], [mixer, HC.mixer, 0.5, '50']]) {
+    const art = () => render(run(L, { running: true }, options).drawn('V1'));
+    assert.match(art(), />–%<\/text>/);
+    L.components[1].props.assumeClosed = true;
+    assert.match(art(), />–%<\/text>/);
+    assert.match(render(run(L, { running: true, position: measured }).drawn('V1')), new RegExp(`>${label}%<`));
   }
 });
 
