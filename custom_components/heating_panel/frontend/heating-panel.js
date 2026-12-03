@@ -1864,6 +1864,9 @@ ${rowSvg}`);
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if ('scale' in c && !(HC.canScale(c) && HC.validScale(c.scale))) {
+        warnings.push(`${at}: ${HC.canScale(c) ? '"scale" must be a percentage from 50 to 200' : `type "${c.type}" cannot be scaled`}; it is drawn at 100%.`);
+      }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
         if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);

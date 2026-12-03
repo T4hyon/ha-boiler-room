@@ -105,3 +105,30 @@ test('free placement keeps the origin and uses scaled native ports; sized parts 
     assert.deepEqual(ed.portsOf({ ...c, scale: 200 }), ed.portsOf(c));
   }
 });
+
+test('a scale that cannot apply is a layout warning and the symbol stays at 100%', () => {
+  const components = [
+    { id: 'ok', type: 'pump', x: 0, y: 0, scale: 150 },
+    { id: 'plain', type: 'pump', x: 0, y: 100, scale: 100 },
+    { id: 'factor', type: 'pump', x: 100, y: 0, scale: 1.5 },
+    { id: 'big', type: 'pump', x: 100, y: 100, scale: 250 },
+    { id: 'text', type: 'pump', x: 200, y: 0, scale: '150' },
+    { id: 'buffer', type: 'tank', x: 300, y: 0, scale: 150 },
+  ];
+  const layout = { version: 1, width: 600, height: 400, components, pipes: [] };
+  const { fatal, errors, warnings } = Lib.prepareLayout(layout);
+  assert.equal(fatal, false);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.filter((w) => w.startsWith('components[')), [
+    'components[2] "factor": "scale" must be a percentage from 50 to 200; it is drawn at 100%.',
+    'components[3] "big": "scale" must be a percentage from 50 to 200; it is drawn at 100%.',
+    'components[4] "text": "scale" must be a percentage from 50 to 200; it is drawn at 100%.',
+    'components[5] "buffer": type "tank" cannot be scaled; it is drawn at 100%.',
+  ]);
+  for (const c of components.slice(2)) {
+    assert.deepEqual(D.bbox(c), D.bbox({ ...c, scale: undefined }), `${c.id} keeps its native size`);
+  }
+  const ed = new D.Editor(layout);
+  assert.deepEqual(ed.validate().filter((m) => m.text.includes('scale')).map((m) => [m.level, m.target]),
+    [['warning', 'c:factor'], ['warning', 'c:big'], ['warning', 'c:text'], ['warning', 'c:buffer']]);
+});
