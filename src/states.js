@@ -186,12 +186,12 @@
     ] },
     { id: 'pelletboiler', title: 'Pellet boiler / Pelletkessel', states: [
       ['off', 'Standby', () => HC.boiler({ fuel: 'pellet', pelletLevel: 72, tFlow: 32, tRet: 30 })],
-      ['on', 'Firing, low pellet level', () => HC.boiler({ fuel: 'pellet', pelletLevel: 18, on: true, flow: true, tFlow: 66, tRet: 45, power: 12500 })],
+      ['on', 'Firing, low pellet level', () => HC.boiler({ fuel: 'pellet', pelletLevel: 18, on: true, flow: true, tFlow: 66, tRet: 45 })],
       ['unknown', 'Pellet level unavailable', () => HC.boiler({ fuel: 'pellet', pelletLevel: null })],
     ] },
     { id: 'woodgasifier', title: 'Wood gasification boiler / Holzvergaser', states: [
       ['heatup', 'Heating up', () => HC.boiler({ fuel: 'wood gasification', on: true, tFlow: 44, tRet: 32, tFlue: 95, burnPhase: 'heating up' })],
-      ['burning', 'Burning', () => HC.boiler({ fuel: 'wood gasification', on: true, flow: true, tFlow: 77, tRet: 60, tFlue: 176, burnPhase: 'burning', power: 21000 })],
+      ['burning', 'Burning', () => HC.boiler({ fuel: 'wood gasification', on: true, flow: true, tFlow: 77, tRet: 60, tFlue: 176, burnPhase: 'burning' })],
       ['burnout', 'Burning out', () => HC.boiler({ fuel: 'wood gasification', flow: true, tFlow: 63, tRet: 51, tFlue: 90, burnPhase: 'burning out' })],
     ] },
     { id: 'heatpump', title: 'Heat pump (monobloc)', states: [

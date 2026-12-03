@@ -60,11 +60,10 @@ test('solid-fuel artwork renders optional readings and distinguishes firing from
   assert.match(HC.boiler({ fuel: 'pellet', pelletLevel: null }), />–<\/text>/);
   assert.doesNotMatch(HC.boiler({ fuel: 'pellet' }), />[\d–]+%?<\/text>/);
   const gasifier = (props) => HC.boiler({ fuel: 'wood gasification', ...props });
-  const wood = gasifier({ burnPhase: 'Burning_out', tFlue: 181, power: 20500, flow: true });
+  const wood = gasifier({ burnPhase: 'Burning_out', tFlue: 181, flow: true });
   assert.match(wood, /data-wood-fill-door[\s\S]*data-wood-firebox/);
   assert.match(wood, />Burning out<\/text>/);
   assert.match(wood, />Flue 181 °C<\/text>/);
-  assert.match(wood, />20\.50 kW<\/text>/);
   assert.match(wood, /class="hc-flow"/);
   assert.doesNotMatch(wood, /class="hc-flick"/);
   assert.match(gasifier({ on: true, burnPhase: 'Heating-up' }), />Heating up<\/text>[\s\S]*class="hc-flick"/);
@@ -79,7 +78,7 @@ test('solid-fuel artwork renders optional readings and distinguishes firing from
 test('panel slots filter fuel telemetry and resolve real entity units and phase mappings', () => {
   const components = [
     { id: 'pellet', type: 'boiler', props: { fuel: 'pellet', pelletLevel: '$pellets' } },
-    { id: 'wood', type: 'boiler', props: { fuel: 'wood gasification', on: '$on', tFlue: '$flue', burnPhase: '$phase', power: '$output' } },
+    { id: 'wood', type: 'boiler', props: { fuel: 'wood gasification', on: '$on', tFlue: '$flue', burnPhase: '$phase' } },
   ];
   const slots = Lib.deriveSlots({ components });
   const states = {
@@ -87,11 +86,10 @@ test('panel slots filter fuel telemetry and resolve real entity units and phase 
     on: { state: 'on', attributes: {} },
     flue: { state: '356', attributes: { unit_of_measurement: '°F' } },
     phase: { state: 'Abbrand', attributes: {} },
-    output: { state: '20.5', attributes: { unit_of_measurement: 'kW' } },
   };
   for (const [key, kind, id] of [
     ['pellets', 'percent', 'sensor.pellets'], ['flue', 'temperature', 'sensor.flue'],
-    ['phase', 'state', 'input_text.phase'], ['output', 'power', 'sensor.output'],
+    ['phase', 'state', 'input_text.phase'],
   ]) {
     assert.equal(slots.get(key).kind, kind);
     assert.equal(slots.get(key).optional, true);
@@ -106,7 +104,6 @@ test('panel slots filter fuel telemetry and resolve real entity units and phase 
   const art = draw(wood);
   assert.match(art, />Flue 180 °C<\/text>/);
   assert.match(art, />Burning<\/text>/);
-  assert.match(art, />20\.50 kW<\/text>/);
   states.flue.state = 'unavailable';
   assert.match(draw(wood), />Flue –<\/text>/);
 });

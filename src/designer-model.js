@@ -183,7 +183,7 @@
     collector: [['connect', 'enum', ['same', 'opposite']], ['side', 'enum', ['right', 'left']], ['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
     radiator: [['connect', 'enum', ['opposite', 'same']], ['side', 'enum', ['left', 'right']], ['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
     boiler: [['label', 'text'], ['fuel', 'enum', HC.BOILER_FUELS], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
-      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['power', 'bind'],
+      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'],
       ['pelletLevel', 'bind', ({ props }) => props.fuel === 'pellet' || props.pelletLevel !== undefined ? undefined : null],
       ...['tFlue', 'burnPhase'].map((key) => [key, 'bind', ({ props }) => props.fuel === 'wood gasification' || props[key] !== undefined ? undefined : null])],
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],

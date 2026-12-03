@@ -233,8 +233,7 @@ when the component is clicked.
 `"wood gasification"`. All use the same `flow` and `return` ports on `side: "right"`
 (default) or `"left"`, so changing the fuel does not move or disconnect pipes. Bind `on`
 for the burner, `tFlow` / `tRet` for supply / return temperatures, and `flow` to animate
-water movement independently of the burner. An optional `power` binding displays boiler
-output (normalized to watts). The new fuels have additional optional bindings:
+water movement independently of the burner. The new fuels have additional optional bindings:
 
 | Fuel | Prop | Input |
 | --- | --- | --- |

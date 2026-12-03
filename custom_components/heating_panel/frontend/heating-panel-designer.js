@@ -184,7 +184,7 @@
     collector: [['connect', 'enum', ['same', 'opposite']], ['side', 'enum', ['right', 'left']], ['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
     radiator: [['connect', 'enum', ['opposite', 'same']], ['side', 'enum', ['left', 'right']], ['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
     boiler: [['label', 'text'], ['fuel', 'enum', HC.BOILER_FUELS], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
-      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['power', 'bind'],
+      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'],
       ['pelletLevel', 'bind', ({ props }) => props.fuel === 'pellet' || props.pelletLevel !== undefined ? undefined : null],
       ...['tFlue', 'burnPhase'].map((key) => [key, 'bind', ({ props }) => props.fuel === 'wood gasification' || props[key] !== undefined ? undefined : null])],
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
@@ -3458,7 +3458,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
     const set = (path) => (v) => ed.setProp(id, path, v);
-    let h = `<h3>${esc(D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    let h = `<h3>${esc(D.TITLES[c.type === 'boiler' ? `boiler:${props.fuel}` : c.type] || D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
     h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
     h += stepMode();
     for (const key of ['x', 'y']) {

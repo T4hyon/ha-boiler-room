@@ -981,7 +981,7 @@ ${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" 
    * place above the burner; between the body and a fitted port it jogs to the port's height.
    */
   function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1,
-    fuel = 'oil', power, pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
+    fuel = 'oil', pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
     const L = side === 'left';
     const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
     const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
@@ -992,9 +992,7 @@ ${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" 
     const burning = on && !fault;
     const phase = typeof burnPhase === 'string' ? burnPhase.trim().toLowerCase().replace(/[-_\s]+/g, ' ') : '';
     const telemetry = (x, y, value, known, anchor = 'start') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="hc-txt" font-size="10" fill="${known ? C.ink : C.muted}">${value}</text>`;
-    const powerText = !num(power) ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
     const readings = [
-      power !== undefined && telemetry(126, solid ? 65 : 53, powerText, num(power), 'end'),
       wood && tFlue !== undefined && telemetry(24, 65, `Flue ${num(tFlue) ? ftL(tFlue, 0) : '–'}`, num(tFlue)),
       wood && burnPhase !== undefined && telemetry(75, 76, Object.hasOwn(BURN_PHASES, phase) ? BURN_PHASES[phase] : '–', Object.hasOwn(BURN_PHASES, phase), 'middle'),
     ].filter(Boolean).join('');

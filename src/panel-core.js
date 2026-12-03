@@ -579,8 +579,7 @@
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) ||
-          (c.type === 'meter' && k !== 'reading') || (c.type === 'boiler' && k === 'power') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);

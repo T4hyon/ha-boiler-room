@@ -982,7 +982,7 @@ ${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" 
    * place above the burner; between the body and a fitted port it jogs to the port's height.
    */
   function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1,
-    fuel = 'oil', power, pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
+    fuel = 'oil', pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
     const L = side === 'left';
     const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
     const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
@@ -993,9 +993,7 @@ ${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" 
     const burning = on && !fault;
     const phase = typeof burnPhase === 'string' ? burnPhase.trim().toLowerCase().replace(/[-_\s]+/g, ' ') : '';
     const telemetry = (x, y, value, known, anchor = 'start') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="hc-txt" font-size="10" fill="${known ? C.ink : C.muted}">${value}</text>`;
-    const powerText = !num(power) ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
     const readings = [
-      power !== undefined && telemetry(126, solid ? 65 : 53, powerText, num(power), 'end'),
       wood && tFlue !== undefined && telemetry(24, 65, `Flue ${num(tFlue) ? ftL(tFlue, 0) : '–'}`, num(tFlue)),
       wood && burnPhase !== undefined && telemetry(75, 76, Object.hasOwn(BURN_PHASES, phase) ? BURN_PHASES[phase] : '–', Object.hasOwn(BURN_PHASES, phase), 'middle'),
     ].filter(Boolean).join('');
@@ -2526,8 +2524,7 @@ ${rowSvg}`);
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) ||
-          (c.type === 'meter' && k !== 'reading') || (c.type === 'boiler' && k === 'power') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
