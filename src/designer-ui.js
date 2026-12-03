@@ -970,7 +970,6 @@ window.HPDesignerUI = { mount(root, embedded) {
       tab.tabIndex = active ? 0 : -1;
       $(tab.getAttribute('aria-controls')).hidden = !active;
     }
-    button.focus();
   }
 
   function renderSide() {
@@ -1013,11 +1012,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     const tab = ev.target.closest('[data-prop-tab]');
     if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) {
       const tabs = [...tab.parentElement.children], index = tabs.indexOf(tab);
-      const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1
-        : (index + (ev.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+      const next = tabs[ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1
+        : (index + (ev.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length];
       ev.preventDefault();
       ev.stopPropagation();
-      activatePropertyTab(tabs[next]);
+      activatePropertyTab(next);
+      next.focus();
       return;
     }
     if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
@@ -1040,7 +1040,11 @@ window.HPDesignerUI = { mount(root, embedded) {
   $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step]')) ev.preventDefault(); });
   $('props').addEventListener('click', (ev) => {
     const tab = ev.target.closest('[data-prop-tab]');
-    if (tab) { activatePropertyTab(tab); return; }
+    if (tab) {
+      activatePropertyTab(tab);
+      if (ev.detail) { tab.blur(); if (embedded) svg.focus({ preventScroll: true }); }
+      return;
+    }
     const s = ev.target.closest('button[data-step]');
     if (s) { doStep(s.dataset.step, +s.dataset.dir, ev.altKey); return; }
     const b = ev.target.closest('[data-act]');

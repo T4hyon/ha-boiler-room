@@ -115,5 +115,14 @@ console.log(await page.eval(async () => {
   check(field(visible('Style'), 'Corner radius').value === '13', 'Style tab 1 px steps apply to the corner radius');
   stepButton('Grid').click();
   await frame();
+  await select(350, 95);
+  const pointerTab = button('General');
+  pointerTab.focus();
+  pointerTab.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  check(!root.activeElement?.closest?.('#props'), 'a pointer click does not leave a property tab focused');
+  const x = Number(field(visible('General'), 'x').value);
+  (root.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  await frame();
+  check(Number(field(visible('General'), 'x').value) < x, 'ArrowLeft nudges the part after a tab click');
   return `${panel ? 'Embedded' : 'Standalone'} designer: property tabs, focus, memory and edits passed at ${innerWidth}px`;
 }));
