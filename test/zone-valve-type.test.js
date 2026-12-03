@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 globalThis.HTMLElement = class {};
-globalThis.customElements = { get: () => undefined, define: () => {} };
+let HeatingPanel;
+globalThis.customElements = { get: () => undefined, define: (_, cls) => { HeatingPanel = cls; } };
 require('../src/components.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
@@ -135,4 +136,67 @@ test('existing zone valves are unchanged until edited', () => {
   const src = layout({ open: '$zv', dir: 'left', motorSide: 'top' });
   const ed = new D.Editor(JSON.parse(JSON.stringify(src)));
   assert.deepEqual(JSON.parse(ed.exportText()).components, src.components);
+});
+
+/** Whether the panel draws the part open: a zone valve's drawing, a valve's position above 0 %. */
+function panelReads(c, bound) {
+  const panel = Object.create(HeatingPanel.prototype);
+  panel._cfg = { bindings: bound ? { zv: bound.id } : {} };
+  panel._hass = { states: bound ? { [bound.id]: { state: bound.state, attributes: bound.attrs || {} } } : {} };
+  const p = panel._props(c, new Map());
+  if (c.type === 'valve') return HC.valvePosition(p.position) > 0;
+  const art = HC.valve2(p);
+  assert.ok(art === HC.valve2({ ...p, open: true }) || art === HC.valve2({ ...p, open: false }));
+  return art === HC.valve2({ ...p, open: true });
+}
+
+const READINGS = [
+  ['switch on', '$zv', { id: 'switch.zv', state: 'on' }, true],
+  ['switch off', '$zv', { id: 'switch.zv', state: 'off' }, false],
+  ['valve open', '$zv', { id: 'valve.zv', state: 'open' }, true],
+  ['valve closed', '$zv', { id: 'valve.zv', state: 'closed' }, false],
+  ['valve opening without a position', '$zv', { id: 'valve.zv', state: 'opening' }, false],
+  ['valve closing at 30 %', '$zv', { id: 'valve.zv', state: 'closing', attrs: { current_position: 30 } }, true],
+  ['valve opening at 0 %', '$zv', { id: 'valve.zv', state: 'opening', attrs: { current_position: 0 } }, false],
+  ['percentage 35', '$zv', { id: 'sensor.zv', state: '35', attrs: { unit_of_measurement: '%' } }, true],
+  ['percentage 0', '$zv', { id: 'sensor.zv', state: '0', attrs: { unit_of_measurement: '%' } }, false],
+  ['unavailable', '$zv', { id: 'valve.zv', state: 'unavailable', attrs: { current_position: 80 } }, false],
+  ['unassigned', '$zv', null, false],
+  ['text closed', 'closed', null, false],
+  ['text open', 'open', null, true],
+  ['false', false, null, false],
+  ['number 0', 0, null, false],
+  ['number 60', 60, null, true],
+  ['unset', undefined, null, true],
+];
+
+test('a zone valve reads open and closed the same after converting to a valve and back', () => {
+  for (const [name, open, bound, expected] of READINGS) {
+    const ed = new D.Editor(layout(open === undefined ? {} : { open }));
+    const reads = () => panelReads(ed.component('zv'), bound);
+    assert.equal(reads(), expected, `zone valve, ${name}`);
+    ed.setValveType('zv', 'ball');
+    assert.equal(ed.component('zv').type, 'valve');
+    assert.equal(reads(), expected, `as a valve, ${name}`);
+    ed.setValveType('zv', 'zone');
+    assert.equal(ed.component('zv').type, 'valve2');
+    assert.equal(reads(), expected, `zone valve again, ${name}`);
+  }
+});
+
+test('a valve reads open and closed the same after converting to a zone valve and back', () => {
+  for (const [name, position, bound, expected] of READINGS) {
+    if (position === undefined) continue;
+    const ed = new D.Editor(layout({}));
+    ed.setValveType('zv', 'globe');
+    ed.setProp('zv', 'position', position);
+    const reads = () => panelReads(ed.component('zv'), bound);
+    assert.equal(reads(), expected, `valve, ${name}`);
+    ed.setValveType('zv', 'zone');
+    assert.equal(ed.component('zv').type, 'valve2');
+    assert.equal(reads(), expected, `as a zone valve, ${name}`);
+    ed.setValveType('zv', 'globe');
+    assert.equal(ed.component('zv').type, 'valve');
+    assert.equal(reads(), expected, `valve again, ${name}`);
+  }
 });

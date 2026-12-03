@@ -228,12 +228,11 @@
     const side = from.includes(props.motorSide) ? props.motorSide : from[0];
     if (side !== to[0] && to.includes(side)) next.motorSide = side;
   }
-  /** Props of a valve converted from zone valve props, as `type`. open becomes position. */
+  /** Props of a valve converted from zone valve props, as `type`. open becomes position (unset: open). */
   function zoneToValveProps(props, type) {
-    const { open, motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
+    const { open = 'open', motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
     const motorised = motor !== false;
-    const next = { type, actuator: motorised ? 'motor' : 'manual' };
-    if (open !== undefined) next.position = open;
+    const next = { type, actuator: motorised ? 'motor' : 'manual', position: open };
     if (color !== undefined) next.color = color;
     if (dir !== undefined) next.dir = dir;
     if (motorised) carryMotorSide('valve2', 'valve', { dir, motorSide }, next);

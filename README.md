@@ -372,6 +372,12 @@ ports in place. A `valve` with a manual or motor actuator lists *Zone/shut-off v
 converts back the same way. Both conversions are a single undo step. Drawings are unchanged
 until you change the type.
 
+The zone valve reads `open` like a valve's `position` (see below), so a converted binding
+keeps its meaning: it is open above 0 % (`on`, `open`, `true` or a number up to 100) and
+closed at `off`, `closed`, `false`, 0, or an unknown state such as `opening` without a
+`current_position`. A zone valve without `open` is drawn open; converted to a `valve`, it gets
+`"position": "open"`.
+
 Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
 The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
 use `current_position` when reported, including while moving, or fall back to `open`/`closed`.
