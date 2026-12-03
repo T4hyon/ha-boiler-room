@@ -228,3 +228,31 @@ test('a snapped top-edge resize keeps the housing on the grid, so a snapped move
   ed.moveBy([id], 0, 20, { snap: true });
   assert.deepEqual([ed.component(id).y, ed.component('pump').y, ed.component('tee').y], [70, 120, 160]);
 });
+
+test('press intent: empty drag selects, modifiers toggle or pan', () => {
+  const { pressIntent } = D;
+  assert.equal(pressIntent({}), 'marquee');
+  assert.equal(pressIntent({ shiftKey: true }), 'marquee-add');
+  assert.equal(pressIntent({ ctrlKey: true }), 'pan');
+  assert.equal(pressIntent({ metaKey: true }), 'pan');
+  assert.equal(pressIntent({ space: true }), 'pan');
+  assert.equal(pressIntent({ space: true, onPart: true }), 'pan');
+  assert.equal(pressIntent({ button: 1 }), 'pan');
+  assert.equal(pressIntent({ button: 1, onPart: true }), 'pan');
+  assert.equal(pressIntent({ button: 2 }), null);
+  assert.equal(pressIntent({ button: 2, space: true }), null);
+  assert.equal(pressIntent({ onPart: true }), 'part');
+  for (const k of ['shiftKey', 'ctrlKey', 'metaKey']) assert.equal(pressIntent({ [k]: true, onPart: true }), 'toggle');
+});
+
+test('a selection box selects the parts completely inside it', () => {
+  const ed = twoPipeTee();
+  ed.edit(() => ed.components.push({ id: 'box', type: 'housing', x: 80, y: 60, props: { w: 300, h: 140 } }));
+  const all = { x: -1000, y: -1000, w: 3000, h: 3000 };
+  assert.deepEqual(ed.componentsIn(all).sort(), ['c:box', 'c:pump', 'c:tee', 'c:valve']);
+  assert.deepEqual(ed.componentsIn({ x: 280, y: 120, w: 40, h: 40 }), ['c:tee']);
+  // Partly covered parts stay out.
+  const pump = D.bbox(ed.component('pump'));
+  assert.deepEqual(ed.componentsIn({ x: pump.x + 1, y: pump.y, w: pump.w, h: pump.h }), []);
+  assert.deepEqual(ed.componentsIn({ x: 0, y: 0, w: 1, h: 1 }), []);
+});

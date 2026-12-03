@@ -22,6 +22,12 @@ All notable changes to Heating Panel are documented here. The format is based on
 ### Changed
 
 - The demo's well uses a cover outlet with a separate well pump on its pipe.
+- Designer: dragging on an empty area now draws a selection box (it used to pan); Shift+drag
+  adds to the selection. Ctrl/Cmd+click toggles a part or pipe in the selection like
+  Shift+click, and a click on an empty area clears it. Pan by holding Space and dragging,
+  with the middle mouse button, with Ctrl/Cmd+drag on an empty area, or by scrolling with two
+  fingers. On touch screens one finger draws a selection box, two fingers pan and pinch
+  zooms. Applies to the standalone designer and the editor in Home Assistant.
 
 ## [0.10.0] - 2026-12-03
 

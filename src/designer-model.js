@@ -1357,6 +1357,12 @@
       return this.components.filter((c) => isObj(c) && c !== housing && c.type !== 'housing' && isNum(c.x) && isNum(c.y) && inside(bbox(c), frame));
     }
 
+    /** Keys (`c:<id>`) of the components that lie completely inside rect {x, y, w, h}: a selection box. */
+    componentsIn(rect) {
+      return this.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y)
+        && inside(c.type === 'housing' ? housingFrame(c) : (c.type === 'tank' && tankBody(c)) || bbox(c), rect)).map((c) => `c:${c.id}`);
+    }
+
     /**
      * Start positions for dragging components: the ids, plus everything inside dragged
      * housings, plus bends of pipes that run between two moved components or (placed by
@@ -2431,8 +2437,24 @@
     }
   }
 
+  /**
+   * What a press on the drawing does, from the button and modifiers (edit mode).
+   * space: the Space key is held. onPart: the press hit a part, pipe or port.
+   * 'pan' (middle button, Space, or Ctrl/Cmd on empty space), 'toggle' (Shift/Ctrl/Cmd on a part:
+   * add or remove it), 'part' (the part's own gesture), 'marquee-add' (Shift on empty space) or
+   * 'marquee' (selection box; a click without a drag clears the selection). null: ignore.
+   */
+  function pressIntent({ button = 0, shiftKey = false, ctrlKey = false, metaKey = false, space = false, onPart = false } = {}) {
+    if (button === 1 || (space && button === 0)) return 'pan';
+    if (button !== 0) return null;
+    const mod = ctrlKey || metaKey;
+    if (onPart) return shiftKey || mod ? 'toggle' : 'part';
+    if (mod) return 'pan';
+    return shiftKey ? 'marquee-add' : 'marquee';
+  }
+
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, partLabel, bbox, housingFrame, portList, tankBody, along,
+    pressIntent, Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, partLabel, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, valveTypeField, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, defaultSensorStyle, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,
