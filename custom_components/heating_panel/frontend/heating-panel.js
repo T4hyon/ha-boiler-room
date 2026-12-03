@@ -2627,7 +2627,7 @@ ${rowSvg}`);
   }
 
   // ---------------------------------------------------------------- parts list, shared by setup and the designer
-  function drawingParts(drawing, prepared, extraWarning) {
+  function drawingParts(drawing, prepared, slots, extraWarning) {
     if (!Array.isArray(drawing?.components)) return [];
     const ids = new Set();
     return drawing.components.flatMap((c, i) => {
@@ -2641,7 +2641,7 @@ ${rowSvg}`);
       const warning = extraWarning?.(c);
       if (warning) issues.push({ level: 'warning', text: warning });
       return [{ i, target, name: label?.trim() || id || `Component ${i + 1}`, id, type, issues,
-        slots: [...deriveSlots({ components: [c] }).values()] }];
+        slots: [...deriveSlots({ components: [c] }).keys()].map((key) => slots.get(key)) }];
     }).sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
 
@@ -2953,7 +2953,7 @@ aside[hidden],#setup-parts[hidden]{display:none}
         const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
         let parts;
         return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds,
-          getParts: () => parts ??= drawingParts(view.drawing, view) };
+          getParts: () => parts ??= drawingParts(view.drawing, view, this._slots) };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;

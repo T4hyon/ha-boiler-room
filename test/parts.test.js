@@ -7,11 +7,11 @@ globalThis.customElements = { get: () => true };
 require('../src/components.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
-const { prepareDrawing, drawingParts, partSlotIssue, filterParts } = globalThis.HeatingPanelLib;
+const { prepareDrawing, deriveSlots, drawingParts, partSlotIssue, filterParts } = globalThis.HeatingPanelLib;
 const { Editor } = globalThis.HPDesigner;
 const part = (id, type, props = {}, x = 20) => ({ id, type, props, x, y: 30 });
 const drawing = (components, pipes = []) => ({ version: 1, width: 800, height: 600, components, pipes });
-const inventory = (layout) => drawingParts(layout, prepareDrawing(layout));
+const inventory = (layout) => drawingParts(layout, prepareDrawing(layout), deriveSlots(layout));
 const issueText = (row) => row.issues.map((m) => m.text).join('\n');
 
 test('parts list orders by type and label and searches name, type, ID and problems', () => {
@@ -77,12 +77,20 @@ test('only HA state context produces entity problems: bad links and unlinked req
   assert.deepEqual(filterParts(parts, 'Note', true, (s) => partSlotIssue(s, bindings[s.key], states)), []);
 });
 
+test('a slot a pipe requires is required on the part that uses it optionally, as in setup', () => {
+  const shower = part('shower', 'consumer', { kind: 'shower', flow: '$shower_flow' });
+  const pipe = { pts: [[0, 0], [10, 0]], kind: 'water', active: { $: 'shower_flow', gt: 0 } };
+  const slotIssues = (layout) => inventory(layout).find((p) => p.id === 'shower').slots.map((s) => partSlotIssue(s, undefined, {}));
+  assert.deepEqual(slotIssues(drawing([shower])), [null], 'a consumer alone uses its flow optionally');
+  assert.deepEqual(slotIssues(drawing([shower], [pipe])), [{ level: 'warning', text: 'Unlinked required slot: shower_flow.' }]);
+});
+
 test('editor inventory follows tab and draft changes and includes out-of-bounds warnings', () => {
   const editor = new Editor({
     version: 1, home: 'home', tabs: [{ id: 'home', drawing: 'a' }, { id: 'other', drawing: 'b' }],
     drawings: { a: drawing([part('home', 'text')]), b: drawing([part('outside', 'housing', {}, 850)]), c: drawing([]) },
   });
-  const rows = () => drawingParts(editor.cur, editor.prepared().v, (c) => editor.outsideWarning(c));
+  const rows = () => drawingParts(editor.cur, editor.prepared().v, deriveSlots(editor.doc, { drafts: true }), (c) => editor.outsideWarning(c));
   assert.deepEqual(rows().map((p) => p.id), ['home']);
   assert.ok(editor.openTab('other'));
   assert.equal(rows()[0].id, 'outside');

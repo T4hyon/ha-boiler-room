@@ -1404,7 +1404,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   let partsVersion = -1, parts;
   function getParts() {
     if (partsVersion !== ed.version) {
-      parts = Lib.drawingParts(ed.cur, ed.prepared().v, (c) => ed.outsideWarning(c));
+      parts = Lib.drawingParts(ed.cur, ed.prepared().v, Lib.deriveSlots(ed.doc, { drafts: true }), (c) => ed.outsideWarning(c));
       partsVersion = ed.version;
     }
     return parts;

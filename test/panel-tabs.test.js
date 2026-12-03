@@ -102,6 +102,20 @@ test('setup Parts scopes rows to the tab, tracks live state and selects the comp
   assert.match(panel.$('card').innerHTML, /class="outline sel" x="4" y="4"/);
 });
 
+test('setup Parts flags a slot that a pipe requires, as the setup outline does', () => {
+  const layout = project();
+  layout.drawings.plant.components.push({ id: 'shower', type: 'consumer', x: 100, y: 200, props: { kind: 'shower', flow: '$shower_flow' } });
+  layout.drawings.plant.pipes.push({ pts: [[0, 0], [10, 0]], kind: 'water', active: { $: 'shower_flow', gt: 0 } });
+  const panel = open({ layout }, { prefix: '/heating', path: '/central' });
+  const section = panel.$('setup-parts'), list = section.querySelector('ul');
+  section.open = true;
+  section.querySelector('input[type=checkbox]').checked = true;
+  panel._onClick({ composedPath: () => [{ dataset: { action: 'setup' } }] });
+  panel._render();
+  assert.equal(panel._compStatus().shower, 'missing');
+  assert.match(list.innerHTML, /data-part="shower">(?:(?!<\/button>).)*Unlinked required slot: shower_flow\./s);
+});
+
 test('setup Parts shows the tab on screen as soon as the entity picker closes', () => {
   const panel = open();
   const section = panel.$('setup-parts'), list = section.querySelector('ul');
