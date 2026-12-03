@@ -230,9 +230,9 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 `side: "left" | "right"`.
 
 **Symbol scale:** Fixed-size symbols such as pumps, valves and heat exchangers accept an
-optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes the symbol
-and its ports; labels and value chips stay at 75–100% of their original size. Tanks, housings, gates,
-tiles, text, temperature badges and junctions are not affected. This is separate from
+optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes the whole
+symbol uniformly, including its labels and value chips, and moves its ports with it. Tanks,
+housings, gates, tiles, text, temperature badges and junctions are not affected. This is separate from
 `scale` inside a binding expression. Port-referenced pipes follow the resized symbol;
 legacy `pts` pipes keep their absolute coordinates.
 

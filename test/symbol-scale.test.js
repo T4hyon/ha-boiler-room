@@ -21,6 +21,15 @@ test('scaled symbol bounds and native ports use the same factor after rotation',
   assert.deepEqual(HC.resolvePort(large, 'out'), { point: [105, 190], dir: 'down' });
 });
 
+test('placed artwork, labels and chips scale uniformly through the symbol viewport', () => {
+  const m = HC.pump({ on: true, speed: 0.6 });
+  const native = HC.place(m, 5, 6);
+  assert.match(native, /<svg x="5" y="6" width="80" height="86" overflow="visible" /);
+  for (const [scale, size] of [[0.5, 'width="40" height="43"'], [2, 'width="160" height="172"']]) {
+    assert.equal(HC.place(m, 5, 6, scale), native.replace('width="80" height="86"', size));
+  }
+});
+
 test('scaling a connected part refits its ports and routes, persists, and undoes as one edit', () => {
   const layout = { ...D.blankLayout(), components: [
     { id: 'hx', type: 'hx', x: 100, y: 105 },

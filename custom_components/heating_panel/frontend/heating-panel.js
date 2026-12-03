@@ -69,9 +69,6 @@
 @keyframes hc-sweep{from{transform:skewX(-20deg) translateX(0)}to{transform:skewX(-20deg) translateX(330px)}}
 .hc-sweep{animation:hc-sweep 3.2s ease-in-out infinite}
 .hc-txt{font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
-[data-hc-scaled] :is([data-hc-note],text:not([data-hc-note] text)){transform-box:fill-box;transform-origin:center;scale:var(--hc-note-scale)}
-[data-hc-scaled] [data-hc-note="below"]{transform-origin:center top}
-[data-hc-scaled] [data-hc-note="beside"]{transform-origin:left center}
 </style>`;
 
   const svg = (vb, body, w, h) =>
@@ -110,8 +107,8 @@
     const vert = rot === 90 || rot === 270;
     const [lx, ly] = vert ? [67, 33.5] : [25, 70];
     const pct = showPct && running && speed != null
-      ? `<g data-hc-note="${vert ? 'beside' : 'below'}"><rect data-outline x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
-<text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text></g>` : '';
+      ? `<rect data-outline x="${lx}" y="${ly}" width="30" height="13" rx="6.5" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<text x="${lx + 15}" y="${ly + 9.6}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${Math.round(frac * 100)}%</text>` : '';
     return svg(vert ? '0 0 98 80' : '0 0 80 86', `
 ${g ? `<defs>
  <radialGradient id="${g}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#7b8696"/><stop offset=".65" stop-color="#3a424e"/><stop offset="1" stop-color="#232931"/></radialGradient>
@@ -177,8 +174,8 @@ ${pct}`);
   }
 
   function percentChip(x, cy, value) {
-    return `<g data-hc-note><rect data-outline x="${x - 12.5}" y="${cy - 7}" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
-<text x="${x}" y="${cy + 3}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${value}%</text></g>`;
+    return `<rect data-outline x="${x - 12.5}" y="${cy - 7}" width="25" height="14" rx="7" fill="#0e131a" stroke="#3e4754" stroke-width=".8"/>
+<text x="${x}" y="${cy + 3}" text-anchor="middle" class="hc-txt" font-size="8" font-weight="700" fill="${C.ink}">${value}%</text>`;
   }
 
   function threeWayMotor(frame, type, props) {
@@ -349,7 +346,7 @@ ${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${en
 <rect data-outline x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
 ${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
 ${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
-${known ? `<g data-hc-note>${waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`)}</g>` : ''}
+${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
 <text data-outline x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
     }
     if (label === undefined) label = 'Mains';
@@ -359,7 +356,7 @@ ${known ? `<g data-hc-note>${waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36
 <text data-outline x="64" y="39" text-anchor="middle" class="hc-txt" font-size="14" font-weight="700" fill="${C.ink}">${label}</text>
 ${waterStub('M22 61H154', flowing)}${sleeve(130, 61)}
 <path d="M50 51V71L78 51V71Z M64 61V49M56 49H72" fill="#262d37" ${VSTROKE}/>
-${num(p) || num(t) ? `<g data-hc-note="below">${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}</g>` : ''}`);
+${num(p) ? waterChip(4, 100, 68, `${fpv(p)} ${pUnit()}`) : ''}${num(t) ? waterChip(77, 100, 68, ft(t)) : ''}`);
   }
 
   function checkvalve({ dir, active } = {}) {
@@ -389,18 +386,17 @@ ${waterStub(`M${x - 95} ${y}H${x + 95}`, live)}${sleeve(x - 55, y)}${sleeve(x + 
 <circle data-outline="body" cx="${x}" cy="${y}" r="52" fill="#495361" stroke="#8590a0"/>
 <circle cx="${x}" cy="${y}" r="47" fill="#151b23" stroke="#080d13" stroke-width="2"/>
 <circle cx="${x}" cy="${y}" r="43" fill="none" stroke="#475361" stroke-dasharray="1 4"/>
-<g opacity="${quality === 'ok' ? 1 : .55}"><g data-hc-note>
+<g opacity="${quality === 'ok' ? 1 : .55}">
 <text x="${x}" y="${y - 23}" text-anchor="middle" class="hc-txt" font-size="10" fill="${C.muted}">m³</text>
 <rect x="${x - registerWidth / 2}" y="${y - 17}" width="${registerWidth}" height="18" rx="3" fill="#252d38" stroke="#485361"/>
 <text x="${x}" y="${y - 4}" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" textLength="${Math.min(registerWidth - 6, (digits.length + (fraction ? 4 : 0)) * 9)}" lengthAdjust="spacingAndGlyphs" fill="${C.ink}">${digits}${fraction ? `<tspan fill="${WATER}">.${fraction}</tspan>` : ''}</text>
-</g></g>
+</g>
 <circle cx="${x}" cy="${y + 19}" r="10" fill="#10151c" stroke="#455260"/>
 <g class="${quality === 'ok' ? 'hc-rot' : ''}${live ? ' hc-spin' : ''}" style="--d:${live ? Math.max(.22, 2 / Math.sqrt(flow)) : 1}s" fill="${live ? WATER : '#74849a'}">
 ${[0, 90, 180, 270].map((a) => `<path d="M${x - 1} ${y + 19}l-3 -6 6 4Z" transform="rotate(${a} ${x} ${y + 19})"/>`).join('')}</g>
-<g data-hc-note="${vertical ? 'beside' : 'below'}">
 ${waterChip(tagX, tagY, 120, rate, quality === 'error' ? '#ff9393' : quality === 'stale' ? '#ffd081' : live ? WATER : C.muted)}
 ${showToday ? tag('Today', today, vertical ? 130 : 1, vertical ? 95 : 140) : ''}
-${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : ''}</g>`);
+${showMonth ? tag('Month', month, vertical ? 130 : 97, vertical ? 119 : 140) : ''}`);
   }
 
   /** Period total for a chip: today in L, month in m³ (values in m³). */
@@ -953,10 +949,10 @@ ${cells.join('')}
 <path d="M18 120 L182 18" stroke="#fff" stroke-opacity=".05" stroke-width="30" clip-path="url(#${g}k)"/>
 ${producing ? `<g clip-path="url(#${g}k)"><rect class="hc-sweep" x="-60" y="18" width="60" height="102" fill="url(#${g}s)" transform="skewX(-20)"/></g>` : ''}
 ${weatherIcon(184, 16, sun)}
-<g data-hc-note="below"><rect data-outline x="40" y="132" width="120" height="24" rx="12" fill="#0e131a" stroke="#3e4754"/>
+<rect data-outline x="40" y="132" width="120" height="24" rx="12" fill="#0e131a" stroke="#3e4754"/>
 <rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
 <path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
-<text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text></g>
+<text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>
 ${powerNozzles('pv', ['out', 'aux'], connected)}`);
   }
 
@@ -1333,12 +1329,10 @@ ${rowSvg}`);
   const validScale = (value) => num(value) && value >= SCALE_MIN && value <= SCALE_MAX;
   const symbolScale = (c) => canScale(c) && validScale(c.scale) ? c.scale / 100 : 1;
 
-  /** Position a component SVG at (x,y), keeping annotations at 75–100% of their native size. */
+  /** Position a component SVG at (x,y), scaled uniformly from its native size. */
   function place(markup, x, y, scale = 1) {
     const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(markup);
-    const noteScale = Math.min(1, Math.max(.75, scale)) / scale;
-    const notes = noteScale === 1 ? '' : `data-hc-scaled style="--hc-note-scale:${noteScale}" `;
-    return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1] * scale}" height="${m[2] * scale}" overflow="visible" ${notes}`);
+    return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1] * scale}" height="${m[2] * scale}" overflow="visible" `);
   }
 
   // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.

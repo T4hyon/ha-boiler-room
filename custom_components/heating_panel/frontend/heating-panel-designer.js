@@ -1723,7 +1723,6 @@
 
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
     setField(id, key, value) {
-      if (key === 'scale') return this.setScale(id, value);
       const c = this.component(id);
       if (!c || key === 'id' || key === 'type') return;
       this.edit(() => { if (value === undefined) delete c[key]; else c[key] = value; });

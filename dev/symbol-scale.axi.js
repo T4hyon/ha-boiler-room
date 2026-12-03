@@ -55,16 +55,17 @@ console.log(await page.eval(async () => {
   }
   const outline = () => canvas.querySelector('.shape-outlines circle');
   const note = (part) => part.querySelector('text');
+  const chip = (part) => part.querySelector('rect[data-outline]');
   const marker = () => canvas.querySelector('[data-port-ref="supply.out"] g').transform.baseVal.getItem(0).matrix;
   await pick(70, 90);
   check(field()?.selectedOptions[0].textContent === '100% (default)', 'default scale in component properties');
   check(near(size(body()), 1) && near(size(outline()), 1), 'symbol and outline start at native scale');
   await scale('200');
   check(near(size(body()), 2) && near(size(outline()), 2), 'outline doubles with the artwork');
-  check(near(size(note(supply())), 1), 'enlarging the symbol does not enlarge the text');
+  check(near(size(note(supply())), 2) && near(size(chip(supply())), 2), 'text and chip double with the artwork');
   await scale('50');
   check(near(size(body()), 0.5) && near(size(outline()), 0.5), 'outline shrinks with the artwork');
-  check(near(size(note(supply())), 0.75) && near(size(supply().querySelector('[data-hc-note] rect')), 0.75), 'text and chip stay larger than half size');
+  check(near(size(note(supply())), 0.5) && near(size(chip(supply())), 0.5), 'text and chip shrink with the artwork');
   check(near(marker().e, 70) && near(marker().f, 70), 'port marker follows the scaled stub onto the grid');
   root.getElementById('b-undo').click();
   await frame();
@@ -85,8 +86,8 @@ console.log(await page.eval(async () => {
     const part = panel.shadowRoot.querySelector('[data-cid="supply"]');
     const pipe = panel.shadowRoot.querySelector('[data-cid="pipe0"] path');
     check(part?.querySelector('svg').width.baseVal.value === 40, 'panel shows the saved size');
-    const noteScale = note(part).getScreenCTM().a / part.querySelector(bodySelector).getScreenCTM().a;
-    check(near(noteScale, 1.5), 'panel keeps the text legible too');
+    const textScale = note(part).getScreenCTM().a / part.querySelector(bodySelector).getScreenCTM().a;
+    check(near(textScale, 1), 'panel scales the text with the artwork');
     const start = pipe.getPointAtLength(0), end = pipe.getPointAtLength(pipe.getTotalLength());
     check(near(start.x, 70) && near(start.y, 70) && near(end.x, 235) && near(end.y, 70), 'panel pipe is attached at both ends');
   }

@@ -67,7 +67,7 @@ test('motor letters and position chips stay upright in every valve orientation',
   ];
   for (const [render, centres] of mounts) for (const [i, dir] of dirs.entries()) {
     const svg = render({ dir, actuator: 'motor', position: 35 });
-    const upright = svg.slice(svg.indexOf('</g>') + 4); // after the rotated artwork, including the chip group
+    const upright = svg.split('</g>').at(-1);
     const labels = [...upright.matchAll(/<text x="([\d.]+)" y="([\d.]+)"([^>]*)>(M|35%)<\/text>/g)];
     assert.deepEqual(labels.map((label) => label[4]), ['M', '35%'], `${render.name} ${dir}`);
     assert.ok(labels.every((label) => !label[3].includes('transform=')));

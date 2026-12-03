@@ -101,7 +101,7 @@ test('all motorised valves offer both sides of their axis and keep the labels up
     assert.equal(HC[type](props), HC[type]({ ...props, motorSide: options[0] }));
     for (const motorSide of options) {
       const render = HC[type]({ ...props, motorSide });
-      const upright = render.slice(render.indexOf('</g>') + 4); // after the rotated artwork
+      const upright = render.split('</g>').at(-1);
       const [, x, y] = /<text x="([\d.]+)" y="([\d.]+)"[^>]*>M<\/text>/.exec(upright);
       const delta = horizontal ? +y - 4.5 - centers[i][1] : +x - centers[i][0];
       assert.equal(Math.sign(delta), ['bottom', 'right'].includes(motorSide) ? 1 : -1);
