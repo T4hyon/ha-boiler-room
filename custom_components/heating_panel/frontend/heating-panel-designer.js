@@ -2419,6 +2419,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file', 'image']);
   const MARGIN = 80, HIT = 11, LS_KEY = 'hp-designer-layout', LS_EXPORTED = 'hp-designer-exported', LS_VIEW = 'hp-designer-view', LS_CURRENT = 'hp-designer-current';
   // In Home Assistant only the precision is kept between sessions (per browser).
   const LS_HA_VIEW = 'hp-panel-designer-view', VIEW_KEY = embedded ? LS_HA_VIEW : LS_VIEW;
@@ -4143,13 +4144,14 @@ ${save}
     const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
     if (root.querySelector('dialog[open]')) return;
     if (embedded && mod && key === 's') { ev.preventDefault(); embedded.save(); return; }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target.isContentEditable) return;
-    // Space held: dragging pans (away from the drawing, buttons and folds keep Space for themselves).
-    if (ev.key === ' ' && !mod && (spaceHold || overCanvas || !ev.target.closest?.('button, a, summary'))) {
+    const typing = tag === 'TEXTAREA' || ev.target.isContentEditable || (tag === 'INPUT' && !NON_TEXT_INPUTS.has(ev.target.type));
+    // Space held: dragging pans (text fields keep Space; away from the drawing, so do buttons, folds and form controls).
+    if (ev.key === ' ' && !mod && !typing && (spaceHold || overCanvas || !ev.target.closest?.('button, a, summary, input, select'))) {
       ev.preventDefault();
       holdSpace();
       return;
     }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target.isContentEditable) return;
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     let handled = true;
     if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
