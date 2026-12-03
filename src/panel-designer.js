@@ -73,6 +73,7 @@
           this.guarding = true;
         } else if (!this.unsaved) this.clearGuard();
       }
+      this.$('b-save-ha').classList.toggle('primary', this.unsaved);
       this.$('saved').textContent = this.busy || (this.unsaved ? 'Unsaved changes' : this.saved ? 'Saved to Home Assistant' : '');
     }
 

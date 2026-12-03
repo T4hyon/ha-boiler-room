@@ -5,6 +5,11 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Save is highlighted only when there are unsaved changes in either layout designer. Without an
+  opened folder, Download is the save action and follows the same rule.
+
 ## [0.12.0] - 2026-12-03
 
 ### Added
