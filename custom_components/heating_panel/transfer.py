@@ -13,6 +13,7 @@ SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
 ENTITY_ID = re.compile(r"\w+\.\w+", re.ASCII)
 # Domestic water pipe kinds have a fixed colour, so their "t" is not a slot (HC.mediumColor).
 WATER_PIPE_KINDS = ("water", "hotwater", "circulation")
+STATIC_GEOMETRY_PROPS = {"tank": {"ports", "cornerRadius"}, "watersource": {"outlets"}}
 
 
 class ProjectError(Exception):
@@ -62,8 +63,9 @@ def used_slots(panel: dict, drawings: dict) -> set[str]:
         for component in _list(drawing.get("components")):
             component = _items(component)
             props = _items(component.get("props"))
-            if component.get("type") != "text":  # a text's props are all static
-                static = {"ports", "cornerRadius"} if component.get("type") == "tank" else set()
+            kind = component.get("type")
+            if kind != "text":  # a text's props are all static
+                static = STATIC_GEOMETRY_PROPS.get(kind, ()) if isinstance(kind, str) else ()
                 walk([v for k, v in props.items() if k not in static])
             add(component.get("more"))
         for pipe in _list(drawing.get("pipes")):

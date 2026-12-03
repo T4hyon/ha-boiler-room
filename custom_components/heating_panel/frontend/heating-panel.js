@@ -340,7 +340,18 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
 <text data-outline x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
   const sleeve = (x, y) => `<rect data-outline x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
 
-  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active } = {}) {
+  const MAX_WELL_OUTLETS = 8;
+  const validWellOutlets = (count) => Number.isInteger(count) && count >= 1 && count <= MAX_WELL_OUTLETS;
+  const wellOutletName = (index) => index === 0 ? 'out' : `out${index + 1}`;
+  // New wells have evenly spaced upward nozzles; without an explicit count, retain the v1 side outlet.
+  const wellCoverPorts = (count) => validWellOutlets(count)
+    ? Object.fromEntries(Array.from({ length: count }, (_, i) => [wellOutletName(i), [60 + 40 * i, 0, 'up']])) : {};
+
+  /**
+   * livePorts (render-only): names of the ports whose attached pipe carries flow; a well's
+   * cover outlets follow them one by one. Mains, cisterns and side-outlet wells use active.
+   */
+  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active, outlets, livePorts } = {}) {
     const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
     if (kind === 'well' || kind === 'cistern') {
       const well = kind === 'well';
@@ -350,16 +361,22 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
       const known = num(value) && (well || (value >= 0 && value <= 100));
       // A well level in metres has no implied full-scale depth; show a schematic waterline.
       const fy = well ? 55 : 98 - value * 0.74;
-      const x = well ? 19 : 15, end = well ? 86 : 110;
-      return svg('0 0 154 124', `
-<rect data-outline="body" x="9" y="8" width="${well ? 84 : 107}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
+      const cover = well && validWellOutlets(outlets);
+      const width = cover ? 120 + 40 * (outlets - 1) : 154;
+      const body = cover ? width - 18 : well ? 84 : 107;
+      const x = well ? 19 : 15, end = cover ? width - 19 : well ? 86 : 110;
+      const nozzles = cover ? Object.entries(wellCoverPorts(outlets)).map(([name, [px]]) =>
+        `${waterStub(`M${px} 30V0`, Array.isArray(livePorts) && livePorts.includes(name))}<g transform="rotate(90 ${px} 11)">${sleeve(px, 11)}</g>`).join('')
+        : waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing) + sleeve(well ? 102 : 118, y);
+      return svg(`0 0 ${width} 124`, `
+<rect data-outline="body" x="9" y="8" width="${body}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
 <rect x="${x}" y="20" width="${end - x}" height="79" rx="5" fill="#121820"/>
 ${known ? `<path d="M${x} ${fy} q8 -4 16 0t16 0t16 0 H${end} V94 Q${end} 99 ${end - 5} 99 H${x + 5} Q${x} 99 ${x} 94Z" fill="#21536b" stroke="${WATER}" stroke-width=".9"/>` : ''}
-<rect data-outline x="${well ? 3 : 44}" y="7" width="${well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
-${waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing)}${sleeve(well ? 102 : 118, y)}
+<rect data-outline x="${well ? 3 : 44}" y="7" width="${cover ? width - 6 : well ? 96 : 33}" height="9" rx="3" fill="#495361" stroke="#8896a7"/>
+${nozzles}
 ${well && pumpOn != null ? `<g transform="translate(58 64) scale(.48)">${place(pump({ on: pumpOn === true, showPct: false, flat: true }), 0, 0)}</g>` : ''}
 ${known ? waterChip(well ? 21 : 35, well ? 65 : 59, well ? 36 : 55, well ? `${f(value)} m` : `${f(value, 0)}%`) : ''}
-<text data-outline x="64" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
+<text data-outline x="${cover ? width / 2 : 64}" y="119" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.muted}">${label}</text>`);
     }
     if (label === undefined) label = 'Mains';
     return svg('0 0 154 124', `
@@ -1630,7 +1647,8 @@ ${rowSvg}`);
     const { type, props } = c;
     if (!Object.hasOwn(ports, type)) return null;
     const table = ports[type], p = props || {};
-    const local = typeof table === 'function' ? table(name, p) : Object.hasOwn(table, name) ? table[name] : null;
+    const geometry = type === 'watersource' && p.kind === 'well' && validWellOutlets(p.outlets) ? wellCoverPorts(p.outlets) : table;
+    const local = typeof geometry === 'function' ? geometry(name, p) : Object.hasOwn(geometry, name) ? geometry[name] : null;
     if (!local) return null;
     let [px, py, dir] = local;
     if (type === 'pump') {
@@ -1671,7 +1689,7 @@ ${rowSvg}`);
       }
       dir = DIRECTIONS[(DIRECTIONS.indexOf(dir) + turns) % 4];
     } else if (type === 'watersource') {
-      if (p.kind === 'well') py = 23;
+      if (p.kind === 'well' && !validWellOutlets(p.outlets)) py = 23;
       else if (p.kind === 'cistern') py = 87;
     } else if (type === 'radiator' || type === 'collector') {
       const sides = presetSides(type, p);
@@ -1737,6 +1755,7 @@ ${rowSvg}`);
   function portNames(c) {
     if (!Object.hasOwn(ports, c.type)) return [];
     const table = ports[c.type], p = c.props || {};
+    if (c.type === 'watersource' && p.kind === 'well' && validWellOutlets(p.outlets)) return Object.keys(wellCoverPorts(p.outlets));
     if (typeof table !== 'function') return Object.keys(table);
     const names = [];
     if (Array.isArray(p.coils)) p.coils.forEach((_, i) => names.push(`coil${i + 1}.in`, `coil${i + 1}.out`));
@@ -1936,6 +1955,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
+    MAX_WELL_OUTLETS, validWellOutlets,
     C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
@@ -2105,6 +2125,9 @@ ${rowSvg}`);
         if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
         if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
       }
+      if (c.type === 'watersource' && c.props?.kind === 'well' && c.props.outlets !== undefined && !HC.validWellOutlets(c.props.outlets)) {
+        warnings.push(`${at}: "outlets" must be a whole number from 1 to ${HC.MAX_WELL_OUTLETS}; using the single side outlet.`);
+      }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
         if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
@@ -2267,24 +2290,29 @@ ${rowSvg}`);
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
   /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
   const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  /** Symbols whose port stubs animate with the attached pipe (render-only prop livePorts). */
+  const LIVE_PORT_TYPES = ['watersource'];
   /**
    * Add the render-only props that come from the drawing rather than from bindings: fitted
    * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
-   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * stub colours of attached domestic water pipes (media, from pipeStates), the ports
+   * whose attached pipe carries flow (livePorts, from pipeStates) and the
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, openEnds } = {}) {
+  function drawProps(c, p, { media, livePorts, openEnds } = {}) {
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
+    if (LIVE_PORT_TYPES.includes(c.type) && livePorts && livePorts.has(c.id)) p.livePorts = [...livePorts.get(c.id)];
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
-  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+  /** Geometry, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
+    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -2319,8 +2347,9 @@ ${rowSvg}`);
   /** A series run of port-connected position valves shares the most restrictive opening.
    * Valves only gate demand that a pipe in the run already signals; they never start flow.
    * Stop at other parts (especially tees); this is not pump or full circuit inference.
-   * Also returns valveColors (valve id -> colour of its medium) and media (component id ->
-   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES). */
+   * Also returns valveColors (valve id -> colour of its medium), media (component id ->
+   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES) and
+   * livePorts (component id -> Set of port names attached to a pipe with flow). */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
     const incident = new Map(), valveColors = new Map(), media = new Map();
     const states = pipes.map(({ p }) => {
@@ -2372,7 +2401,8 @@ ${rowSvg}`);
         pipe.sp *= opening / 100;
       }
     }
-    return { states, valveColors, media };
+    const livePorts = HC.pipeRefs(pipes.filter(({ p }, i) => p.kind !== 'wire' && states[i].on === true).map(({ p }) => p));
+    return { states, valveColors, media, livePorts };
   }
 
   // ---------------------------------------------------------------- units
@@ -3204,10 +3234,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors, media } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
       const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, openEnds });
+      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);

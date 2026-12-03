@@ -21,6 +21,12 @@ class UsedSlotsTest(unittest.TestCase):
         ]}
         self.assertEqual(transfer.used_slots({}, {"d": drawing}), {"room_t", "tank_top"})
 
+    def test_well_outlet_count_is_static_but_level_and_legacy_pump_are_bindings(self):
+        drawing = {"components": [{"id": "well", "type": "watersource", "props": {
+            "kind": "well", "outlets": "$not_a_count", "level": "$depth", "pumpOn": "$well_pump",
+        }}]}
+        self.assertEqual(transfer.used_slots({}, {"d": drawing}), {"depth", "well_pump"})
+
     def test_domestic_water_pipes_ignore_t(self):
         pipes = [{"kind": kind, "t": f"${kind}_t", "active": f"${kind}_on"} for kind in ("pipe", "water", "hotwater", "circulation")]
         self.assertEqual(transfer.used_slots({}, {"d": {"components": [], "pipes": pipes}}),
