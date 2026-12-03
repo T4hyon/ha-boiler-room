@@ -80,7 +80,8 @@ window.HPDesignerUI = { mount(root, embedded) {
       artCache.set(key, m);
     }
     if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
-    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y);
+    const [, w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m) || [];
+    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, props, +w, +h);
   }
 
   function draw() {
@@ -143,7 +144,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) if (c.type === 'junction') s += symbol(c);
     for (const c of comps) if (c.type !== 'housing' && c.type !== 'junction') s += symbol(c, valves.get(c.id));
     s += '<g class="shape-outlines" pointer-events="none" aria-hidden="true"/>';
-    if (edit) s += housingHandles() + tankLayer() + portLayer(comps) + pipeHandles() + junctionHandle();
+    if (edit) s += housingHandles() + tankLayer() + labelHandle() + portLayer(comps) + pipeHandles() + junctionHandle();
     s += overlay();
     return s;
   }
@@ -284,6 +285,19 @@ window.HPDesignerUI = { mount(root, embedded) {
     }).join('');
   }
 
+  /** The label of part c as the canvas draws it (bindings resolved with the test values), or null. */
+  function shownLabel(c) {
+    return c && HC.LABEL_TYPES.includes(c.type) ? D.partLabel(c, Lib.resolveProps(c, (k) => test.val(k))) : null;
+  }
+  /** Drag area over the label of the one selected part: drag to place the label. */
+  function labelHandle() {
+    const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
+    const l = shownLabel(c);
+    if (!l) return '';
+    const { x, y, w, h } = l.box, pad = px(3);
+    return `<rect data-h="label" data-k="${esc(c.id)}" class="h-label${gesture?.type === 'label' ? ' on' : ''}" x="${x - pad}" y="${y - pad}" width="${w + 2 * pad}" height="${h + 2 * pad}" rx="${px(4)}" stroke-width="${px(1.2)}"><title>Drag to place the label</title></rect>`;
+  }
+
   /** Connect handle of the one selected junction: drag it (mouse or touch) to start a pipe there. */
   function junctionHandle() {
     const c = ed.sel.length === 1 && ed.sel[0].startsWith('c:') ? ed.component(ed.sel[0].slice(2)) : null;
@@ -333,7 +347,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     ed.sel = [`tp:${ref}`];
   }
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
-  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing'].includes(g.type);
+  const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing', 'label'].includes(g.type);
 
   // ------------------------------------------------------------------ pointer input
   function capture(el, id) { try { el.setPointerCapture(id); } catch (e) { /* pointer already gone */ } }
@@ -422,6 +436,12 @@ window.HPDesignerUI = { mount(root, embedded) {
       const c = selectedHousing();
       if (!c) return;
       gesture = { type: 'housing', id: c.id, frame: D.housingFrame(c), edge: handle.dataset.k, start: p, started: false };
+      return;
+    }
+    if (handle?.dataset.h === 'label' && !ev.shiftKey) {
+      const l = shownLabel(ed.component(handle.dataset.k));
+      if (!l) return;
+      gesture = { type: 'label', id: handle.dataset.k, at: [l.x, l.y], start: p, started: false };
       return;
     }
     if (handle?.dataset.h === 'tank-port') {
@@ -551,6 +571,15 @@ window.HPDesignerUI = { mount(root, embedded) {
       selectTankPort(g.ref);
       const port = ed.tankPort(g.ref);
       if (port) hint(`${port.side} · ${fmtFrac(port.at)}`);
+    } else if (g.type === 'label') {
+      const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
+      if (!g.started) {
+        if (Math.hypot(dx, dy) < px(4)) return;
+        ed.beginGesture();
+        g.started = true;
+      }
+      const at = ed.moveLabel(g.id, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap });
+      if (at) hint(`Label ${at[0]}, ${at[1]} from the centre of ${g.id}`);
     } else if (g.type === 'housing') {
       const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
       if (!g.started) {
@@ -616,10 +645,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const prev = hover?.ref;
-    const handle = targetEl.closest?.('[data-h="housing"], [data-h="end"]');
+    const handle = targetEl.closest?.('[data-h="housing"], [data-h="end"], [data-h="label"]');
     if (handle) {
       hover = null;
-      hint(handle.dataset.h === 'housing' ? 'Drag to resize the housing without moving its contents.' : 'Drag this end to a highlighted port to reconnect it.');
+      hint(handle.dataset.h === 'housing' ? 'Drag to resize the housing without moving its contents.'
+        : handle.dataset.h === 'label' ? 'Drag to place the label; pick a side under Label position to reset it.' : 'Drag this end to a highlighted port to reconnect it.');
       if (prev) schedule();
       return;
     }
@@ -1031,6 +1061,12 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
       const value = ed.getProp(id, path);
       h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), o, labels);
+    }
+    if (HC.LABEL_TYPES.includes(c.type)) {
+      const custom = Array.isArray(props.labelAt);
+      h += field('label', 'text', props.label, set('label'));
+      h += field('Label position', 'enum', custom ? 'dragged' : props.labelPos, (v) => { if (v !== 'dragged') ed.setLabelPos(id, v); }, HC.LABEL_SIDES);
+      if (props.label != null && props.label !== '') h += `<p class="help">Drag the label on the canvas to place it freely; it turns with the part and stays upright.</p>`;
     }
     h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
     if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);

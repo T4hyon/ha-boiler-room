@@ -1328,6 +1328,63 @@ ${rowSvg}`);
     return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
   }
 
+  // ---------- part label: an optional caption beside a symbol ----------
+  /** Types whose symbol draws no name of its own; they take the props label, labelPos and labelAt. */
+  const LABEL_TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'collector', 'radiator', 'heatpump', 'pv', 'tap'];
+  /** Named label positions around the symbol; the first is the default. */
+  const LABEL_SIDES = ['below', 'above', 'left', 'right'];
+  const LABEL_SIZE = 11, LABEL_GAP = 4;
+  /**
+   * The label of part c (props resolved) for its symbol of w × h at (c.x, c.y), in drawing
+   * coordinates: { text, x, y, anchor, box }, where (x, y) is the centre of the text and box
+   * its approximate extent; null when the part has no label. labelAt [dx, dy] (the label
+   * centre relative to the symbol centre, set by dragging it) wins over labelPos
+   * (below | above | left | right). The text always stays upright.
+   */
+  function partLabel(c, props, w, h) {
+    if (!c || !LABEL_TYPES.includes(c.type) || !num(c.x) || !num(c.y) || !num(w) || !num(h)) return null;
+    const p = props && typeof props === 'object' ? props : {};
+    if (p.label == null || typeof p.label === 'object') return null;
+    const text = String(p.label).trim();
+    if (!text) return null;
+    const tw = textWidth(text, LABEL_SIZE, true), th = LABEL_SIZE * 1.3;
+    const cx = c.x + w / 2, cy = c.y + h / 2, at = p.labelAt;
+    let x = cx, y, anchor = 'middle';
+    if (Array.isArray(at) && num(at[0]) && num(at[1])) { x = cx + at[0]; y = cy + at[1]; }
+    else {
+      const side = LABEL_SIDES.includes(p.labelPos) ? p.labelPos : LABEL_SIDES[0];
+      if (side === 'above') y = c.y - LABEL_GAP - th / 2;
+      else if (side === 'below') y = c.y + h + LABEL_GAP + th / 2;
+      else {
+        y = cy;
+        x = side === 'left' ? c.x - LABEL_GAP - tw / 2 : c.x + w + LABEL_GAP + tw / 2;
+        anchor = side === 'left' ? 'end' : 'start';
+      }
+    }
+    return { text, x, y, anchor, box: { x: x - tw / 2, y: y - th / 2, w: tw, h: th } };
+  }
+  /**
+   * How a label-carrying part is posed in the drawing: { turns, mirror } (clockwise quarter
+   * turns after reflecting its own frame). A straight valve pointing left is a mirrored
+   * right-pointing one, as the symbol draws it (see valveOrientation).
+   */
+  function labelPose(type, props) {
+    const p = props && typeof props === 'object' ? props : {};
+    if (type === 'tap') return { turns: 0, mirror: p.mirror === true };
+    if (type === 'valve' && p.dir === 'left') return { turns: 0, mirror: true };
+    if (['pump', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter'].includes(type)) return { turns: pumpTurns(p.dir), mirror: false };
+    if (type === 'valve3' || type === 'mixer') return { turns: pumpTurns(p.dir), mirror: p.mirror === true };
+    return { turns: 0, mirror: false };
+  }
+  /** SVG text of a part label (see partLabel), or '' when there is none. */
+  function partLabelSvg(c, props, w, h) {
+    const l = partLabel(c, props, w, h);
+    if (!l) return '';
+    const tx = l.anchor === 'end' ? l.box.x + l.box.w : l.anchor === 'start' ? l.box.x : l.x;
+    const r = (v) => Math.round(v * 100) / 100;
+    return `<text data-outline data-part-label x="${r(tx)}" y="${r(l.y + LABEL_SIZE * 0.36)}" text-anchor="${l.anchor}" class="hc-txt" font-size="${LABEL_SIZE}" font-weight="600" fill="#c3ccd8" stroke="#151b23" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${xml(l.text)}</text>`;
+  }
+
   // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.
   // Optional ports (power wires) may stay unconnected. A function entry resolves ports on
   // variable geometry instead of listing fixed ones; those ports are never required.
@@ -1697,6 +1754,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
+    LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

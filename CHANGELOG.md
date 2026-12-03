@@ -7,6 +7,12 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- Part labels: pumps, valves, water meters, radiators, solar collectors, heat pumps, PV
+  panels and taps take an optional `label`. Place it `below` (default), `above`, `left` or
+  `right` of the symbol with `labelPos`, or select the part in the designer and drag its
+  label anywhere (`labelAt`, snapped to the grid). A dragged label turns and mirrors with
+  its part; the text stays upright. Both designers edit it, and the panel draws it and
+  titles the part's value popover with it. Existing drawings look the same.
 - Designer: the zone valve has a **Type** field. *Zone/shut-off valve* is the default; choose
   ball, globe/plug, diaphragm or control to turn it into that valve, keeping its id, binding
   (`open` becomes `position`), rotation, motor side and pipe connections. A manual or
