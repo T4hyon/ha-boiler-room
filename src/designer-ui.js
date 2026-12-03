@@ -328,9 +328,10 @@ window.HPDesignerUI = { mount(root, embedded) {
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
   function selectedTankPort() { return ed.sel.length === 1 && ed.sel[0].startsWith('tp:') ? ed.tankPort(ed.sel[0].slice(3)) : null; }
   function selectTankPort(ref) {
-    if (!ref) return;
+    const port = ed.tankPort(ref);
+    if (!port) return;
     if (!selectedTankPort()) $('props').parentElement.scrollTop = 0;
-    ed.sel = [`tp:${ref}`];
+    ed.sel = [`tp:${port.ref}`];
   }
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
   const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing'].includes(g.type);
@@ -836,10 +837,17 @@ window.HPDesignerUI = { mount(root, embedded) {
   /** Stepper for a position or size prop of component c (see HPDesigner.positionSpec); a plain number field for any other number prop. */
   function propStepper(c, path, label) {
     const id = c.id, spec = D.positionSpec(c, path), value = ed.getProp(id, path);
-    const commit = path[0] === 'sensorPos' ? (v) => ed.setSensorFraction(id, path[1], v) : (v) => ed.setProp(id, path, v);
+    const commit = (v) => {
+      if (path[0] === 'sensorPos') ed.setSensorFraction(id, path[1], v);
+      else {
+        if (path[0] === 'cornerRadius' && v < 0) throw new Error('Corner radius must be zero or greater.');
+        ed.setProp(id, path, v);
+      }
+    };
     if (!spec) return field(label, 'num', value, commit);
+    const frac = spec.kind === 'frac', radius = path[0] === 'cornerRadius';
     return stepper(label, value, commit, (from, dir, pixel) => ed.stepProp(id, path, dir, { pixel, from, grid: view.grid }),
-      { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body', frac: spec.kind === 'frac' });
+      { def: spec.def, note: frac ? offsetNote(spec, value) : radius ? 'px' : '', noteTip: radius ? '0 = square; blank = original outline' : 'From the top of the tank body', frac });
   }
   /** A fraction field's distance from the start of its span, in drawing units. */
   function offsetNote(spec, v) {
@@ -1020,7 +1028,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
-        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' } : undefined;
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
@@ -1038,21 +1046,36 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         if (tank) return action(tank.label || `${tank.side} @ ${fmtFrac(tank.at)}`, () => selectTankPort(p.ref));
         return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
       }).join('')}</div>`;
-      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => selectTankPort(ed.addTankPort(id)))}</div><p class="help">Click a nozzle for its properties or drag it to move. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe.</p>`;
+      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => {
+        const ref = ed.addTankPort(id);
+        if (ref) selectTankPort(ref);
+        else flash('No free tank port position on the grid. Try a finer grid.', true);
+      })}</div><p class="help">Select a nozzle to edit or remove it. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe. Coil and heating rod ports are managed below.</p>`;
     }
     if (c.type === 'tank') h += tankExtras(c, props);
     if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return h;
   }
 
+  function confirmTankRemoval(label, count) {
+    return !count || confirm(`Remove ${label} and ${count === 1 ? 'its connected pipe' : `its ${count} connected pipes`}?`);
+  }
+
+  function removeTankPort(ref) {
+    const p = ed.tankPort(ref);
+    if (!p) return;
+    const connected = ed.tankPipesForPorts([p.ref]).size;
+    if (confirmTankRemoval('this tank port', connected) && ed.removeTankPort(p.ref, { removePipes: true })) ed.sel = [`c:${p.id}`];
+  }
+
   function tankPortPanel(p) {
     let ref = p.ref;
     function select(next) { if (next) { ref = next; selectTankPort(ref); } }
-    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }));
+    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }, { snap: view.snap }));
     const back = () => { ed.sel = [`c:${p.id}`]; };
     const horizontal = p.side === 'top' || p.side === 'bottom';
-    const connected = ed.connections().get(p.ref) || 0;
-    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
+    const connected = ed.tankPipesForPorts([p.ref]).size;
+    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${action('Remove port', () => removeTankPort(ref), 'danger')}</div>`
       + stepMode()
       + field('Side', 'enum', p.side, set('side'), { opts: HC.TANK_SIDES, def: null })
       + stepper('Position', p.at, (v) => {
@@ -1113,8 +1136,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += `<h4>Coils</h4>`;
     coils.forEach((coil, n) => {
       h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
-        const next = coils.filter((_, k) => k !== n);
-        ed.setProp(id, 'coils', next.length ? next : undefined);
+        const attached = ed.tankPipesForPorts([`${id}.coil${n + 1}.in`, `${id}.coil${n + 1}.out`]);
+        if (confirmTankRemoval(`coil ${n + 1}`, attached.size)) ed.removeTankCoil(id, n, { removePipes: true });
       }, 'danger')}</div>`;
       for (const [key, kind, opt] of D.COIL_FIELDS) {
         const path = ['coils', n, key];
@@ -1125,7 +1148,11 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += `<div class="acts">${action('Add coil', () => ed.setProp(id, 'coils', [...coils, { side: 'left' }]))}</div>`;
     const heater = isObj(props.heater) ? props.heater : null;
     h += `<h4>Heating rod</h4>`;
-    h += field('fitted', 'bool', !!heater, (v) => ed.setProp(id, 'heater', v ? { power: `$${id}_rod_power`, maxPower: 3000 } : undefined), false);
+    h += field('fitted', 'bool', !!heater, (v) => {
+      if (v) ed.setProp(id, 'heater', { power: `$${id}_rod_power`, maxPower: 3000 });
+      else if (confirmTankRemoval('the heating rod', ed.tankPipesForPorts([`${id}.heater`]).size)) ed.removeTankHeater(id, { removePipes: true });
+      else sideKey = ''; // restore the checkbox after cancel
+    }, false);
     if (heater) {
       for (const [key, kind, opt] of D.HEATER_FIELDS) {
         const path = ['heater', key];
@@ -1624,8 +1651,7 @@ ${save}
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
       if (!p) ed.deleteSelection();
-      else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
-      else flash('Disconnect the pipes before removing this port.', true);
+      else removeTankPort(p.ref);
     } else if (key === 'escape') {
       const p = selectedTankPort();
       if (gesture) { cancelEdit(gesture); gesture = null; }

@@ -173,7 +173,7 @@
     filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
     consumer: [['kind', 'enum', HC.CONSUMER_KINDS], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'],
       ['flow', 'bind'], ['today', 'bind'], ['month', 'bind']],
-    tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
+    tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['cornerRadius', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
       ['sensors.top', 'bind'], ['sensors.mid', 'bind'], ['sensors.bottom', 'bind']],
     hx: [['label', 'text'], ['mirror', 'bool', false], ['primary', 'bind'], ['secondary', 'bind'], ['tPin', 'bind'], ['tPout', 'bind'],
       ['tSin', 'bind'], ['tSout', 'bind'], ['speedP', 'bind'], ['speedS', 'bind']],
@@ -293,6 +293,8 @@
     return !b.rx || !b.ry || (dx / b.rx) ** 2 + (dy / b.ry) ** 2 <= 1 + 1e-9;
   }
   const sideSpan = (b, side) => side === 'left' || side === 'right' ? [b.y, b.h, 1] : [b.x, b.w, 0];
+  const nozzleKey = (p) => `${p.side}@${p.at}`;
+  const sameNozzle = (a, b) => b && nozzleKey(a) === nozzleKey(b);
 
   /** Project onto each side's actual arc or straight edge, preferring the facing side at a corner. */
   function tankEdge(c, point) {
@@ -376,7 +378,7 @@
     switch (spec.kind) {
       case 'count': return Math.max(isNum(spec.min) ? spec.min : 0, Math.round(v) + dir);
       case 'length': {
-        const min = pixel ? 1 : grid, n = next(v);
+        const min = spec.min ?? (pixel ? 1 : grid), n = next(v);
         return n < min ? (dir > 0 ? min : Math.min(v, min)) : n;
       }
       case 'frac': {
@@ -408,6 +410,7 @@
     if (c.type !== 'tank') return null;
     const T = HC.tankDefaults;
     if (key === 'w' || key === 'h') return { kind: 'length', def: T[key] };
+    if (key === 'cornerRadius') return { kind: 'length', def: HC.tankBody({ ...p, cornerRadius: undefined })?.rx, min: 0 };
     const body = tankBody(c);
     const frac = (def) => (body ? { kind: 'frac', def, origin: body.y, span: body.h } : null);
     if (keys.length === 2 && keys[0] === 'sensorPos' && Object.hasOwn(T.sensorPos, keys[1])) return frac(T.sensorPos[keys[1]]);
@@ -444,10 +447,10 @@
     if (!body || (style !== 'badge' && style !== 'side')) return [];
     const pos = isObj(p.sensorPos) ? p.sensorPos : {};
     return tankSensors(c).map((key) => {
-      const f = isNum(pos[key]) ? pos[key] : HC.tankDefaults.sensorPos[key], y = body.y + body.h * f;
-      if (style === 'side') return { key, f, x: body.x + body.w + 3, y: y - 10, w: 62, h: 20 };
-      const bw = Math.min(78, body.w - 20);
-      return { key, f, x: body.x + body.w / 2 - bw / 2, y: y - 12, w: bw, h: 24 };
+      const f = isNum(pos[key]) ? pos[key] : HC.tankDefaults.sensorPos[key];
+      const { x, y, w } = HC.tankReading(body, f, style, p.cornerRadius);
+      if (style === 'side') return { key, f, x: x + 3, y: y - 10, w: 62, h: 20 };
+      return { key, f, x, y: y - 12, w, h: 24 };
     });
   }
 
@@ -462,9 +465,9 @@
    */
   function tankHandles(c) {
     if (!isObj(c) || c.type !== 'tank' || !isNum(c.x) || !isNum(c.y)) return [];
-    const p = isObj(c.props) ? c.props : {}, body = tankBody(c), T = HC.tankDefaults;
-    if (!body) return [];
-    const out = [];
+    const p = isObj(c.props) ? c.props : {}, localBody = HC.tankBody(p), T = HC.tankDefaults;
+    if (!localBody) return [];
+    const body = { ...localBody, x: localBody.x + c.x, y: localBody.y + c.y }, out = [];
     const sideOk = (v) => v == null || v === 'left' || v === 'right';
     const coils = Array.isArray(p.coils) ? p.coils : [];
     coils.forEach((k, n) => {
@@ -472,20 +475,22 @@
       const def = T.coil(body.h, coils.length, n);
       const f = isNum(k.y) ? k.y : def.y, turns = k.turns || def.turns, pitch = k.pitch || def.pitch;
       const right = k.side === 'right', top = body.y + body.h * f, extent = turns * pitch;
-      // the coil path runs from 6 px outside its side to 18 px inside the opposite side
-      const x0 = right ? body.x + 18 : body.x - 6, x1 = right ? body.x + body.w + 6 : body.x + body.w - 18;
+      const xs = HC.tankCoilPoints(localBody, coils, n, p.cornerRadius).map(([x]) => c.x + x);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs);
+      const edge = HC.resolvePort(c, `coil${n + 1}.in`)?.point[0] ?? (right ? body.x + body.w : body.x);
       out.push({ kind: 'coil', key: `coil${n + 1}`, n, path: ['coils', n, 'y'], f, anchor: top, side: right ? 'right' : 'left', extent,
-        edge: right ? body.x + body.w : body.x, x: x0, y: top - 5, w: x1 - x0, h: extent + 10 });
+        edge, x: x0, y: top - 5, w: x1 - x0, h: extent + 10 });
     });
     const r = p.heater;
     if (isObj(r) && sideOk(r.side) && (r.y == null || isNum(r.y))) {
       const f = isNum(r.y) ? r.y : T.heaterY, y = body.y + body.h * f, right = r.side === 'right';
       const len = Math.min(body.w * 0.6, 90), ring = 16 + 15; // flange ring centre 16 px outside, radius ~15
-      const x0 = right ? body.x + body.w - len : body.x - ring, x1 = right ? body.x + body.w + ring : body.x + len;
+      const edge = HC.tankHeaterEdge(localBody, r, p.cornerRadius)[0] + c.x;
+      const x0 = edge - (right ? len : ring), x1 = edge + (right ? ring : len);
       out.push({ kind: 'heater', key: 'heater', path: ['heater', 'y'], f, anchor: y, side: right ? 'right' : 'left',
-        edge: right ? body.x + body.w : body.x, x: x0, y: y - 15, w: x1 - x0, h: 30 });
+        edge, x: x0, y: y - 15, w: x1 - x0, h: 30 });
     }
-    for (const s of sensorHandles(c)) out.push({ kind: 'sensor', path: ['sensorPos', s.key], anchor: s.y + s.h / 2, ...s });
+    for (const s of sensorHandles(c)) out.push({ kind: 'sensor', path: ['sensorPos', s.key], anchor: body.y + body.h * s.f, ...s });
     return out;
   }
 
@@ -590,7 +595,7 @@
     return m ? `c:${m[1]}` : null;
   }
 
-  /** Props of a component that may hold bindings (a text's props and a tank's ports are static). */
+  /** Props of a component that may hold bindings. */
   const boundProps = (c) => (isObj(c.props) ? Object.fromEntries(Object.entries(c.props).filter(([k]) => !Lib.staticProp(c, k))) : c.props);
 
   /** Slot names a component (props and more) or binding value uses. */
@@ -985,7 +990,7 @@
       if (key.startsWith('d:')) return !!this.drawingOf(key.slice(2));
       if (key.startsWith('tp:')) {
         const p = this.tankPort(key.slice(3));
-        return !!p && (!p.legacy || this.portsOf(this.component(p.id)).some((q) => q.ref === p.ref));
+        return !!p && this.portsOf(this.component(p.id)).some((q) => q.ref === key.slice(3));
       }
       const i = +key.slice(2);
       return Number.isInteger(i) && i >= 0 && i < this.pipes.length;
@@ -1090,13 +1095,16 @@
       return this.pipeRefs(id).filter((name) => HC.tankConnection(name));
     }
 
-    /** Include connected legacy tank nozzles, without changing their references. */
+    /** Include inline legacy nozzles, once per attachment, without changing stored refs. */
     portsOf(c, tankRefs) {
       const ports = portList(c);
       if (c?.type !== 'tank') return ports;
+      const keys = new Set(ports.map(({ name }) => HC.tankConnection(name, c.props?.ports)).filter(Boolean).map(nozzleKey));
       for (const name of tankRefs ?? this.tankSideRefs(c.id)) {
-        const r = HC.resolvePort(c, name);
-        if (r) ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
+        const p = HC.tankConnection(name), r = p && HC.resolvePort(c, name);
+        if (!r || keys.has(nozzleKey(p))) continue;
+        keys.add(nozzleKey(p));
+        ports.push({ ...r, name, ref: `${c.id}.${name}`, optional: true, wire: false });
       }
       return ports;
     }
@@ -1138,7 +1146,12 @@
     tankSideRef(c, point, edge = tankEdge(c, point)) {
       if (!edge) return null;
       const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
-      return `${c.id}.${edge.side}@${fraction((this.snap(point[axis]) - origin) / span, this.fracDigits())}`;
+      return `${c.id}.${edge.side}@${this.snapTankFraction(point[axis], origin, span)}`;
+    }
+
+    snapTankFraction(value, origin, span) {
+      const at = clampToGrid(this.snap(value), origin, origin + span, this.grid);
+      return fraction((at - origin) / span, this.fracDigits());
     }
 
     /** Topmost component whose box contains a point; the UI hit-tests painted shapes instead. */
@@ -1613,27 +1626,47 @@
       const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
       const c = dot > 0 ? this.component(ref.slice(0, dot)) : null;
       const body = c?.type === 'tank' ? tankBody(c) : null;
-      const name = body && ref.slice(dot + 1), p = name && HC.tankConnection(name, c.props?.ports);
+      let name = body && ref.slice(dot + 1), p = name && HC.tankConnection(name, c.props?.ports);
       if (!p) return null;
+      if (!name.startsWith('port.')) {
+        // Match the nozzle the canvas and the port list show for this inline pipe end.
+        const canonical = [...HC.portNames(c), ...this.tankSideRefs(c.id)].find((n) => sameNozzle(p, HC.tankConnection(n, c.props?.ports)));
+        if (canonical) {
+          name = canonical;
+          p = HC.tankConnection(name, c.props?.ports);
+          ref = `${c.id}.${name}`;
+        }
+      }
       const [origin, span] = sideSpan(body, p.side);
       return { ...p, ref, id: c.id, name, legacy: !name.startsWith('port.'), spec: { kind: 'frac', def: p.at, origin, span } };
     }
 
     /** Add a named connection. Its identity is stable when its geometry changes. */
     addTankPort(id, p) {
-      const c = this.component(id);
-      if (c?.type !== 'tank' || !tankBody(c)) return null;
+      const c = this.component(id), body = c?.type === 'tank' && tankBody(c);
+      if (!body) return null;
       if (p === undefined) {
         const used = this.portsOf(c);
-        // Start near the middle of a side, away from existing connections (including coils).
-        for (const at of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const free = (side, at, clearance) => {
+          const { point } = HC.resolvePort(c, `${side}@${at}`);
+          return used.every((q) => Math.hypot(q.point[0] - point[0], q.point[1] - point[1]) > clearance);
+        };
+        // Prefer a grid line near the middle of a side, clear of the other nozzles.
+        for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
           for (const side of HC.TANK_SIDES) {
-            const { point } = HC.resolvePort(c, `${side}@${at}`);
-            if (used.every((q) => Math.hypot(q.point[0] - point[0], q.point[1] - point[1]) > 12)) { p = { side, at }; break; }
+            const [origin, span] = sideSpan(body, side), at = this.snapTankFraction(origin + span * f, origin, span);
+            if (free(side, at, 12)) { p = { side, at: Number(at) }; break; }
           }
           if (p) break;
         }
-        p ??= { side: 'left', at: 0.5 };
+        if (!p) for (const side of HC.TANK_SIDES) {
+          const [origin, span] = sideSpan(body, side);
+          for (let k = Math.ceil(origin / this.grid); k * this.grid <= origin + span; k++) {
+            const at = fraction((k * this.grid - origin) / span, this.fracDigits());
+            if (free(side, at, EPS)) { p = { side, at: Number(at) }; break; }
+          }
+          if (p) break;
+        }
       }
       if (!HC.tankConnection('port.new', { new: p })) return null;
       const ports = isObj(c.props?.ports) ? c.props.ports : {};
@@ -1645,29 +1678,28 @@
     }
 
     /** Editing a legacy connection promotes it once, updating every attached pipe in the same undo step. */
-    editTankPort(ref, changes, { precision } = {}) {
+    editTankPort(ref, changes, { precision, snap = false } = {}) {
       const p = this.tankPort(ref);
       if (!p) return null;
       const old = p.legacy ? { side: p.side, at: p.at } : this.getProp(p.id, ['ports', p.name.slice(5)]);
       const next = { ...old, ...changes };
       if (!HC.tankConnection('port.new', { new: next })) return null;
+      if (snap && next.side !== old.side) {
+        const [origin, span] = sideSpan(tankBody(this.component(p.id)), next.side);
+        next.at = Number(this.snapTankFraction(origin + span * next.at, origin, span));
+      }
       if ('at' in changes && precision != null) next.at = +next.at.toFixed(precision);
       for (const k of ['label', 'direction']) if (next[k] === undefined || next[k] === '') delete next[k];
-      if (toJson(old) === toJson(next)) return ref;
+      if (toJson(old) === toJson(next)) return p.ref;
+      const refs = this.tankPortRefs(p);
       return this.edit(() => {
-        const attached = (r) => {
-          if (!p.legacy) return r === ref;
-          const other = typeof r === 'string' && r.startsWith(`${p.id}.`) && HC.tankConnection(r.slice(p.id.length + 1));
-          return other && other.side === p.side && other.at === p.at;
-        };
-        let named = ref;
-        if (p.legacy) named = this.addTankPort(p.id, next);
-        else this.setProp(p.id, ['ports', p.name.slice(5)], next);
+        const named = p.legacy ? this.addTankPort(p.id, next) : p.ref;
+        if (!p.legacy) this.setProp(p.id, ['ports', p.name.slice(5)], next);
         for (const pipe of this.pipes) {
           if (!isObj(pipe)) continue;
-          const ends = ['from', 'to'].filter((end) => attached(pipe[end]));
+          const ends = ['from', 'to'].filter((end) => refs.has(pipe[end]));
           if (!ends.length) continue;
-          if (p.legacy) for (const end of ends) pipe[end] = named;
+          for (const end of ends) pipe[end] = named;
           if (this._gesture != null && hasAuto(pipe) && (old.side !== next.side || old.at !== next.at)) dropAuto(pipe);
         }
         return named;
@@ -1678,7 +1710,7 @@
       const p = this.tankPort(ref), c = p && this.component(p.id), edge = c && tankEdge(c, point);
       if (!edge) return null;
       const [origin, span, axis] = sideSpan(tankBody(c), edge.side);
-      const at = roundFraction(snap ? (this.snap(point[axis]) - origin) / span : edge.at, this.fracDigits(snap));
+      const at = snap ? Number(this.snapTankFraction(point[axis], origin, span)) : roundFraction(edge.at, this.fracDigits(false));
       return this.editTankPort(ref, { side: edge.side, at });
     }
 
@@ -1696,12 +1728,91 @@
       return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel, precision: this.precision }) });
     }
 
-    removeTankPort(ref) {
+    /** Stored refs referring to the same visible nozzle. */
+    tankPortRefs(p) {
+      const refs = new Set([p.ref]);
+      for (const name of this.tankSideRefs(p.id)) {
+        const ref = `${p.id}.${name}`;
+        if (this.tankPort(ref)?.ref === p.ref) refs.add(ref);
+      }
+      return refs;
+    }
+
+    /** Attached pipe indices, including old point-based routes that end on a port. */
+    tankPipesForPorts(ports) {
+      const refs = new Set(ports.flatMap((ref) => {
+        const p = this.tankPort(ref);
+        return p ? [...this.tankPortRefs(p)] : [ref];
+      }));
+      const points = [...refs].map((r) => this.resolveRef(r)?.point).filter(Boolean);
+      const indices = new Set();
+      this.pipes.forEach((pipe, i) => {
+        if (refs.has(pipe?.from) || refs.has(pipe?.to)) indices.add(i);
+        else if (pipe?.pts) {
+          const route = this.route(i);
+          if (route && points.some((pt) => samePoint(pt, route[0]) || samePoint(pt, route.at(-1)))) indices.add(i);
+        }
+      });
+      return indices;
+    }
+
+    /** The caller must explicitly allow removal of pipes along with the port. */
+    removeTankPort(ref, { removePipes = false } = {}) {
       const p = this.tankPort(ref);
-      if (!p || p.legacy || this.connections().has(ref)) return false;
-      const ports = { ...this.getProp(p.id, 'ports') };
-      delete ports[p.name.slice(5)];
-      this.setProp(p.id, 'ports', Object.keys(ports).length ? ports : undefined);
+      if (!p) return false;
+      const attached = this.tankPipesForPorts([ref]);
+      if ((attached.size && !removePipes) || (p.legacy && !attached.size)) return false;
+      this.edit((d) => {
+        if (attached.size) d.pipes = d.pipes.filter((_, i) => !attached.has(i));
+        if (!p.legacy) {
+          const ports = { ...this.getProp(p.id, 'ports') };
+          delete ports[p.name.slice(5)];
+          this.setProp(p.id, 'ports', Object.keys(ports).length ? ports : undefined);
+        }
+      });
+      return true;
+    }
+
+    /** Remove a coil and its ports without reassigning pipes to a different coil. */
+    removeTankCoil(id, index, { removePipes = false } = {}) {
+      const c = this.component(id), coils = c?.props?.coils;
+      if (c?.type !== 'tank' || !Array.isArray(coils) || !Number.isInteger(index) || !Object.hasOwn(coils, index)) return false;
+      const refs = [`${id}.coil${index + 1}.in`, `${id}.coil${index + 1}.out`];
+      const attached = this.tankPipesForPorts(refs);
+      if (attached.size && !removePipes) return false;
+      const body = tankBody(c), next = [];
+      const remap = new Map();
+      coils.forEach((coil, n) => {
+        if (n === index) return;
+        const newIndex = next.length;
+        for (const end of ['in', 'out']) remap.set(`${id}.coil${n + 1}.${end}`, `${id}.coil${newIndex + 1}.${end}`);
+        if (body && isObj(coil)) {
+          const oldDefault = HC.tankDefaults.coil(body.h, coils.length, n);
+          const newDefault = HC.tankDefaults.coil(body.h, coils.length - 1, newIndex);
+          coil = { ...coil };
+          for (const k of ['y', 'turns', 'pitch']) {
+            if (oldDefault[k] !== newDefault[k] && (k === 'y' ? coil[k] == null : !coil[k])) coil[k] = oldDefault[k];
+          }
+        }
+        next.push(coil);
+      });
+      this.edit((d) => {
+        d.pipes = this.pipes.filter((_, i) => !attached.has(i));
+        for (const pipe of d.pipes) for (const end of ['from', 'to']) if (remap.has(pipe?.[end])) pipe[end] = remap.get(pipe[end]);
+        this.setProp(id, 'coils', next.length ? next : undefined);
+      });
+      return true;
+    }
+
+    removeTankHeater(id, { removePipes = false } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'tank' || !isObj(c.props?.heater)) return false;
+      const attached = this.tankPipesForPorts([`${id}.heater`]);
+      if (attached.size && !removePipes) return false;
+      this.edit((d) => {
+        if (attached.size) d.pipes = d.pipes.filter((_, i) => !attached.has(i));
+        this.setProp(id, 'heater', undefined);
+      });
       return true;
     }
 
@@ -2395,9 +2506,10 @@ window.HPDesignerUI = { mount(root, embedded) {
   function selectedPipe() { return ed.sel.length === 1 && ed.sel[0].startsWith('p:') ? +ed.sel[0].slice(2) : -1; }
   function selectedTankPort() { return ed.sel.length === 1 && ed.sel[0].startsWith('tp:') ? ed.tankPort(ed.sel[0].slice(3)) : null; }
   function selectTankPort(ref) {
-    if (!ref) return;
+    const port = ed.tankPort(ref);
+    if (!port) return;
     if (!selectedTankPort()) $('props').parentElement.scrollTop = 0;
-    ed.sel = [`tp:${ref}`];
+    ed.sel = [`tp:${port.ref}`];
   }
   function withoutTankPort() { return ed.sel.filter((k) => !k.startsWith('tp:')); }
   const editsInGesture = (g) => ['move', 'via', 'seg', 'tank', 'tank-port', 'housing'].includes(g.type);
@@ -2903,10 +3015,17 @@ window.HPDesignerUI = { mount(root, embedded) {
   /** Stepper for a position or size prop of component c (see HPDesigner.positionSpec); a plain number field for any other number prop. */
   function propStepper(c, path, label) {
     const id = c.id, spec = D.positionSpec(c, path), value = ed.getProp(id, path);
-    const commit = path[0] === 'sensorPos' ? (v) => ed.setSensorFraction(id, path[1], v) : (v) => ed.setProp(id, path, v);
+    const commit = (v) => {
+      if (path[0] === 'sensorPos') ed.setSensorFraction(id, path[1], v);
+      else {
+        if (path[0] === 'cornerRadius' && v < 0) throw new Error('Corner radius must be zero or greater.');
+        ed.setProp(id, path, v);
+      }
+    };
     if (!spec) return field(label, 'num', value, commit);
+    const frac = spec.kind === 'frac', radius = path[0] === 'cornerRadius';
     return stepper(label, value, commit, (from, dir, pixel) => ed.stepProp(id, path, dir, { pixel, from, grid: view.grid }),
-      { def: spec.def, note: spec.kind === 'frac' ? offsetNote(spec, value) : '', noteTip: 'From the top of the tank body', frac: spec.kind === 'frac' });
+      { def: spec.def, note: frac ? offsetNote(spec, value) : radius ? 'px' : '', noteTip: radius ? '0 = square; blank = original outline' : 'From the top of the tank body', frac });
   }
   /** A fraction field's distance from the start of its span, in drawing units. */
   function offsetNote(spec, v) {
@@ -3087,7 +3206,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
-        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display' };
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' } : undefined;
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
@@ -3105,21 +3224,36 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         if (tank) return action(tank.label || `${tank.side} @ ${fmtFrac(tank.at)}`, () => selectTankPort(p.ref));
         return `<span class="${conn.get(p.ref) ? '' : p.optional ? 'opt' : 'open'}" title="${conn.get(p.ref) ? 'connected' : 'not connected'}">${esc(p.name)}</span>`;
       }).join('')}</div>`;
-      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => selectTankPort(ed.addTankPort(id)))}</div><p class="help">Click a nozzle for its properties or drag it to move. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe.</p>`;
+      if (c.type === 'tank') h += `<div class="acts">${action('Add port', () => {
+        const ref = ed.addTankPort(id);
+        if (ref) selectTankPort(ref);
+        else flash('No free tank port position on the grid. Try a finer grid.', true);
+      })}</div><p class="help">Select a nozzle to edit or remove it. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe. Coil and heating rod ports are managed below.</p>`;
     }
     if (c.type === 'tank') h += tankExtras(c, props);
     if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return h;
   }
 
+  function confirmTankRemoval(label, count) {
+    return !count || confirm(`Remove ${label} and ${count === 1 ? 'its connected pipe' : `its ${count} connected pipes`}?`);
+  }
+
+  function removeTankPort(ref) {
+    const p = ed.tankPort(ref);
+    if (!p) return;
+    const connected = ed.tankPipesForPorts([p.ref]).size;
+    if (confirmTankRemoval('this tank port', connected) && ed.removeTankPort(p.ref, { removePipes: true })) ed.sel = [`c:${p.id}`];
+  }
+
   function tankPortPanel(p) {
     let ref = p.ref;
     function select(next) { if (next) { ref = next; selectTankPort(ref); } }
-    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }));
+    const set = (key) => (v) => select(ed.editTankPort(ref, { [key]: v }, { snap: view.snap }));
     const back = () => { ed.sel = [`c:${p.id}`]; };
     const horizontal = p.side === 'top' || p.side === 'bottom';
-    const connected = ed.connections().get(p.ref) || 0;
-    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${!connected && !p.legacy ? action('Remove port', () => { if (ed.removeTankPort(ref)) back(); }, 'danger') : ''}</div>`
+    const connected = ed.tankPipesForPorts([p.ref]).size;
+    return `<h3>Tank port<small>${esc(fmtRef(p.name))}</small></h3><div class="acts">${action('Back to tank', back)}${action('Remove port', () => removeTankPort(ref), 'danger')}</div>`
       + stepMode()
       + field('Side', 'enum', p.side, set('side'), { opts: HC.TANK_SIDES, def: null })
       + stepper('Position', p.at, (v) => {
@@ -3180,8 +3314,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += `<h4>Coils</h4>`;
     coils.forEach((coil, n) => {
       h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
-        const next = coils.filter((_, k) => k !== n);
-        ed.setProp(id, 'coils', next.length ? next : undefined);
+        const attached = ed.tankPipesForPorts([`${id}.coil${n + 1}.in`, `${id}.coil${n + 1}.out`]);
+        if (confirmTankRemoval(`coil ${n + 1}`, attached.size)) ed.removeTankCoil(id, n, { removePipes: true });
       }, 'danger')}</div>`;
       for (const [key, kind, opt] of D.COIL_FIELDS) {
         const path = ['coils', n, key];
@@ -3192,7 +3326,11 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += `<div class="acts">${action('Add coil', () => ed.setProp(id, 'coils', [...coils, { side: 'left' }]))}</div>`;
     const heater = isObj(props.heater) ? props.heater : null;
     h += `<h4>Heating rod</h4>`;
-    h += field('fitted', 'bool', !!heater, (v) => ed.setProp(id, 'heater', v ? { power: `$${id}_rod_power`, maxPower: 3000 } : undefined), false);
+    h += field('fitted', 'bool', !!heater, (v) => {
+      if (v) ed.setProp(id, 'heater', { power: `$${id}_rod_power`, maxPower: 3000 });
+      else if (confirmTankRemoval('the heating rod', ed.tankPipesForPorts([`${id}.heater`]).size)) ed.removeTankHeater(id, { removePipes: true });
+      else sideKey = ''; // restore the checkbox after cancel
+    }, false);
     if (heater) {
       for (const [key, kind, opt] of D.HEATER_FIELDS) {
         const path = ['heater', key];
@@ -3691,8 +3829,7 @@ ${save}
     else if (key === 'delete' || key === 'backspace') {
       const p = selectedTankPort();
       if (!p) ed.deleteSelection();
-      else if (ed.removeTankPort(p.ref)) ed.sel = [`c:${p.id}`];
-      else flash('Disconnect the pipes before removing this port.', true);
+      else removeTankPort(p.ref);
     } else if (key === 'escape') {
       const p = selectedTankPort();
       if (gesture) { cancelEdit(gesture); gesture = null; }

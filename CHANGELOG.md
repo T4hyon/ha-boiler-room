@@ -3,6 +3,19 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Storage tanks have an optional corner radius, including square corners. Existing drawings
+  keep their outline by default; connections and readings follow the adjusted shape.
+
+### Changed
+
+- Both designers manage named and legacy tank nozzles in the *Ports* list. Adding a nozzle
+  uses a free grid position. Removing a connected nozzle, coil or heating rod asks before
+  removing its pipes in the same undoable edit.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

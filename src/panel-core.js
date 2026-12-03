@@ -307,8 +307,8 @@
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
-  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"). */
-  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text';
+  /** Tank ports and corner radius are static, as are all props of a text symbol. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */

@@ -234,6 +234,7 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 ```jsonc
 "props": {
   "w": 110, "h": 240, "label": "DHW 300 l",
+  "cornerRadius": 32,                                          // optional, in drawing units; 0 = square
   "sensors": { "top": "$dhw_top", "bottom": "$dhw_bottom" },   // any of top / mid / bottom
   "sensorStyle": "badge",                                      // badge (inside) | side | none
   "sensorPos": { "top": 0.15 },                                 // optional sensor heights (0 = top, 1 = bottom);
@@ -247,6 +248,9 @@ when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 ```
 
 Only the listed sensors are drawn; the colour gradient uses those with values (one sensor = one colour).
+An explicit `cornerRadius` is a literal number, capped at half the smaller body dimension. Leave it unset to
+keep the original shape (horizontal radius `max(0, min(w/2 - 6, 64))`, vertical radius
+further capped at half the height). Connections, coil ends and side readings follow the outline.
 
 **Text (`text`)** puts a free label or note on the drawing. Every prop is optional and
 static: the text shows as written, even when it starts with `$`.
@@ -328,8 +332,9 @@ Ports are static: use literal values for `side`, `at`, `label` and `direction`, 
 A pipe can use `buffer.port.flow` even if you later change `props.ports.flow.side` or `.at`.
 The optional `label` and `direction` (`"in"` or `"out"`, relative to the tank) appear at the
 nozzle in both the editor and the panel. They do not control pipe flow or routing.
-Existing references like `buffer.left@0.33` remain valid in layout version 1. Editing such a
-nozzle in the designer gives it a name and updates the pipes that share that connection.
+Existing references like `buffer.left@0.33` remain valid in layout version 1 and are listed
+alongside named nozzles in the editor. Editing an inline nozzle gives it a name and updates
+the pipes that share that connection. Merely opening a drawing does not change its references.
 The panel draws a nozzle at every named tank port and at every inline side connection a pipe
 uses, one per position. Other symbols keep their existing stubs or connector artwork. The
 power ports of the PV panel (`out`, `aux`) and the heat pump (`power`) have no stub. The panel
@@ -650,8 +655,9 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Radiator and solar collector: *connect* puts both connections on the `same` side or
      on `opposite` sides, *side* puts the top connection left or right. Connected pipes
      follow.
-   - Positions and sizes (x, y, tank and housing `w`/`h`, coil `y`/`turns`/`pitch`, heating
-     rod `y`, tank sensor positions, and the position of a pipe end on a tank side) have
+   - Positions and sizes (x, y, tank and housing `w`/`h`, tank corner radius, coil
+     `y`/`turns`/`pitch`, heating rod `y`, tank sensor positions, and the position of a pipe
+     end on a tank side) have
      − / + buttons. These, the arrow keys and the mouse wheel (while the field has focus)
      step by one grid unit (coil `turns` by 1), so the result lies on the grid: with *Snap* on,
      x and y line up the part's ports like a drag does, and a coil or tank
@@ -659,12 +665,16 @@ file ask first when the drawing has changes that you have not downloaded or copi
      The note next to a fraction field shows the distance in drawing units. Switch *steps*
      to *1 px* for pixel-precise steps (each visit starts with grid steps), or hold
      <kbd>Alt</kbd> for a single 1 px step. You can still type any value; a decimal comma works too.
-   - Tank ports: click a nozzle or choose it under *Ports* to change its side, position,
-     label or flow arrow. Use *Add port* to place a new nozzle without wiring it first.
-     Drag a nozzle around the tank edge to move it; attached pipes follow. With *Snap* on,
-     drags and grid steps keep the nozzle exactly on a grid line, so straight pipes stay
-     straight. Port fractions use the toolbar’s *Precision* setting described below.
-     To remove a named port, disconnect its pipes first.
+   - Tank ports: *Ports* lists named and legacy side nozzles, plus the ports supplied by
+     any coils and heating rod. Select a nozzle there or on the drawing to change its side,
+     position, label or flow arrow, or choose *Remove port*. *Add port* places a nozzle
+     without wiring it first. Drag a nozzle around the tank edge to move it; attached pipes
+     follow. With *Snap* on, positions snap to grid lines along the side, including on the
+     curved ends. Port fractions use the toolbar’s *Precision* setting described below.
+     Removing a nozzle, coil or heating rod with pipes asks before removing those pipes as
+     part of the same undoable edit.
+   - Tank corners: set *Corner radius* to change the outline, or enter `0` for square
+     corners. Clear the field to restore the original outline.
    - Tank sensors: *Sensor positions* sets the height of each sensor (`sensorPos`, 0 = top,
      1 = bottom). With the tank selected, you can also drag a sensor reading (badge or side
      style) up or down on the drawing; it snaps to the grid unless *Snap* is off.

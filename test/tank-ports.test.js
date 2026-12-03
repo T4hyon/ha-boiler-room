@@ -7,7 +7,7 @@ globalThis.customElements = { get: () => true };
 require('../src/components.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
-const { HC, HPDesigner: { Editor }, HeatingPanelLib: Lib } = globalThis;
+const { HC, HPDesigner: { Editor, sensorHandles, tankHandles }, HeatingPanelLib: Lib } = globalThis;
 
 function drawing() {
   return {
@@ -72,8 +72,8 @@ test('a tank edge hit reuses the nozzle already at the snapped point', () => {
 test('import preserves legacy nozzles; annotating one retains its position and every attachment', () => {
   const original = drawing(), ed = new Editor(original), c = ed.component('buffer');
   assert.deepEqual(ed.layout(), original);
-  assert.ok(ed.portsOf(c).some((q) => q.ref === 'buffer.left@0.33'));
-  assert.ok(ed.portsOf(c).some((q) => q.ref === 'buffer.top@0.5'));
+  assert.deepEqual(ed.portsOf(c).map((q) => q.name), ['coil1.in', 'coil1.out', 'heater', 'left@0.33', 'top@0.5']);
+  assert.equal(ed.tankPort('buffer.left@.330').ref, 'buffer.left@0.33');
   const at = ed.resolveRef('buffer.left@0.33');
   const ref = ed.editTankPort('buffer.left@0.33', { label: 'Vorlauf', direction: 'out' });
   assert.equal(ref, 'buffer.port.p1');
@@ -129,6 +129,82 @@ test('named ports support the steppers, manual fractions, and removal when unuse
   assert.equal(ed.getProp('buffer', 'ports'), undefined);
 });
 
+test('removing a legacy nozzle removes only attached pipes, including alternate spellings', () => {
+  const original = drawing(), ed = new Editor(original), ref = 'buffer.left@.330';
+  assert.equal(ed.tankPipesForPorts([ref]).size, 2);
+  assert.equal(ed.removeTankPort(ref), false);
+  assert.ok(ed.removeTankPort(ref, { removePipes: true }));
+  assert.deepEqual(ed.pipes, original.pipes.slice(2));
+  assert.deepEqual(ed.portsOf(ed.component('buffer')).map((q) => q.name), ['coil1.in', 'coil1.out', 'heater', 'top@0.5']);
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), original);
+  assert.equal(ed.canUndo, false);
+});
+
+test('a named nozzle at an inline position manages both references and point-based attachments', () => {
+  const original = drawing();
+  original.components[0].props.ports = { supply: { side: 'left', at: 0.33 } };
+  const ed = new Editor(original), ref = 'buffer.port.supply', tank = ed.component('buffer');
+  assert.equal(ed.tankPort('buffer.left@.330').ref, ref);
+  assert.deepEqual(ed.portsOf(tank).map((q) => q.name), ['coil1.in', 'coil1.out', 'heater', 'port.supply', 'top@0.5']);
+  const point = ed.resolveRef(ref).point;
+  ed.pipes.push({ pts: [[point[0] - 25, point[1]], point] });
+  assert.deepEqual([...ed.tankPipesForPorts([ref])], [0, 1, 7]);
+  assert.ok(ed.removeTankPort(ref, { removePipes: true }));
+  assert.deepEqual(ed.pipes, original.pipes.slice(2));
+  assert.equal(tank.props.ports, undefined);
+  assert.ok(ed.undo());
+  ed.editTankPort(ref, { at: 0.4 });
+  assert.equal(ed.pipes[0].to, ref);
+  assert.equal(ed.pipes[1].from, ref);
+  endAt(ed, 0, ref);
+  endAt(ed, 1, ref);
+});
+
+test('removing a coil or rod disconnects only its pipes; surviving coil refs and positions are retained', () => {
+  const original = drawing(), c = original.components[0];
+  c.props.coils = [{}, { side: 'right' }];
+  original.pipes.push(
+    { from: 'j1.port', to: 'buffer.coil1.in' },
+    { from: 'buffer.coil1.out', to: 'j2.port' },
+    { from: 'j3.port', to: 'buffer.coil2.in' },
+    { from: 'buffer.coil2.out', to: 'j2.port' },
+    { from: 'j1.port', to: 'buffer.heater', kind: 'wire' },
+  );
+  const ed = new Editor(original), port = (name) => ed.resolveRef(`buffer.${name}`);
+  const in2 = port('coil2.in'), out2 = port('coil2.out');
+  assert.equal(ed.removeTankCoil(c.id, 0), false);
+  assert.equal(ed.removeTankHeater(c.id), false);
+  assert.deepEqual(ed.layout(), original);
+  assert.ok(ed.removeTankCoil(c.id, 0, { removePipes: true }));
+  assert.deepEqual(ed.pipes.slice(7, 9), [{ from: 'j3.port', to: 'buffer.coil1.in' }, { from: 'buffer.coil1.out', to: 'j2.port' }]);
+  assert.deepEqual([port('coil1.in'), port('coil1.out')], [in2, out2]);
+  assert.ok(ed.removeTankHeater(c.id, { removePipes: true }));
+  assert.equal(port('heater'), null);
+  assert.equal(ed.pipes.length, 9);
+  assert.deepEqual(Lib.prepareDrawing(ed.layout()).errors, []);
+  assert.ok(ed.undo());
+  assert.equal(ed.pipes.at(-1).to, 'buffer.heater');
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), original);
+});
+
+test('add places many distinct nozzles at grid multiples along the curved sides', () => {
+  const ed = new Editor({ version: 1, components: [{ id: 'tank', type: 'tank', x: 123, y: 29, props: { w: 179, h: 281, cornerRadius: 80 } }], pipes: [] });
+  const positions = new Set();
+  for (let i = 0; i < 24; i++) {
+    const ref = ed.addTankPort('tank');
+    assert.ok(ref);
+    const { point, dir } = ed.resolveRef(ref), alongSide = point[['left', 'right'].includes(dir) ? 1 : 0];
+    assert.ok(Math.abs(alongSide % ed.grid) < 1e-6);
+    positions.add(point.join(','));
+  }
+  assert.equal(positions.size, 24);
+  const ref = 'tank.port.p1';
+  ed.editTankPort(ref, { side: 'bottom' }, { snap: true });
+  assert.equal(ed.resolveRef(ref).point[0] % ed.grid, 0);
+});
+
 test('grid steps and snapped drags keep pipes straight; off-grid moves round to the precision', () => {
   const ed = new Editor({
     version: 1, width: 900, height: 500,
@@ -159,10 +235,12 @@ test('tank ports are static: expression-like keys keep every sibling nozzle in p
   for (const id of ['avg', 'all', 'any', 'tc']) {
     const c = drawing().components[0];
     c.props.label = '$tank_name';
+    c.props.cornerRadius = '$radius'; // not a binding: raw non-numeric values keep the default geometry
     c.props.ports = { [id]: { side: 'left', at: 0.5, label: 'X1' }, flow: { side: 'right', at: 0.3, label: 'VL' }, ret: { side: 'right', at: 0.8, label: '$vl' } };
     const ports = structuredClone(c.props.ports);
     const props = Lib.resolveProps(c, (k) => (k === 'tank_name' ? 'Speicher' : 'resolved'));
     assert.deepEqual(props.ports, ports, `${id}: ports are not bindings`);
+    assert.equal(props.cornerRadius, '$radius');
     assert.equal(props.label, 'Speicher', 'other props still resolve');
     const art = HC.tank(props);
     for (const label of ['X1', 'VL', '$vl']) assert.ok(art.includes(`>${label}</text>`), `${id}: nozzle ${label} is drawn`);
@@ -206,6 +284,54 @@ test('promoting one inline connection keeps every connected nozzle drawn (demo b
   assert.equal(drawn(), 8);
   const moved = (p) => [p.from, p.to].includes('buffer.right@0.72') || [p.from, p.to].includes(ref);
   assert.deepEqual(ed.pipes.filter((p) => !moved(p)), pipes.filter((p) => !moved(p)), 'other inline references are left as they were');
+});
+
+test('custom corner radius drives the body, side readings, coil ends and routed connections', () => {
+  const d = drawing(), c = d.components[0];
+  c.props = {
+    w: 120, h: 100, sensors: { top: 54 }, sensorPos: { top: 0.1 }, sensorStyle: 'side',
+    coils: [{ y: 0.1, turns: 2, pitch: 10 }], heater: { side: 'right', y: 0.1 },
+    ports: { flow: { side: 'left', at: 0.1 } },
+  };
+  d.pipes = [{ from: 'j1.port', to: 'buffer.port.flow' }, { from: 'buffer.coil1.in', to: 'j2.port' }];
+  const ed = new Editor(d), local = ed.component('buffer');
+  const art = () => HC.tank(Lib.resolveProps(local, () => null));
+  const port = (name) => HC.resolvePort({ ...local, x: 0, y: 0 }, name).point;
+  const r = () => HC.tankBody(local.props).rx;
+  const bodyMarkup = (rx, ry = rx) => new RegExp(`<rect data-outline="body"[^>]+rx="${rx}" ry="${ry}"`);
+  assert.equal(r(), 54, 'omitted radius preserves the original elliptical corners');
+  assert.match(art(), bodyMarkup(54, 50));
+  assert.equal(sensorHandles(local)[0].x, local.x + 153);
+  const legacyPort = port('port.flow');
+  ed.setProp(c.id, 'cornerRadius', 100);
+  assert.equal(r(), 50, 'custom radius is capped by the smaller dimension');
+  assert.match(art(), bodyMarkup(50));
+  assert.deepEqual(nozzleAt(art()), [port('port.flow')]);
+  assert.notDeepEqual(port('port.flow'), legacyPort);
+  assert.deepEqual(port('port.flow'), port('left@0.1'));
+  const inlet = port('coil1.in'), outlet = port('coil1.out');
+  const points = HC.tankCoilPoints(HC.tankBody(local.props), local.props.coils, 0, 100);
+  assert.ok(points[0][0] < inlet[0] && points[1][0] > inlet[0], 'coil starts across the curved inlet');
+  assert.ok(points.at(-1)[0] < outlet[0] && points.at(-2)[0] > outlet[0], 'coil ends across the curved outlet');
+  const coil = tankHandles(local).find((p) => p.kind === 'coil');
+  assert.equal(coil.edge, local.x + inlet[0]);
+  assert.equal(coil.x, local.x + Math.min(...points.map(([x]) => x)));
+  assert.equal(port('heater')[0], 159, 'heater follows the right shoulder');
+  const tick = art().match(/<line data-outline x1="([\d.]+)" y1="20"/);
+  assert.equal(sensorHandles(local)[0].x, local.x + Number(tick[1]) + 7, 'side reading handle follows the tick');
+  assert.ok(sensorHandles(local)[0].x < local.x + 153);
+  endAt(ed, 0, 'buffer.port.flow');
+  endAt(ed, 1, 'buffer.coil1.in');
+  ed.setProp(c.id, 'sensorStyle', 'badge');
+  assert.ok(sensorHandles(local)[0].y >= local.y + 10, 'a badge stays inside the top end');
+  ed.setProp(c.id, 'cornerRadius', 0);
+  assert.match(art(), bodyMarkup(0));
+  assert.deepEqual(port('port.flow'), [30, 20]);
+  assert.equal(ed.tankSideAt([local.x + 30, local.y + 20], 1).ref, 'buffer.port.flow');
+  ed.setProp(c.id, 'cornerRadius', undefined);
+  assert.match(art(), bodyMarkup(54, 50));
+  assert.deepEqual(port('port.flow'), legacyPort);
+  assert.equal(ed.layout().version, 1);
 });
 
 test('shared tank renderer shows named nozzles and optional escaped captions/arrows', () => {
