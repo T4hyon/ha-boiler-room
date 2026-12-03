@@ -950,6 +950,29 @@ window.HPDesignerUI = { mount(root, embedded) {
 <div class="acts"><button data-act="${k}">Apply</button></div></details>`;
   }
 
+  const propertyTabs = { general: 'General', connections: 'Connections', values: 'Values/Links', style: 'Style' };
+  const propertyTabByType = new Map();
+  function propertyPanels(type, sections) {
+    const tabs = Object.keys(propertyTabs).filter((key) => sections[key]);
+    if (tabs.length === 1) return sections[tabs[0]];
+    const preferred = propertyTabByType.get(type);
+    const active = tabs.includes(preferred) ? preferred : tabs[0];
+    return `<div class="prop-tabs" role="tablist" aria-label="Properties" data-prop-type="${esc(type)}">${tabs.map((key) =>
+      `<button type="button" role="tab" id="prop-tab-${key}" data-prop-tab="${key}" aria-controls="prop-panel-${key}" aria-selected="${key === active}" tabindex="${key === active ? 0 : -1}">${propertyTabs[key]}</button>`).join('')}</div>`
+      + tabs.map((key) => `<div role="tabpanel" id="prop-panel-${key}" aria-labelledby="prop-tab-${key}" tabindex="0"${key === active ? '' : ' hidden'}>${sections[key]}</div>`).join('');
+  }
+  function activatePropertyTab(button) {
+    const tablist = button.parentElement;
+    propertyTabByType.set(tablist.dataset.propType, button.dataset.propTab);
+    for (const tab of tablist.children) {
+      const active = tab === button;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    button.focus();
+  }
+
   function renderSide() {
     const focus = root.activeElement?.closest?.('#props') ? root.activeElement.id : null;
     const key = `${view.mode}|${view.grid}|${view.pxSteps}|${view.precision}|${ed.version}|${ed.sel.join()}|${testRev}`;
@@ -987,6 +1010,16 @@ window.HPDesignerUI = { mount(root, embedded) {
     schedule();
   }
   $('props').addEventListener('keydown', (ev) => {
+    const tab = ev.target.closest('[data-prop-tab]');
+    if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) {
+      const tabs = [...tab.parentElement.children], index = tabs.indexOf(tab);
+      const next = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1
+        : (index + (ev.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+      ev.preventDefault();
+      ev.stopPropagation();
+      activatePropertyTab(tabs[next]);
+      return;
+    }
     if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.target.blur();
     if ((ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && ev.target.dataset && ev.target.dataset.step) {
       ev.preventDefault();
@@ -1006,6 +1039,8 @@ window.HPDesignerUI = { mount(root, embedded) {
   }, { passive: false });
   $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step]')) ev.preventDefault(); });
   $('props').addEventListener('click', (ev) => {
+    const tab = ev.target.closest('[data-prop-tab]');
+    if (tab) { activatePropertyTab(tab); return; }
     const s = ev.target.closest('button[data-step]');
     if (s) { doStep(s.dataset.step, +s.dataset.dir, ev.altKey); return; }
     const b = ev.target.closest('[data-act]');
@@ -1092,11 +1127,23 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       (v) => ed.setScale(c.id, v === undefined ? undefined : Number(v)), { opts: choices.map(String), def: '100' }, labels);
   }
 
+  const connectionProps = new Set(['connect', 'side', 'portSide', 'motorSide']);
+  const valueProps = new Set(['display', 'sensorStyle', 'unit', 'showPct', 'showToday', 'showMonth', 'freshness', 'peak', 'maxPower', 'min', 'max', 'relief', 'scaleMax']);
+  const styleProps = new Set(['color', 'cornerRadius', 'labelAlign', 'labelPos']);
+  function componentPropertyTab(type, path, kind) {
+    if (connectionProps.has(path) || (type === 'gate' && path === 'kind')) return 'connections';
+    if (styleProps.has(path) || (type === 'text' && path !== 'text')) return 'style';
+    if (kind === 'bind' || kind === 'tab' || valueProps.has(path)) return 'values';
+    return 'general';
+  }
+
   function componentPanel(c) {
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
     const set = (path) => (v) => ed.setProp(id, path, v);
-    let h = `<h3>${esc(D.TITLES[c.type === 'boiler' ? `boiler:${props.fuel}` : c.type] || D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    const title = `<h3>${esc(D.TITLES[c.type === 'boiler' ? `boiler:${props.fuel}` : c.type] || D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    const sections = { general: '', connections: '', values: '', style: '' };
+    let h = '';
     h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
     h += stepMode();
     for (const key of ['x', 'y']) {
@@ -1104,13 +1151,14 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
     if (HC.canScale(c)) h += scaleField(c);
-    if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
+    if (c.type !== 'junction' && c.type !== 'housing') sections.values += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
+    sections.general = h;
     const source = c.type === 'watersource', sourceKind = props.kind || 'mains';
     const well = source && sourceKind === 'well', cover = well && HC.validWellOutlets(props.outlets);
     for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
       if (source && path === 'kind') {
-        h += field(path, kind, props.kind, (v) => {
+        sections.general += field(path, kind, props.kind, (v) => {
           const count = v === 'well' ? 0 : ed.wellOutletPipes(id, 1).size;
           if (confirmRemoval('the extra well outlets', count)) ed.setWaterSourceKind(id, v, { removePipes: true });
           else sideKey = '';
@@ -1122,7 +1170,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       if (cover && path === 'active') continue;
       if (kind === 'valveType') {
         const t = D.valveTypeField(c);
-        h += field('type', 'enum', t.value, (v) => ed.setValveType(id, v), { opts: t.opts, def: t.def }, t.labels);
+        sections.general += field('type', 'enum', t.value, (v) => ed.setValveType(id, v), { opts: t.opts, def: t.def }, t.labels);
         continue;
       }
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
@@ -1136,19 +1184,21 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
       const value = ed.getProp(id, path);
-      h += kind === 'num' ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), o, labels);
+      sections[componentPropertyTab(c.type, path, kind)] += kind === 'num'
+        ? propStepper(c, path.split('.'), titles[path] || path) : field(titles[path] || path, kind, value, set(path), o, labels);
     }
     if (HC.LABEL_TYPES.includes(c.type)) {
       const custom = Array.isArray(props.labelAt);
-      h += field('label', 'text', props.label, set('label'));
-      h += field('Label position', 'enum', custom ? 'dragged' : props.labelPos, (v) => { if (v !== 'dragged') ed.setLabelPos(id, v); }, HC.LABEL_SIDES);
-      if (props.label != null && props.label !== '') h += `<p class="help">Drag the label on the canvas to place it freely; it turns with the part and stays upright.</p>`;
+      sections.general += field('label', 'text', props.label, set('label'));
+      sections.general += field('Label position', 'enum', custom ? 'dragged' : props.labelPos, (v) => { if (v !== 'dragged') ed.setLabelPos(id, v); }, HC.LABEL_SIDES);
+      if (props.label != null && props.label !== '') sections.general += `<p class="help">Drag the label on the canvas to place it freely; it turns with the part and stays upright.</p>`;
     }
-    h += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
-    if (Lib.LINK_TYPES.includes(c.type)) h += linkHelp(c);
-    if (c.type === 'tile') h += tileRows(c, props);
-    if (c.type === 'text') h += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
+    sections.values += sharedNote([D.boundProps(c), typeof c.more === 'string' ? `$${c.more}` : null]);
+    if (Lib.LINK_TYPES.includes(c.type)) sections.values += linkHelp(c);
+    if (c.type === 'tile') sections.values += tileRows(c, props);
+    if (c.type === 'text') sections.style += '<p class="help">Colours: <code>#hex</code>, <code>rgb()</code>, <code>hsl()</code> or a CSS name. Background <code>none</code> = transparent; frame <code>none</code> or frame width 0 = no frame. Size and padding in px. Width empty: the box fits the text; a number wraps the lines to that width. The text shows as written (no inputs).</p>';
     const ports = ed.portsOf(c), conn = ed.connections();
+    h = '';
     if (ports.length || c.type === 'tank') {
       h += `<h4>Ports</h4><div class="ports">${ports.map((p) => {
         const tank = c.type === 'tank' && ed.tankPort(p.ref);
@@ -1168,9 +1218,13 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         else flash('No free tank port position on the grid. Try a finer grid.', true);
       })}</div><p class="help">Select a nozzle to edit or remove it. Drag from an empty tank edge or use a selected nozzle’s + handle to start a pipe. Coil and heating rod ports are managed below.</p>`;
     }
-    if (c.type === 'tank') h += tankExtras(c, props);
-    if (c.type !== 'junction') h += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
-    return h;
+    sections.connections += h;
+    if (c.type === 'tank') {
+      sections.values += tankSensorPositions(c);
+      sections.connections += stepMode() + tankExtras(c, props);
+    }
+    if (c.type !== 'junction') sections.general += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
+    return title + propertyPanels(`component:${c.type}`, sections);
   }
 
   function confirmRemoval(label, count) {
@@ -1239,17 +1293,18 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     return `${h}<p class="help">unit: <code>°C</code>, <code>bar</code> and <code>W</code> follow the panel's display units; other text is shown as is. Left blank, the panel takes the unit of the assigned entity.</p>`;
   }
 
+  function tankSensorPositions(c) {
+    const sensors = D.tankSensors(c);
+    if (!sensors.length) return '';
+    let h = '<h4>Sensor positions</h4>' + stepMode();
+    for (const k of sensors) h += propStepper(c, ['sensorPos', k], k);
+    return h + `<p class="help">Height in the tank: 0 = top, 1 = bottom (<code>sensorPos</code>).${D.sensorHandles(c).length ? ' Or drag a sensor up or down on the drawing.' : ''}</p>`;
+  }
+
   function tankExtras(c, props) {
     const id = c.id;
     const coils = Array.isArray(props.coils) ? props.coils : [];
-    const sensors = D.tankSensors(c);
-    let h = '';
-    if (sensors.length) {
-      h += '<h4>Sensor positions</h4>';
-      for (const k of sensors) h += propStepper(c, ['sensorPos', k], k);
-      h += `<p class="help">Height in the tank: 0 = top, 1 = bottom (<code>sensorPos</code>).${D.sensorHandles(c).length ? ' Or drag a sensor up or down on the drawing.' : ''}</p>`;
-    }
-    h += `<h4>Coils</h4>`;
+    let h = '<h4>Coils</h4>';
     coils.forEach((coil, n) => {
       h += `<div class="sub"><div class="hd">Coil ${n + 1} · ports coil${n + 1}.in / coil${n + 1}.out ${action('Remove', () => {
         const attached = ed.tankPipesForPorts([`${id}.coil${n + 1}.in`, `${id}.coil${n + 1}.out`]);
@@ -1287,7 +1342,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (!isObj(p)) return layoutPanel();
     const set = (key) => (v) => ed.setPipe(i, key, v);
     const wire = p.kind === 'wire', medium = HC.mediumColor(p.kind);
-    let h = `<h3>${wire ? 'Wire' : medium ? PIPE_KIND_LABELS[p.kind] : 'Pipe'}<small>pipes[${i}]</small></h3>`;
+    const title = `<h3>${wire ? 'Wire' : medium ? PIPE_KIND_LABELS[p.kind] : 'Pipe'}<small>pipes[${i}]</small></h3>`;
+    let h = '';
     if (Array.isArray(p.pts)) h += `<p class="help">Absolute route with ${p.pts.length} points (<code>pts</code>). Edit it as JSON below.</p>`;
     else {
       h += field('from', 'ports', p.from, set('from'));
@@ -1309,12 +1365,6 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     h += sharedNote([p.t, p.active, p.speed, p.pv]);
     h += field('speed', 'bind', p.speed, set('speed'));
     if (wire) h += field('pv share', 'bind', p.pv, set('pv'));
-    h += '<h4>Pipe style</h4>';
-    for (const [label, key] of pipeStyleFields) {
-      const prop = key === 'cornerRadius' ? 'radius' : key;
-      h += field(label, 'num', p[prop], set(prop));
-    }
-    h += '<p class="help">Blank inherits the layout setting; 0 turns a feature off.</p>';
     const via = Array.isArray(p.via) ? p.via : [];
     if (!p.pts) {
       h += `<h4>Bends (via)</h4>${via.length ? via.map((q, k) => `<div class="f"><label>${k + 1}</label><span>${esc(JSON.stringify(q))} ${action('Remove', () => ed.removeVia(i, k))}</span></div>`).join('') : '<p class="help">None. Drag a ◆ handle on the pipe to add one.</p>'}`;
@@ -1330,7 +1380,13 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       if (!isObj(v)) throw new Error('A pipe must be a JSON object.');
       ed.edit((d) => { d.pipes[i] = v; });
     }, !!p.pts);
-    return h;
+    let style = '';
+    for (const [label, key] of pipeStyleFields) {
+      const prop = key === 'cornerRadius' ? 'radius' : key;
+      style += field(label, 'num', p[prop], set(prop));
+    }
+    style += '<p class="help">Blank inherits the layout setting; 0 turns a feature off.</p>';
+    return title + propertyPanels('pipe', { general: h, style });
   }
 
   function testPanel() {

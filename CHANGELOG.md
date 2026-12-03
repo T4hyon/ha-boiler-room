@@ -5,6 +5,12 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Both layout designers group selected-part properties into General, Connections,
+  Values/Links and Style tabs as applicable. Pipes have General and Style tabs.
+  The editor remembers the last tab used for each part type while it is open.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added
