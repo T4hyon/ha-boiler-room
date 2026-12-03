@@ -610,8 +610,8 @@ ${arrow ? `<path d="${arrow}" fill="none" stroke="#fff" stroke-width="1.5" strok
 ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
   }
   // Unlike the hydraulic ports, these optional electrical ports have no stub; mark the ones a wire uses.
-  const powerNozzles = (type, names, connected, anchors) => names.filter((name) => Array.isArray(connected) && connected.includes(name)).map((name) => {
-    const port = drawnPort(type, { anchors }, name);
+  const powerNozzles = (type, names, connected, anchors, anchorScale) => names.filter((name) => Array.isArray(connected) && connected.includes(name)).map((name) => {
+    const port = drawnPort(type, { anchors, anchorScale }, name);
     return `<g data-power-nozzle="${name}">${tankNozzle(port, {}, 0.65)}</g>`;
   }).join('');
   const SENSOR_POS = { top: 0.2, mid: 0.5, bottom: 0.82 };
@@ -887,9 +887,9 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
 
   // ---------- flat-plate solar collector ----------
   /** anchors: render-only fitted port endpoints (portAnchors); a stub jogs outside the body to reach one. */
-  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side, anchors } = {}) {
+  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side, anchors, anchorScale } = {}) {
     const at = drawnSides('collector', { connect, side });
-    const fit = presetSides('collector', { connect, side }) ? { connect, side, anchors } : {};
+    const fit = presetSides('collector', { connect, side }) ? { connect, side, anchors, anchorScale } : {};
     const stub = (s, y, t, name) => {
       const fy = drawnPort('collector', fit, name)?.point[1] ?? y;
       const d = fy === y ? (s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`) : s === 'left' ? `M0 ${fy}H5V${y}H10` : `M140 ${y}H148V${fy}H156`;
@@ -920,10 +920,10 @@ ${weatherIcon(132, 20, sun)}
 
   // ---------- radiator ----------
   /** anchors: render-only fitted port endpoints (portAnchors); a stub jogs outside the body to reach one. */
-  function radiator({ tIn = 45, tOut = 35, flow = true, connect, side, anchors } = {}) {
+  function radiator({ tIn = 45, tOut = 35, flow = true, connect, side, anchors, anchorScale } = {}) {
     const g = uid('rd');
     const at = drawnSides('radiator', { connect, side });
-    const fit = presetSides('radiator', { connect, side }) ? { connect, side, anchors } : {};
+    const fit = presetSides('radiator', { connect, side }) ? { connect, side, anchors, anchorScale } : {};
     const stub = (s, y, t, name) => {
       const fy = drawnPort('radiator', fit, name)?.point[1] ?? y;
       const d = fy === y ? (s === 'left' ? `M2 ${y}H12` : `M168 ${y}H178`) : s === 'left' ? `M14 ${y}H7V${fy}H2` : `M166 ${y}H173V${fy}H178`;
@@ -950,9 +950,9 @@ ${fins.join('')}
    * anchors: render-only fitted port endpoints (portAnchors). The internal loop keeps its
    * place above the burner; between the body and a fitted port it jogs to the port's height.
    */
-  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors } = {}) {
+  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors, anchorScale } = {}) {
     const L = side === 'left';
-    const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors }, name)?.point[1] ?? y;
+    const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
     const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
     const gas = fuel === 'gas';
     if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
@@ -994,10 +994,10 @@ ${(() => { const d = `M${e} ${ry}${ry === 156 ? '' : `H${j}V156`}${L ? 'H104Q114
    * anchors: render-only fitted port endpoints (portAnchors); flow and return lines jog
    * outside the body to reach one.
    */
-  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected, anchors } = {}) {
+  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected, anchors, anchorScale } = {}) {
     const g = uid('hp');
     const line = (name, y, x) => {
-      const fy = drawnPort('heatpump', { anchors }, name)?.point[1] ?? y;
+      const fy = drawnPort('heatpump', { anchors, anchorScale }, name)?.point[1] ?? y;
       return fy === y ? `M0 ${y}H${x}` : `M0 ${fy}H4V${y}H${x}`;
     };
     const running = mode === 'heat';
@@ -1033,12 +1033,12 @@ ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="${line('flow', 134,
  ${grille}
  <path d="M-56 0H56M0 -56V56" stroke="#5a6574" stroke-opacity=".5" stroke-width="1"/>
  ${defrost ? `<circle r="56" fill="url(#${g}f)"/><g stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" class="hc-pulse">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><line y1="-16" y2="16"/><line x1="-5" y1="-11" x2="0" y2="-16"/><line x1="5" y1="-11" x2="0" y2="-16"/><line x1="-5" y1="11" x2="0" y2="16"/><line x1="5" y1="11" x2="0" y2="16"/></g>`).join('')}</g>` : ''}
-</g>${powerNozzles('heatpump', ['power'], connected, anchors)}`);
+</g>${powerNozzles('heatpump', ['power'], connected, anchors, anchorScale)}`);
   }
 
   // ---------- PV panel ----------
   /** connected: render-only port names pipes use; wired outputs get a nozzle (at its fitted endpoint, render-only anchors). */
-  function pv({ power = 0, sun = 0, peak = 6000, connected, anchors } = {}) {
+  function pv({ power = 0, sun = 0, peak = 6000, connected, anchors, anchorScale } = {}) {
     const g = uid('pv');
     if (!num(power)) power = null;
     const producing = power > 20;
@@ -1064,7 +1064,7 @@ ${weatherIcon(184, 16, sun)}
 <rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
 <path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
 <text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>
-${powerNozzles('pv', ['out', 'aux'], connected, anchors)}`);
+${powerNozzles('pv', ['out', 'aux'], connected, anchors, anchorScale)}`);
   }
 
   /**
@@ -1449,10 +1449,17 @@ ${rowSvg}`);
     return svg('0 0 12 12', '<circle data-outline="body" r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
   }
 
-  /** position a component svg inside a parent svg at (x,y), native size */
-  function place(markup, x, y) {
+  const SCALE_MIN = 50, SCALE_MAX = 200;
+  // Sized parts, standalone readouts and schematic marks keep their own geometry.
+  const unscaledTypes = new Set(['tank', 'housing', 'gate', 'tile', 'text', 'badge', 'junction']);
+  const canScale = (c) => c != null && Object.hasOwn(ports, c.type) && !unscaledTypes.has(c.type);
+  const validScale = (value) => num(value) && value >= SCALE_MIN && value <= SCALE_MAX;
+  const symbolScale = (c) => canScale(c) && validScale(c.scale) ? c.scale / 100 : 1;
+
+  /** Position a component SVG at (x,y), scaled uniformly from its native size. */
+  function place(markup, x, y, scale = 1) {
     const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(markup);
-    return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
+    return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1] * scale}" height="${m[2] * scale}" overflow="visible" `);
   }
 
   // ---------- part label: an optional caption beside a symbol ----------
@@ -1462,10 +1469,10 @@ ${rowSvg}`);
   const LABEL_SIDES = ['below', 'above', 'left', 'right'];
   const LABEL_SIZE = 11, LABEL_GAP = 4;
   /**
-   * The label of part c (props resolved) for its symbol of w × h at (c.x, c.y), in drawing
-   * coordinates: { text, x, y, anchor, box }, where (x, y) is the centre of the text and box
-   * its approximate extent; null when the part has no label. labelAt [dx, dy] (the label
-   * centre relative to the symbol centre, set by dragging it) wins over labelPos
+   * The label of part c (props resolved) for its drawn symbol of w × h at (c.x, c.y),
+   * in drawing coordinates: { text, x, y, anchor, box }, where (x, y) is the centre of
+   * the text and box its approximate extent; null when the part has no label. labelAt
+   * [dx, dy] is the offset from the symbol centre at 100% and wins over labelPos
    * (below | above | left | right). The text always stays upright.
    */
   function partLabel(c, props, w, h) {
@@ -1474,17 +1481,18 @@ ${rowSvg}`);
     if (p.label == null || typeof p.label === 'object') return null;
     const text = String(p.label).trim();
     if (!text) return null;
-    const tw = textWidth(text, LABEL_SIZE, true), th = LABEL_SIZE * 1.3;
+    const scale = symbolScale(c), gap = LABEL_GAP * scale;
+    const tw = textWidth(text, LABEL_SIZE, true) * scale, th = LABEL_SIZE * 1.3 * scale;
     const cx = c.x + w / 2, cy = c.y + h / 2, at = p.labelAt;
     let x = cx, y, anchor = 'middle';
-    if (Array.isArray(at) && num(at[0]) && num(at[1])) { x = cx + at[0]; y = cy + at[1]; }
+    if (Array.isArray(at) && num(at[0]) && num(at[1])) { x = cx + at[0] * scale; y = cy + at[1] * scale; }
     else {
       const side = LABEL_SIDES.includes(p.labelPos) ? p.labelPos : LABEL_SIDES[0];
-      if (side === 'above') y = c.y - LABEL_GAP - th / 2;
-      else if (side === 'below') y = c.y + h + LABEL_GAP + th / 2;
+      if (side === 'above') y = c.y - gap - th / 2;
+      else if (side === 'below') y = c.y + h + gap + th / 2;
       else {
         y = cy;
-        x = side === 'left' ? c.x - LABEL_GAP - tw / 2 : c.x + w + LABEL_GAP + tw / 2;
+        x = side === 'left' ? c.x - gap - tw / 2 : c.x + w + gap + tw / 2;
         anchor = side === 'left' ? 'end' : 'start';
       }
     }
@@ -1509,7 +1517,8 @@ ${rowSvg}`);
     if (!l) return '';
     const tx = l.anchor === 'end' ? l.box.x + l.box.w : l.anchor === 'start' ? l.box.x : l.x;
     const r = (v) => Math.round(v * 100) / 100;
-    return `<text data-outline data-part-label x="${r(tx)}" y="${r(l.y + LABEL_SIZE * 0.36)}" text-anchor="${l.anchor}" class="hc-txt" font-size="${LABEL_SIZE}" font-weight="600" fill="#c3ccd8" stroke="#151b23" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${xml(l.text)}</text>`;
+    const scale = symbolScale(c), size = LABEL_SIZE * scale;
+    return `<text data-outline data-part-label x="${r(tx)}" y="${r(l.y + size * 0.36)}" text-anchor="${l.anchor}" class="hc-txt" font-size="${size}" font-weight="600" fill="#c3ccd8" stroke="#151b23" stroke-width="${3 * scale}" stroke-linejoin="round" paint-order="stroke">${xml(l.text)}</text>`;
   }
 
   // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.
@@ -1577,8 +1586,9 @@ ${rowSvg}`);
     return table && typeof table === 'object' ? Object.keys(table).filter((name) => table[name][3] !== 'optional') : [];
   }
 
-  /** Native port geometry, shared by the grid fitter and the symbol artwork. */
-  function localPort({ type, props = {} }, name) {
+  /** Port geometry in drawing units relative to the symbol's origin. */
+  function localPort(c, name) {
+    const { type, props } = c;
     if (!Object.hasOwn(ports, type)) return null;
     const table = ports[type], p = props || {};
     const local = typeof table === 'function' ? table(name, p) : Object.hasOwn(table, name) ? table[name] : null;
@@ -1639,8 +1649,9 @@ ${rowSvg}`);
         dir = dir === 'left' ? 'right' : 'left';
       }
     }
-    // Stabilise fractional tank ports intended to land on the same routing grid line.
-    if (type === 'tank') [px, py] = [+px.toFixed(9), +py.toFixed(9)];
+    // Stabilise fractional tank and scaled port geometry for grid fitting and anchor keys.
+    const scale = symbolScale(c);
+    if (type === 'tank' || scale !== 1) [px, py] = [+(px * scale).toFixed(9), +(py * scale).toFixed(9)];
     return [px, py].every(num) ? { point: [px, py], dir } : null;
   }
 
@@ -1660,13 +1671,17 @@ ${rowSvg}`);
   const drawsFit = (type, name) => (type === 'tank' ? name !== 'heater' : Object.hasOwn(DRAWS_FIT, type) && DRAWS_FIT[type].includes(name));
   const withinReach = (port, p) => Array.isArray(p) && p.length === 2 && p.every(num)
     && Math.abs(p[0] - port.point[0]) + Math.abs(p[1] - port.point[1]) <= FIT_REACH;
-  /** A port as its artwork draws it, in local coordinates: at the fitted endpoint in props.anchors when within reach, else native. */
+  /** A port as its artwork draws it, in SVG viewBox coordinates. Anchor keys and reach
+   * are in drawing units; divide a fitted point by the scale before SVG placement. */
   function drawnPort(type, props, name) {
-    const port = localPort({ type, props }, name);
+    const c = { type, props, scale: props?.anchorScale, portAnchors: props?.anchors };
+    const port = localPort(c, name);
     if (!port) return null;
-    const anchors = props && props.anchors && typeof props.anchors === 'object' ? props.anchors : null;
-    const fitted = anchors && Object.hasOwn(anchors, portKey(port)) ? anchors[portKey(port)] : null;
-    return drawsFit(type, name) && withinReach(port, fitted) ? { ...port, point: fitted } : port;
+    const fitted = fittedPort(c, port), scale = symbolScale(c);
+    if (drawsFit(type, name) && withinReach(port, fitted)) {
+      return { ...port, point: scale === 1 ? fitted : fitted.map((v) => +(v / scale).toFixed(9)) };
+    }
+    return scale === 1 ? port : localPort({ type, props }, name);
   }
 
   /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
@@ -1677,7 +1692,7 @@ ${rowSvg}`);
     if (!port) return null;
     const fitted = fittedPort(c, port), [px, py] = fitted || port.point;
     const point = [x + px, y + py];
-    return point.every(num) ? { point: fitted ? point.map((v) => +v.toFixed(9)) : point, dir: port.dir } : null;
+    return point.every(num) ? { point: fitted || symbolScale(c) !== 1 ? point.map((v) => +v.toFixed(9)) : point, dir: port.dir } : null;
   }
 
   function portNames(c) {
@@ -1881,7 +1896,7 @@ ${rowSvg}`);
   }
 
   root.HC = {
-    UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
+    UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
     C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
@@ -2043,6 +2058,9 @@ ${rowSvg}`);
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if ('scale' in c && !(HC.canScale(c) && HC.validScale(c.scale))) {
+        warnings.push(`${at}: ${HC.canScale(c) ? '"scale" must be a percentage from 50 to 200' : `type "${c.type}" cannot be scaled`}; it is drawn at 100%.`);
+      }
       if (HC.LABEL_TYPES.includes(c.type) && isObj(c.props)) {
         const { labelPos, labelAt } = c.props;
         if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
@@ -2212,12 +2230,16 @@ ${rowSvg}`);
   const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
   /**
    * Add the render-only props that come from the drawing rather than from bindings: fitted
-   * port endpoints (anchors), stub colours of attached domestic water pipes (media, from
-   * pipeStates) and the open-end direction of a junction with one pipe (openEnds, from
+   * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
+   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
   function drawProps(c, p, { media, openEnds } = {}) {
-    if (isObj(c.portAnchors)) p.anchors = c.portAnchors;
+    if (isObj(c.portAnchors)) {
+      p.anchors = c.portAnchors;
+      p.anchorScale = c.scale;
+    }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
@@ -3163,8 +3185,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
-            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, p, w, h);
+            const scale = HC.symbolScale(c);
+            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = vb[1] * scale; h = vb[2] * scale;
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y, scale) + HC.partLabelSvg(c, p, w, h);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }

@@ -132,6 +132,19 @@ test('fitted pipe ends stay where they were after a conversion on the grid', () 
   assert.deepEqual(ed.component('zv').portAnchors, anchors);
 });
 
+test('converting a valve at a custom scale preserves its fitted pipe ends', () => {
+  const portAnchors = { 'right:53.6,20.1': [53.6, 40], 'left:0,20.1': [0, 40] };
+  const ed = new D.Editor(layout({ open: '$zv', dir: 'left', label: 'Zone' }, { scale: 67, portAnchors }));
+  const before = ends(ed);
+  assert.deepEqual(before.map((p) => p.point), [[253.6, 200], [200, 200]]);
+  ed.setValveType('zv', 'ball');
+  assert.equal(ed.component('zv').scale, 67);
+  assert.equal(ed.component('zv').props.label, 'Zone');
+  assert.deepEqual(ends(ed), before);
+  ed.setValveType('zv', 'zone');
+  assert.deepEqual(ends(ed), before);
+});
+
 test('existing zone valves are unchanged until edited', () => {
   const src = layout({ open: '$zv', dir: 'left', motorSide: 'top' });
   const ed = new D.Editor(JSON.parse(JSON.stringify(src)));

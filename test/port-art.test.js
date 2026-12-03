@@ -138,6 +138,27 @@ test('the captain\'s boiler: the return loop ends on the fitted return port, on 
   assert.equal(HC.boiler({ anchors: {} }).replace(/bo\d+/g, ''), HC.boiler().replace(/bo\d+/g, ''));
 });
 
+test('scaled artwork reaches fitted ports using the drawing-space anchor keys', () => {
+  // At 50%, the boiler return is 12 drawing units (24 viewBox units) from its native port.
+  const boiler = { type: 'boiler', x: 10, y: 30, props: {}, scale: 50, portAnchors: { 'right:78,78': [78, 90] } };
+  const p = Lib.drawProps(boiler, {});
+  assert.deepEqual(HC.resolvePort(boiler, 'return').point, [88, 120]);
+  assert.ok(reaches(HC.boiler(p), { point: [156, 180], dir: 'right' }));
+  assert.equal(HC.portJoins(boiler, ['return']), '');
+
+  const ed = new D.Editor(D.blankLayout());
+  const type = 'pv';
+  const part = ed.component(ed.addComponent(type, 300, 300));
+  ed.setScale(part.id, 125);
+  assert.ok(part.portAnchors, 'PV outputs have different fitted lanes');
+  const art = HC.pv(Lib.drawProps(part, { connected: ['out', 'aux'] }));
+  for (const name of ['out', 'aux']) {
+    const { point: [x, y] } = HC.resolvePort(part, name);
+    assert.ok(art.includes(`translate(${(x - part.x) / 1.25} ${(y - part.y) / 1.25})`));
+  }
+  assert.equal(HC.portJoins(part, ['out', 'aux']), '');
+});
+
 test('the panel and the designer pass fitted ports to the artwork', () => {
   const c = { id: 'b', type: 'boiler', x: 0, y: 0, props: {}, portAnchors: { 'right:156,156': [156, 160] } };
   assert.deepEqual(Lib.drawProps(c, {}).anchors, c.portAnchors);

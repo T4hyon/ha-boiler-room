@@ -152,6 +152,9 @@
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if ('scale' in c && !(HC.canScale(c) && HC.validScale(c.scale))) {
+        warnings.push(`${at}: ${HC.canScale(c) ? '"scale" must be a percentage from 50 to 200' : `type "${c.type}" cannot be scaled`}; it is drawn at 100%.`);
+      }
       if (HC.LABEL_TYPES.includes(c.type) && isObj(c.props)) {
         const { labelPos, labelAt } = c.props;
         if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
@@ -321,12 +324,16 @@
   const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
   /**
    * Add the render-only props that come from the drawing rather than from bindings: fitted
-   * port endpoints (anchors), stub colours of attached domestic water pipes (media, from
-   * pipeStates) and the open-end direction of a junction with one pipe (openEnds, from
+   * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
+   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
   function drawProps(c, p, { media, openEnds } = {}) {
-    if (isObj(c.portAnchors)) p.anchors = c.portAnchors;
+    if (isObj(c.portAnchors)) {
+      p.anchors = c.portAnchors;
+      p.anchorScale = c.scale;
+    }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
@@ -1272,8 +1279,9 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           try {
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
-            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, p, w, h);
+            const scale = HC.symbolScale(c);
+            const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = vb[1] * scale; h = vb[2] * scale;
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y, scale) + HC.partLabelSvg(c, p, w, h);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }

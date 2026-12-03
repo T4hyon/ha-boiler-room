@@ -288,7 +288,8 @@
       if (sizeCache.size > 500) sizeCache.clear();
       sizeCache.set(key, size);
     }
-    return size;
+    const scale = HC.symbolScale(c);
+    return scale === 1 ? size : size.map((v) => v * scale);
   }
 
   /**
@@ -1580,16 +1581,16 @@
 
     /**
      * Move the label of part id so its centre sits at point (drawing coordinates), snapped to
-     * the grid unless snap is false. Stores labelAt (relative to the symbol centre) and drops
-     * labelPos. Returns the stored offset, or null when the part has no label.
+     * the grid unless snap is false. Stores the offset from the symbol centre at 100% in
+     * labelAt and drops labelPos. Returns the stored offset, or null when there is no label.
      */
     moveLabel(id, point, { snap = true } = {}) {
       const c = this.component(id);
       if (!partLabel(c)) return null;
       const [w, h] = symbolSize(c);
-      const r = (v) => Math.round(v * 100) / 100;
+      const scale = HC.symbolScale(c);
       const [x, y] = snap ? point.map((v) => this.snap(v)) : point;
-      const at = [r(x - c.x - w / 2), r(y - c.y - h / 2)];
+      const at = [x - c.x - w / 2, y - c.y - h / 2].map((v) => +(v / scale).toFixed(scale === 1 ? 2 : 6));
       this.edit(() => {
         c.props.labelAt = at;
         delete c.props.labelPos;
@@ -1626,19 +1627,22 @@
       if (!props) return false;
       this.edit(() => {
         const next = { ...c, type: zone ? 'valve2' : 'valve', props };
-        const native = (part) => new Map(HC.portNames(part).map((n) => [n, HC.resolvePort({ ...part, portAnchors: undefined }, n)]));
+        // Use local coordinates directly: subtracting the origin from a fractional world
+        // point can change the native key used to look up a scaled port's anchor.
+        const native = (part) => new Map(HC.portNames(part).map((n) => [n, HC.resolvePort({ ...part, x: 0, y: 0, portAnchors: undefined }, n)]));
         const before = native(c), after = native(next);
-        const shifts = [...before].map(([n, p]) => p && after.get(n) && [p.point[0] - after.get(n).point[0], p.point[1] - after.get(n).point[1]]);
+        const delta = (a, b) => +(a - b).toFixed(9);
+        const shifts = [...before].map(([n, p]) => p && after.get(n) && p.point.map((v, i) => delta(v, after.get(n).point[i])));
         const [dx, dy] = shifts.length && shifts.every((d) => d && d[0] === shifts[0][0] && d[1] === shifts[0][1]) ? shifts[0] : [0, 0];
         if (isObj(c.portAnchors)) {
           // Keep each fitted pipe end where it was: re-key it by the new native port.
           const anchors = {};
           for (const [n, p] of before) {
-            const a = p && c.portAnchors[HC.portKey({ point: [p.point[0] - c.x, p.point[1] - c.y], dir: p.dir })];
+            const a = p && c.portAnchors[HC.portKey(p)];
             const q = after.get(n);
             if (!Array.isArray(a) || !q) continue;
-            const local = [q.point[0] - c.x, q.point[1] - c.y], fitted = [a[0] - dx, a[1] - dy];
-            if (fitted[0] !== local[0] || fitted[1] !== local[1]) anchors[HC.portKey({ point: local, dir: q.dir })] = fitted;
+            const fitted = [delta(a[0], dx), delta(a[1], dy)];
+            if (fitted[0] !== q.point[0] || fitted[1] !== q.point[1]) anchors[HC.portKey(q)] = fitted;
           }
           if (Object.keys(anchors).length) c.portAnchors = anchors; else delete c.portAnchors;
         }
@@ -1963,6 +1967,21 @@
         this.setProp(id, 'heater', undefined);
       });
       return true;
+    }
+
+    /** Resize fixed-size artwork and refit its ports in the same undo step. */
+    setScale(id, value) {
+      const c = this.component(id);
+      if (!HC.canScale(c) || (value !== undefined && !HC.validScale(value))) return;
+      const scale = value === 100 ? undefined : value;
+      if (c.scale === scale) return;
+      this.edit(() => {
+        const before = HC.symbolScale(c);
+        if (scale === undefined) delete c.scale; else c.scale = scale;
+        if (before === HC.symbolScale(c)) return;
+        delete c.portAnchors;
+        if (this.grid > 1 && isNum(c.x) && isNum(c.y)) this.alignComponent(c, c.x, c.y, { refit: true });
+      });
     }
 
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
@@ -2447,8 +2466,10 @@ window.HPDesignerUI = { mount(root, embedded) {
       artCache.set(key, m);
     }
     if (!m) return `<g transform="translate(${c.x} ${c.y})"><rect data-outline="body" class="bad" width="80" height="40" rx="6"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
+    const scale = HC.symbolScale(c);
     const [, w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m) || [];
-    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, props, +w, +h);
+    return HC.portJoins(c, c.portAnchors ? ed.pipeRefs(c.id) : []) + HC.place(m, c.x, c.y, scale)
+      + HC.partLabelSvg(c, props, w * scale, h * scale);
   }
 
   function draw() {
@@ -2948,7 +2969,11 @@ window.HPDesignerUI = { mount(root, embedded) {
         g.started = true;
       }
       const at = ed.moveLabel(g.id, [g.at[0] + dx, g.at[1] + dy], { snap: view.snap });
-      if (at) hint(`Label ${at[0]}, ${at[1]} from the centre of ${g.id}`);
+      if (at) {
+        const scale = HC.symbolScale(ed.component(g.id));
+        const offset = at.map((v) => +(v * scale).toFixed(2));
+        hint(`Label ${offset[0]}, ${offset[1]} from the centre of ${g.id}`);
+      }
     } else if (g.type === 'housing') {
       const dx = p[0] - g.start[0], dy = p[1] - g.start[1];
       if (!g.started) {
@@ -3412,6 +3437,15 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
 <p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
   }
 
+  const SCALE_PRESETS = [50, 75, 100, 125, 150, 175, 200];
+  function scaleField(c) {
+    const scale = HC.validScale(c.scale) ? c.scale : 100;
+    const choices = SCALE_PRESETS.includes(scale) ? SCALE_PRESETS : [...SCALE_PRESETS, scale].sort((a, b) => a - b);
+    const labels = Object.fromEntries(choices.map((v) => [v, `${v}%`]));
+    return field('Symbol scale', 'enum', String(scale),
+      (v) => ed.setScale(c.id, v === undefined ? undefined : Number(v)), { opts: choices.map(String), def: '100' }, labels);
+  }
+
   function componentPanel(c) {
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
@@ -3423,6 +3457,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       h += stepper(key, c[key], (v) => ed.setField(id, key, v === undefined ? 0 : v),
         (from, dir, pixel) => ed.stepField(id, key, dir, { pixel, from, grid: view.grid }));
     }
+    if (HC.canScale(c)) h += scaleField(c);
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
@@ -3934,6 +3969,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 </ul>
 <h4>Select, move, rotate</h4><ul>
 <li>Click a part to select it and edit its properties on the right; drag it to move it. With <i>Snap</i> on, ports land on the grid.</li>
+<li><i>Symbol scale</i> resizes fixed-size parts and their ports. Sized parts such as tanks keep their own dimensions.</li>
 <li>${k('Shift')}+click adds a part or pipe to the selection or removes it; ${k('Shift')}+drag on empty space selects an area; ${k('Ctrl', 'A')} selects all parts. Drag one selected part to move all of them.</li>
 <li>${k('R')} rotates, ${k('M')} mirrors (or the buttons in the properties). Arrow keys nudge by one grid step, with ${k('Shift')} by 1 px.</li>
 <li>Drag a housing by its interior to move it with everything inside. Select it, then drag an edge or corner to resize it without moving any parts.</li>

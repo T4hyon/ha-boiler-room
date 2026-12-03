@@ -63,6 +63,29 @@ test('only types without a label of their own get one, and empty labels draw not
   assert.match(svg, /<text data-outline data-part-label [^>]*text-anchor="middle"[^>]*>Kids &lt;1&gt;<\/text>/);
 });
 
+test('part labels scale their text, gap and dragged position in the designer and panel', () => {
+  const c = { ...radiator({ label: 'Bath', labelPos: 'right' }), scale: 200 };
+  const ed = new D.Editor(layout(c));
+  const part = ed.component('rad');
+  const native = D.partLabel({ ...part, scale: undefined });
+  const scaled = D.partLabel(part);
+  assert.equal(scaled.box.w, native.box.w * 2);
+  assert.ok(Math.abs((scaled.box.x - c.x) - (native.box.x - c.x) * 2) < 1e-8);
+  const panel = new HeatingPanel();
+  panel.hass = { states: {} };
+  panel._setCfg({ layout: layout(c) });
+  panel._render();
+  assert.match(panel.$('card').innerHTML, /data-part-label x="468"[^>]*font-size="22"[^>]*stroke-width="6"[^>]*>Bath<\/text>/);
+
+  ed.grid = 10;
+  assert.deepEqual(ed.moveLabel('rad', [303, 198]), [10, -56]);
+  assert.deepEqual([D.partLabel(part).x, D.partLabel(part).y], [300, 200]);
+  ed.grid = 1;
+  ed.setScale('rad', 50);
+  assert.deepEqual([D.partLabel(part).x, D.partLabel(part).y], [150, 200]);
+  assert.match(HC.partLabelSvg(part, part.props, ...D.symbolSize(part)), /font-size="5.5"[^>]*stroke-width="1.5"/);
+});
+
 test('label placement props are static and validated', () => {
   const L = layout(radiator({ label: '$room', labelPos: 'sideways', labelAt: ['$x', 2] }));
   const slots = Lib.deriveSlots(L);

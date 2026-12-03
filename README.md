@@ -230,6 +230,14 @@ This is the format of a plain `layout.json` and of each drawing in `drawings/`.
 when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
 `side: "left" | "right"`.
 
+**Symbol scale:** Fixed-size symbols such as pumps, valves and heat exchangers accept an
+optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes the whole
+symbol uniformly, including its labels and value chips, and moves its ports with it. Tanks,
+housings, gates, tiles, text, temperature badges and junctions are not affected. Any other
+value, or a `scale` on one of those types, draws the symbol at 100% with a layout warning.
+This is separate from `scale` inside a binding expression. Port-referenced pipes follow the
+resized symbol; legacy `pts` pipes keep their absolute coordinates.
+
 **Storage tanks (`tank`)** are configured, not chosen from separate symbols:
 
 ```jsonc
@@ -288,7 +296,8 @@ boiler, heat exchanger, gauge, vessel, filter, consumer, water source, housing) 
 }
 ```
 
-The label is always upright. `labelPos` and `labelAt` are geometry, never bindings. In
+The label stays upright and scales with the symbol. `labelAt` is the offset at 100% scale.
+`labelPos` and `labelAt` are geometry, never bindings. In
 the designer, select the part and drag its label to place it freely (it snaps to the grid
 with *Snap* on and stores `labelAt`); choosing a *Label position* puts it back on that side.
 A dragged label turns and mirrors with its part, so it keeps its place beside the same
@@ -679,6 +688,10 @@ file ask first when the drawing has changes that you have not downloaded or copi
      to place it freely.
      Click a part’s painted shape to select it. The outline follows the body and its visible
      ports, leaving nearby pipes clickable. Junctions and thin valves have a small grab area.
+   - Change **Symbol scale** in a fixed-size part’s properties (50–200% in steps of 25%).
+     With *Snap* on, the designer refits its ports to the grid across their pipe direction.
+     With *Snap* off, the symbol resizes from its current origin without refitting.
+     Leave it at 100% for the original size.
    - Connect by dragging from a port marker to another port. Connected and free ports stay
      visible; required open ports are amber, and the marker highlights on hover or when
      reached by a pipe end. Fixed ports move with their component, not independently.

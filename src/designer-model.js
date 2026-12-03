@@ -287,7 +287,8 @@
       if (sizeCache.size > 500) sizeCache.clear();
       sizeCache.set(key, size);
     }
-    return size;
+    const scale = HC.symbolScale(c);
+    return scale === 1 ? size : size.map((v) => v * scale);
   }
 
   /**
@@ -1579,16 +1580,16 @@
 
     /**
      * Move the label of part id so its centre sits at point (drawing coordinates), snapped to
-     * the grid unless snap is false. Stores labelAt (relative to the symbol centre) and drops
-     * labelPos. Returns the stored offset, or null when the part has no label.
+     * the grid unless snap is false. Stores the offset from the symbol centre at 100% in
+     * labelAt and drops labelPos. Returns the stored offset, or null when there is no label.
      */
     moveLabel(id, point, { snap = true } = {}) {
       const c = this.component(id);
       if (!partLabel(c)) return null;
       const [w, h] = symbolSize(c);
-      const r = (v) => Math.round(v * 100) / 100;
+      const scale = HC.symbolScale(c);
       const [x, y] = snap ? point.map((v) => this.snap(v)) : point;
-      const at = [r(x - c.x - w / 2), r(y - c.y - h / 2)];
+      const at = [x - c.x - w / 2, y - c.y - h / 2].map((v) => +(v / scale).toFixed(scale === 1 ? 2 : 6));
       this.edit(() => {
         c.props.labelAt = at;
         delete c.props.labelPos;
@@ -1625,19 +1626,22 @@
       if (!props) return false;
       this.edit(() => {
         const next = { ...c, type: zone ? 'valve2' : 'valve', props };
-        const native = (part) => new Map(HC.portNames(part).map((n) => [n, HC.resolvePort({ ...part, portAnchors: undefined }, n)]));
+        // Use local coordinates directly: subtracting the origin from a fractional world
+        // point can change the native key used to look up a scaled port's anchor.
+        const native = (part) => new Map(HC.portNames(part).map((n) => [n, HC.resolvePort({ ...part, x: 0, y: 0, portAnchors: undefined }, n)]));
         const before = native(c), after = native(next);
-        const shifts = [...before].map(([n, p]) => p && after.get(n) && [p.point[0] - after.get(n).point[0], p.point[1] - after.get(n).point[1]]);
+        const delta = (a, b) => +(a - b).toFixed(9);
+        const shifts = [...before].map(([n, p]) => p && after.get(n) && p.point.map((v, i) => delta(v, after.get(n).point[i])));
         const [dx, dy] = shifts.length && shifts.every((d) => d && d[0] === shifts[0][0] && d[1] === shifts[0][1]) ? shifts[0] : [0, 0];
         if (isObj(c.portAnchors)) {
           // Keep each fitted pipe end where it was: re-key it by the new native port.
           const anchors = {};
           for (const [n, p] of before) {
-            const a = p && c.portAnchors[HC.portKey({ point: [p.point[0] - c.x, p.point[1] - c.y], dir: p.dir })];
+            const a = p && c.portAnchors[HC.portKey(p)];
             const q = after.get(n);
             if (!Array.isArray(a) || !q) continue;
-            const local = [q.point[0] - c.x, q.point[1] - c.y], fitted = [a[0] - dx, a[1] - dy];
-            if (fitted[0] !== local[0] || fitted[1] !== local[1]) anchors[HC.portKey({ point: local, dir: q.dir })] = fitted;
+            const fitted = [delta(a[0], dx), delta(a[1], dy)];
+            if (fitted[0] !== q.point[0] || fitted[1] !== q.point[1]) anchors[HC.portKey(q)] = fitted;
           }
           if (Object.keys(anchors).length) c.portAnchors = anchors; else delete c.portAnchors;
         }
@@ -1962,6 +1966,21 @@
         this.setProp(id, 'heater', undefined);
       });
       return true;
+    }
+
+    /** Resize fixed-size artwork and refit its ports in the same undo step. */
+    setScale(id, value) {
+      const c = this.component(id);
+      if (!HC.canScale(c) || (value !== undefined && !HC.validScale(value))) return;
+      const scale = value === 100 ? undefined : value;
+      if (c.scale === scale) return;
+      this.edit(() => {
+        const before = HC.symbolScale(c);
+        if (scale === undefined) delete c.scale; else c.scale = scale;
+        if (before === HC.symbolScale(c)) return;
+        delete c.portAnchors;
+        if (this.grid > 1 && isNum(c.x) && isNum(c.y)) this.alignComponent(c, c.x, c.y, { refit: true });
+      });
     }
 
     /** Set a top-level component field (x, y, more, props); undefined deletes it. */
