@@ -548,10 +548,24 @@ ${chips.map(([text, color], i) => waterChip(tx, 54 + i * 22, 92, text, color)).j
   const TANK_X = 30, TANK_Y = 10;
   const TANK_W = 150, TANK_H = 300;
   const HEATER_OFFSET = 16;
-  function tankBody({ w = TANK_W, h = TANK_H } = {}) {
+  const hasTankRadius = (radius) => num(radius) && radius >= 0;
+  function tankBody({ w = TANK_W, h = TANK_H, cornerRadius } = {}) {
     if (!num(w) || !num(h) || w <= 0 || h <= 0) return null;
-    const rx = Math.max(0, Math.min(w / 2 - 6, 64));
+    const rx = hasTankRadius(cornerRadius)
+      ? Math.min(cornerRadius, w / 2, h / 2)
+      : Math.max(0, Math.min(w / 2 - 6, 64));
     return { x: TANK_X, y: TANK_Y, w, h, rx, ry: Math.min(rx, h / 2) };
+  }
+
+  // Intersect the actual outline at a height or width, not the bounding rectangle.
+  function tankSide({ x, y, w, h, rx, ry }, side, offset) {
+    const vertical = side === 'left' || side === 'right';
+    const [span, along, across] = vertical ? [h, ry, rx] : [w, rx, ry];
+    if (offset < 0 || offset > span) return null;
+    const d = along ? Math.min(offset, span - offset) / along : 1;
+    const inset = d >= 1 ? 0 : across * (1 - Math.sqrt(d * (2 - d)));
+    return vertical ? [x + (side === 'left' ? inset : w - inset), y + offset, side]
+      : [x + offset, y + (side === 'up' ? inset : h - inset), side];
   }
   const TANK_SIDES = ['left', 'right', 'top', 'bottom'];
   const TANK_PORT_ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -620,13 +634,56 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
     return { x0, x1: right ? TANK_X + 18 : TANK_X + w - 18, y, turns, pitch, right };
   }
 
-  /** Coil path; a lead jogs just inside the wall to a fitted port height (yIn, yOut). */
-  function coilPath({ x0, x1, y, turns, pitch, right }, yIn = y, yOut = y + pitch * turns) {
-    const sx = right ? x0 + 22 : x0 - 22, jog = right ? x0 + 8 : x0 - 8, end = y + pitch * turns;
-    let d = yIn === y ? `M${sx} ${y} L${x0} ${y}` : `M${sx} ${yIn} L${jog} ${yIn} L${jog} ${y} L${x0} ${y}`;
-    for (let i = 0; i < turns * 2; i++) d += ` L${i % 2 ? x0 : x1} ${y + pitch * (i + 1) / 2}`;
-    d += yOut === end ? ` L${sx} ${end}` : ` L${jog} ${end} L${jog} ${yOut} L${sx} ${yOut}`;
-    return d;
+  function tankCoilPoints(body, coils, i, cornerRadius) {
+    const { x0, x1, y, turns, pitch, right } = coilGeometry(body.w, body.h, coils, i);
+    const side = right ? 'right' : 'left', opposite = right ? 'left' : 'right', inward = right ? -1 : 1;
+    const sx = x0 - 22 * inward;
+    const at = (height, sameSide, inset, fallback) => {
+      // Without an explicit radius, preserve the original straight-sided coil clipped by the body.
+      const edge = hasTankRadius(cornerRadius) && tankSide(body, sameSide ? side : opposite, height - body.y);
+      return [edge ? edge[0] + (sameSide ? inward : -inward) * Math.min(inset, body.w / 4) : fallback, height];
+    };
+    const points = [at(y, true, -6, sx), at(y, true, 16, x0)];
+    for (let k = 0; k < turns * 2; k++) {
+      const sameSide = k % 2 === 1;
+      points.push(at(y + pitch * (k + 1) / 2, sameSide, sameSide ? 16 : 18, sameSide ? x0 : x1));
+    }
+    points.push(at(y + pitch * turns, true, -6, sx));
+    return points;
+  }
+
+  function tankHeaterEdge(body, heater, cornerRadius) {
+    const side = heater.side === 'right' ? 'right' : 'left';
+    const y = heaterHeight(body.h, heater), edge = hasTankRadius(cornerRadius) && tankSide(body, side, y - body.y);
+    return edge || [body.x + (side === 'right' ? body.w : 0), y, side];
+  }
+
+  /** Shared placement of readings and their drag handles. */
+  function tankReading(body, f, style, cornerRadius) {
+    const { x, y, w, h } = body, adjusted = hasTankRadius(cornerRadius);
+    let sy = y + h * f;
+    if (style === 'side') {
+      const edge = adjusted && tankSide(body, 'right', sy - y);
+      return { x: edge ? edge[0] : x + w, y: sy };
+    }
+    const bw = Math.min(78, w - 20), bx = x + w / 2 - bw / 2;
+    if (adjusted) {
+      // Keep the badge readable at a rounded end without changing the sensor's gradient stop.
+      const inset = tankSide(body, 'up', bx - x)?.[1] - y || 0;
+      const pad = Math.min(h / 2, inset + 12);
+      sy = Math.max(y + pad, Math.min(y + h - pad, sy));
+    }
+    return { x: bx, y: sy, w: bw };
+  }
+
+  /** A fitted lead jogs to the port without moving the coil inside the tank. */
+  function tankCoilLead(props, name, inner) {
+    const native = localPort({ type: 'tank', props }, name), port = drawnPort('tank', props, name);
+    if (!port || samePoint(port.point, native.point)) return null;
+    const [x, y] = port.point, [ix, iy] = inner;
+    if (y === iy) return [port.point, inner];
+    const jog = (ix + native.point[0]) / 2;
+    return [[x, y], [jog, y], [jog, iy], inner];
   }
   /**
    * Storage tank (buffer / DHW). Everything optional and combinable:
@@ -634,6 +691,7 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
    *              Colour gradient is built from the sensors that have values (1 sensor = uniform).
    *  sensorPos:  override sensor heights as fraction of the body, e.g. { top: 0.15 }
    *  sensorStyle:'badge' (values inside the tank, default) | 'side' (ticks + values to the right) | 'none'
+   *  cornerRadius: optional radius in drawing units; 0 = square, omitted = original outline
    *  coils:      0–2 (or more) [{ y, turns, pitch, side: 'left'|'right', t, active }]; y/turns/pitch default sensibly
    *  heater:     electric heating rod { on, y = 0.42, side = 'left' }
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
@@ -642,9 +700,10 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
    *  anchors:    render-only: fitted port endpoints (portAnchors); nozzles and coil leads end at them
    */
   function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
-    coils = [], heater, showTemps, ports, connected, anchors } = {}) {
+    coils = [], heater, showTemps, ports, connected, cornerRadius, anchors } = {}) {
     const g = uid('tk');
-    const X = TANK_X, Y = TANK_Y, { rx, ry } = tankBody({ w, h }) || { rx: 0, ry: 0 };
+    const body = tankBody({ w, h, cornerRadius }) || { x: TANK_X, y: TANK_Y, w, h, rx: 0, ry: 0 };
+    const { x: X, y: Y, rx, ry } = body;
     let style = sensorStyle;
     if (!sensors && Array.isArray(temps)) {
       sensors = { top: temps[0], mid: temps[1], bottom: temps[2] };
@@ -659,16 +718,25 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
     const stops = known.length ? [[0, known[0][1]], ...known, [1, known[known.length - 1][1]]] : [[0, null], [1, null]];
 
     // coils
-    let coilSvg = '';
+    let coilSvg = '', coilLeads = '';
     coils.forEach((c, i) => {
-      const geo = coilGeometry(w, h, coils, i);
-      const lead = (end) => drawnPort('tank', { w, h, coils, anchors }, `coil${i + 1}.${end}`)?.point[1];
-      const d = coilPath(geo, lead('in') ?? geo.y, lead('out') ?? geo.y + geo.pitch * geo.turns);
-      const col = tempColor(c.t);
-      coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
-      coilSvg += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
-      coilSvg += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/></g>`;
-      if (c.active) coilSvg += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const points = tankCoilPoints(body, coils, i, cornerRadius), props = { w, h, coils, cornerRadius, anchors };
+      const inlet = anchors && tankCoilLead(props, `coil${i + 1}.in`, points[1]);
+      const outlet = anchors && tankCoilLead(props, `coil${i + 1}.out`, points.at(-2));
+      if (inlet) points.shift();
+      if (outlet) points.pop();
+      const draw = (points) => {
+        const d = `M${points.map((p) => p.join(' ')).join(' L')}`, col = tempColor(c.t);
+        let art = `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+        art += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+        art += `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round" transform="translate(0,-1)"/></g>`;
+        if (c.active) art += `<path class="hc-flow" style="--d:.7s" d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>`;
+        return art;
+      };
+      coilSvg += draw(points);
+      // A fitted endpoint can lie outside the curved wall, so don't clip its lead.
+      if (inlet) coilLeads += draw(inlet);
+      if (outlet) coilLeads += draw(outlet.reverse());
     });
 
     // electric heating rod — heater: { on, power (W), maxPower (W), y, side, showPower }
@@ -679,8 +747,8 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
       const on = pw != null ? pw > 20 : !!heater.on;
       const k = !on ? 0 : pw != null ? Math.max(0.15, Math.min(1, pw / maxP)) : 1;
       const right = heater.side === 'right';
-      const y = heaterHeight(h, heater);
-      const x0 = right ? X + w : X, dir = right ? -1 : 1, len = Math.min(w * 0.6, 90);
+      const [x0, y] = tankHeaterEdge(body, heater, cornerRadius);
+      const dir = right ? -1 : 1, len = Math.min(w * 0.6, 90);
       let d = `M${x0} ${y} h${dir * 10}`;
       for (let i = 0; i < Math.floor((len - 14) / 8); i++) d += ` l${dir * 4} ${i % 2 ? 5 : -5} l${dir * 4} ${i % 2 ? -5 : 5}`;
       // colour: grey (off) -> dark orange (low) -> bright yellow-orange (full)
@@ -689,9 +757,9 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
 <path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="5" stroke-linejoin="round"/>
 <path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
       // ring at the flange (like the pumps): fills with power/maxPower, solid when relay-only
-      const cx = right ? X + w + HEATER_OFFSET : X - HEATER_OFFSET, R = 12, CIRC = 2 * Math.PI * R;
+      const cx = x0 - dir * HEATER_OFFSET, R = 12, CIRC = 2 * Math.PI * R;
       const frac = !on ? 0 : pw != null ? Math.max(0.04, Math.min(1, pw / maxP)) : 1;
-      flange = `<path data-outline d="M${right ? X + w - 2 : X + 2} ${y}H${right ? cx - R : cx + R}" stroke="#6b7480" stroke-width="4"/>
+      flange = `<path data-outline d="M${x0 + dir * 2} ${y}H${cx + dir * R}" stroke="#6b7480" stroke-width="4"/>
 <circle cx="${cx}" cy="${y + 1.5}" r="${R + 3}" fill="#000" opacity=".35"/>
 <circle data-outline cx="${cx}" cy="${y}" r="${R + 2.5}" fill="#2a3039"/>
 <circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="#3a424e" stroke-width="3.5"/>
@@ -699,7 +767,7 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
 <path d="M${cx + 1.5} ${y - 7}l-5 8h4l-2 6 6-9h-4l2-5z" fill="${on ? '#ffcc33' : '#6b7480'}"/>`;
       if (pw != null && on && heater.showPower !== false) {
         const txt = pw >= 1000 ? `${(pw / 1000).toFixed(2)} kW` : `${Math.round(pw)} W`;
-        const bx = right ? X + w - 72 : X + 8;
+        const bx = right ? x0 - 72 : x0 + 8;
         flange += `<rect data-outline x="${bx}" y="${y - 31}" width="64" height="17" rx="8.5" fill="#0e131a" fill-opacity=".88" stroke="${on ? '#d9a91c' : '#3e4754'}"/>
 <text x="${bx + 32}" y="${y - 19}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${on ? '#ffd76a' : '#8f9bab'}">${txt}</text>`;
       }
@@ -708,13 +776,12 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
     // sensors
     let sens = '';
     present.forEach((k) => {
-      const t = sensors[k], sy = Y + h * POS[k];
+      const t = sensors[k], { x: bx, y: sy, w: bw } = tankReading(body, POS[k], style, cornerRadius);
       if (style === 'side') {
-        sens += `<line data-outline x1="${X + w - 4}" y1="${sy}" x2="${X + w + 12}" y2="${sy}" stroke="${C.line}" stroke-width="1"/>
-<circle data-outline cx="${X + w - 2}" cy="${sy}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
-<text data-outline x="${X + w + 15}" y="${sy + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
+        sens += `<line data-outline x1="${bx - 4}" y1="${sy}" x2="${bx + 12}" y2="${sy}" stroke="${C.line}" stroke-width="1"/>
+<circle data-outline cx="${bx - 2}" cy="${sy}" r="3.4" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
+<text data-outline x="${bx + 15}" y="${sy + 4}" class="hc-txt" font-size="12" font-weight="600" fill="${C.ink}">${ft(t)}</text>`;
       } else if (style === 'badge') {
-        const bw = Math.min(78, w - 20), bx = X + w / 2 - bw / 2;
         sens += `<rect data-outline x="${bx}" y="${sy - 12}" width="${bw}" height="24" rx="12" fill="#0e131a" fill-opacity=".88" stroke="#3e4754"/>
 <circle cx="${bx + 13}" cy="${sy}" r="5" fill="${tempColor(t)}" stroke="#fff" stroke-width="1.2"/>
 <text x="${bx + 24}" y="${sy + 4.5}" class="hc-txt" font-size="12" font-weight="700" fill="${num(t) ? C.ink : '#8f9bab'}">${ft(t)}</text>`;
@@ -726,7 +793,7 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
       const p = tankConnection(name, ports), at = p && `${p.side}@${p.at}`;
       if (!p || attached.has(at)) return '';
       attached.add(at);
-      const r = drawnPort('tank', { w, h, ports, anchors }, name);
+      const r = drawnPort('tank', { w, h, ports, cornerRadius, anchors }, name);
       return r ? tankNozzle(r, p) : '';
     }).join('');
     return svg(`0 0 ${w + (style === 'side' ? 100 : 80)} ${h + 20}`, `
@@ -743,7 +810,7 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
 <rect x="${X + 3}" y="${Y + 5}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="#000" opacity=".35"/>
 <rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="url(#${g})"/>
 <g clip-path="url(#${g}c)">${coilSvg}${rod}</g>
-<rect data-outline="body" x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
+${coilLeads}<rect data-outline="body" x="${X}" y="${Y}" width="${w}" height="${h}" rx="${rx}" ry="${ry}" fill="url(#${g}s)" stroke="#dfe6ee" stroke-opacity=".45" stroke-width="1.5"/>
 ${flange}
 ${label ? `<text data-outline x="${X + w / 2}" y="${Y + h * labelY + 6}" text-anchor="middle" class="hc-txt" font-size="15" font-weight="700" fill="#fff" paint-order="stroke" stroke="#000" stroke-opacity=".25" stroke-width="3">${label}</text>` : ''}
 ${sub ? `<text data-outline x="${X + w / 2}" y="${Y + h * labelY + 22}" text-anchor="middle" class="hc-txt" font-size="11" fill="#fff" fill-opacity=".8">${sub}</text>` : ''}
@@ -1485,30 +1552,15 @@ ${rowSvg}`);
     badge: {}, gauge: {}, housing: {}, tile: {}, text: {},
   };
 
-  // Find the tank outline at the requested height or width, including rounded corners.
-  function tankSide(w, h, side, offset) {
-    const { rx, ry } = tankBody({ w, h });
-    const inset = (n, span, along, across) => {
-      if (!along) return 0;
-      const d = Math.min(n, span - n) / along;
-      return d >= 1 ? 0 : across * (1 - Math.sqrt(d * (2 - d)));
-    };
-    if (side === 'left' || side === 'right') {
-      if (offset < 0 || offset > h) return null;
-      const dx = inset(offset, h, ry, rx);
-      return [TANK_X + (side === 'left' ? dx : w - dx), TANK_Y + offset, side];
-    }
-    const dy = inset(offset, w, rx, ry);
-    return [TANK_X + offset, TANK_Y + (side === 'up' ? dy : h - dy), side];
-  }
-
-  function tankPort(name, { w = TANK_W, h = TANK_H, coils, heater, ports }) {
-    if (!tankBody({ w, h })) return null;
+  function tankPort(name, props) {
+    const { coils, heater, ports, cornerRadius } = props, body = tankBody(props);
+    if (!body) return null;
+    const { w, h } = body;
     const p = tankConnection(name, ports);
     if (p) {
       const dir = p.side === 'top' ? 'up' : p.side === 'bottom' ? 'down' : p.side;
       const span = dir === 'up' || dir === 'down' ? w : h;
-      return tankSide(w, h, dir, span * p.at);
+      return tankSide(body, dir, span * p.at);
     }
     const coil = /^coil([1-9]\d*)\.(in|out)$/.exec(name);
     const i = coil ? +coil[1] - 1 : -1;
@@ -1517,13 +1569,13 @@ ${rowSvg}`);
       if ([config.y, config.turns, config.pitch].some((v) => v != null && !num(v))) return null;
       if (config.side != null && !['left', 'right'].includes(config.side)) return null;
       const { y, turns, pitch, right } = coilGeometry(w, h, coils, i);
-      return tankSide(w, h, right ? 'right' : 'left', y - TANK_Y + (coil[2] === 'out' ? turns * pitch : 0));
+      return tankSide(body, right ? 'right' : 'left', y - TANK_Y + (coil[2] === 'out' ? turns * pitch : 0));
     }
     if (name === 'heater' && heater && typeof heater === 'object') {
       if (heater.y != null && !num(heater.y)) return null;
       if (heater.side != null && !['left', 'right'].includes(heater.side)) return null;
-      const right = heater.side === 'right', edge = HEATER_OFFSET + 13;
-      return [TANK_X + (right ? w + edge : -edge), heaterHeight(h, heater), right ? 'right' : 'left'];
+      const [x, y, side] = tankHeaterEdge(body, heater, cornerRadius), edge = HEATER_OFFSET + 13;
+      return [x + (side === 'right' ? edge : -edge), y, side];
     }
     return null;
   }
@@ -1848,7 +1900,7 @@ ${rowSvg}`);
     C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
-    ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -2192,8 +2244,8 @@ ${rowSvg}`);
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"), and a label's placement. */
-  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */

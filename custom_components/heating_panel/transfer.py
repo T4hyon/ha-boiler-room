@@ -62,8 +62,9 @@ def used_slots(panel: dict, drawings: dict) -> set[str]:
         for component in _list(drawing.get("components")):
             component = _items(component)
             props = _items(component.get("props"))
-            if component.get("type") != "text":  # a text's props are static, like a tank's ports
-                walk([v for k, v in props.items() if not (component.get("type") == "tank" and k == "ports")])
+            if component.get("type") != "text":  # a text's props are all static
+                static = {"ports", "cornerRadius"} if component.get("type") == "tank" else set()
+                walk([v for k, v in props.items() if k not in static])
             add(component.get("more"))
         for pipe in _list(drawing.get("pipes")):
             pipe = _items(pipe)

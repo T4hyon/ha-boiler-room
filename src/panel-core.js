@@ -338,8 +338,8 @@
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"), and a label's placement. */
-  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
