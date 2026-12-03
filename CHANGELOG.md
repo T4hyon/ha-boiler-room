@@ -3,6 +3,24 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Designer: the zone valve has a **Type** field. *Zone/shut-off valve* is the default; choose
+  ball, globe/plug, diaphragm or control to turn it into that valve, keeping its id, binding
+  (`open` becomes `position`), rotation, motor side and pipe connections. A manual or
+  motorised valve converts back to a zone valve the same way. Each change is one undo step,
+  in the standalone designer and in the editor in Home Assistant.
+
+### Changed
+
+- The zone valve reads `open` like a valve position, so a binding keeps its meaning when the
+  type changes: `closed`, `off`, 0 and unknown states (such as `opening` without a
+  `current_position`) draw it closed, and HA `valve` entities use `current_position` when
+  reported. Before, any text, including `closed`, drew it open. A zone valve without `open`
+  still draws open.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

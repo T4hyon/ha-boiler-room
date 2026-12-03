@@ -231,9 +231,10 @@ ${head.art}
 </g>${head.label}${percentChip(...frame.point(67.5, 16), known ? Math.round(pos * 100) : '–')}`);
   }
 
-  /** 2-way zone valve */
+  /** 2-way zone valve. open reads like a valve position (> 0 is open); unset draws open. */
   function valve2(props = {}) {
-    const { open = true, color = C.hot, motor = true, dir, motorSide } = props;
+    const { color = C.hot, motor = true, dir, motorSide } = props;
+    const open = props.open === undefined || valvePosition(props.open) > 0;
     const f = open ? color : '#252c36';
     const frame = quarterTurn(dir, 80, 80);
     const alternate = motorSide === motorSides('valve2', props)[1];
@@ -2878,15 +2879,17 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
     /** Props of a component as drawn: bindings resolved; gates and tiles get their target title, link state and units. */
     _props(c, refs = HC.pipeRefs(this._drawing.pipes)) {
       const p = resolveProps(c, (key) => this._val(key));
+      let percentage = false;
+      const position = (raw) => resolveBinding(raw, (key) => {
+        const id = this._bindings[key], st = this._state(key);
+        percentage ||= hasPositionPercent(id, st);
+        return valveEntityPosition(id, st);
+      });
       if (HC.isPositionValve(c.type)) {
-        let percentage = false;
-        p.position = resolveBinding(c.props?.position, (key) => {
-          const id = this._bindings[key], st = this._state(key);
-          percentage ||= hasPositionPercent(id, st);
-          return valveEntityPosition(id, st);
-        });
+        p.position = position(c.props?.position);
         p.positionMissing = percentage && HC.valvePosition(p.position) === null;
       }
+      if (c.type === 'valve2' && c.props?.open !== undefined) p.open = position(c.props.open);
       p.connected = [...(refs.get(c.id) || [])];
       if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
