@@ -5,6 +5,8 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
 ### Added
 
 - Both designers can resize fixed-size symbols from 50% to 200%. Labels, value chips and
