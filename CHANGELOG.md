@@ -5,6 +5,10 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A searchable **Parts** list for the current drawing in the designer and panel setup. Filter to problems, including unconnected ports and (in Home Assistant) missing or unavailable entity links, then select a part to find it on the drawing.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

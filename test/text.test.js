@@ -10,7 +10,9 @@ globalThis.HTMLElement = class {
       addEventListener() {},
       querySelectorAll: () => [],
       getElementById(id) {
-        if (!nodes.has(id)) nodes.set(id, { hidden: true, innerHTML: '', value: '', style: {}, focus() {}, querySelector: () => null });
+        if (!nodes.has(id)) nodes.set(id, id === 'setup-parts'
+          ? { classList: { add() {} }, addEventListener() {}, querySelector: () => ({ addEventListener() {} }) }
+          : { hidden: true, innerHTML: '', value: '', style: {}, focus() {}, querySelector: () => null });
         return nodes.get(id);
       },
     };

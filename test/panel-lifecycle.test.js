@@ -15,6 +15,9 @@ globalThis.HTMLElement = class {
             hidden: true, innerHTML: '', value: '', style: {}, focus() {}, setSelectionRange() {}, querySelector: () => null,
             getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
           });
+          if (id === 'setup-parts') Object.assign(nodes.get(id), {
+            classList: { add() {} }, addEventListener() {}, querySelector: () => ({ addEventListener() {} }),
+          });
         }
         return nodes.get(id);
       },
@@ -217,11 +220,11 @@ test('layout reload dismisses a picker for a removed slot and clears a removed s
   click({ action: 'setup' });
   panel._onClick({ composedPath: () => [{ dataset: { cid: 'pump' }, classList: { contains: (name) => name === 'comp' } }] });
   click({ pick: 'pump_on' });
-  assert.match(panel.$('side').innerHTML, /Search entities/);
+  assert.match(panel.$('assign').innerHTML, /Search entities/);
 
   panel._setCfg(config([{ ...pump, id: 'new_pump', props: { on: '$new_slot' } }]));
-  assert.doesNotMatch(panel.$('side').innerHTML, /Search entities|All inputs/);
-  assert.match(panel.$('side').innerHTML, /data-pick="new_slot"/);
+  assert.doesNotMatch(panel.$('assign').innerHTML, /Search entities|All inputs/);
+  assert.match(panel.$('assign').innerHTML, /data-pick="new_slot"/);
 });
 
 test('clicks outside setup mode show values even when the layout has a null component entry', () => {

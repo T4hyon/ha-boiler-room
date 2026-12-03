@@ -1126,7 +1126,13 @@
     }
     route(i) { return this.prepared().routes.get(i) || null; }
 
-    /** Errors and warnings as [{level, text, target}], including designer-only checks. */
+    outsideWarning(c) {
+      if (!isObj(c) || !isNum(c.x) || !isNum(c.y) || !c.id) return null;
+      const { width: w, height: h } = this.cur;
+      return inside(bbox(c), { x: 0, y: 0, w, h }) ? null
+        : `component "${c.id}" lies outside the drawing area (${w} × ${h}); use "Fit to content".`;
+    }
+
     /**
      * Errors and warnings as [{level, text, target}]: the project or layout itself, the
      * current drawing (target: "c:<id>" or "p:<i>"), then other drawings (target: "d:<id>").
@@ -1138,10 +1144,9 @@
       const msg = (level, at) => (text) => ({ level, text, target: at === undefined ? targetOf(text) : at });
       const out = [...top.errors.map(msg('error', null)), ...v.errors.map(msg('error')), ...top.warnings.map(msg('warning', null)), ...v.warnings.map(msg('warning'))];
       if (!v.fatal) {
-        const D = this.cur, area = { x: 0, y: 0, w: D.width, h: D.height };
         for (const c of this.components) {
-          if (!isObj(c) || !isNum(c.x) || !isNum(c.y) || !c.id) continue;
-          if (!inside(bbox(c), area)) out.push(msg('warning')(`component "${c.id}" lies outside the drawing area (${D.width} × ${D.height}); use "Fit to content".`));
+          const warning = this.outsideWarning(c);
+          if (warning) out.push(msg('warning', `c:${c.id}`)(warning));
         }
       }
       if (this.project) {

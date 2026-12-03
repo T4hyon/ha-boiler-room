@@ -54,11 +54,15 @@
       panel.$('designer').append(this.node);
       this.ui ??= root.HPDesignerUI.mount(this.shadow, {
         editor: this.editor, onDraw: () => this.updateStatus(), save: () => this.save(),
+        partsContext: () => ({ states: this.panel?.hass.states, bindings: this.panel?._bindings }),
       });
       this.updateStatus();
+      this.refreshParts();
       this.$('b-back').focus();
       if (this.conflictRevision) this.$('save-conflict').showModal();
     }
+
+    refreshParts() { this.ui?.refreshParts(); }
 
     updateStatus() {
       if (this.dirtyVersion !== this.editor.version) {

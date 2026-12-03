@@ -17,6 +17,9 @@ globalThis.HTMLElement = class {
             hidden: true, innerHTML: '', value: '', style: {}, focus() {}, setSelectionRange() {}, querySelector: () => null,
             getBoundingClientRect: () => ({ left: 0, top: 0 }), scrollLeft: 0, scrollTop: 0, scrollWidth: 1000, offsetWidth: 100,
           });
+          if (id === 'setup-parts') Object.assign(nodes.get(id), {
+            classList: { add() {} }, addEventListener() {}, querySelector: () => ({ addEventListener() {} }),
+          });
         }
         return nodes.get(id);
       },
