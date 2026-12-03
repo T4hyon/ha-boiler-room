@@ -439,7 +439,7 @@ The zone valve reads `open` like a valve's `position` (see below), so a converte
 keeps its meaning: it is open above 0 % (`on`, `open`, `true` or a number up to 100) and
 closed at `off`, `closed`, `false`, 0, or an unknown state such as `opening` without a
 `current_position`. A zone valve without `open` is drawn open; converted to a `valve`, it gets
-`"position": "open"`.
+`"position": "open"` unless **Assume closed without a signal** is set.
 
 Set `position` to one value or binding, for example `"position": "$radiator_valve"`.
 The panel accepts `on`/`off`, `open`/`closed`, or a number from 0 to 100. HA `valve` entities
@@ -449,8 +449,9 @@ percentage chip. Unlinked or unavailable valves are neutral grey. An unavailable
 binding shows `–%`, as does a control valve without a value. The symbol follows the attached
 pipe's colour unless you set `color` explicitly.
 
-Pipes connected by port references through one or more of these valves animate only while
-the run has demand, and stop when any valve in the run is closed or unknown. Partial
+In Manual mode and for domestic water pipes, runs connected by port references through
+position valves animate only while the run has demand, and stop when any valve in the run
+is closed or unknown. Partial
 openings slow down the flow dots. Explicit pipe `active` expressions and water-consumer
 demand still gate each pipe. Pipes without either use the demand elsewhere in the run.
 A valve never starts flow by itself: a run without any demand stays idle, even when open.
@@ -592,6 +593,41 @@ This is a schematic, not a plumbing design or a backflow interlock. The diagram 
 make a physical connection safe; verify mains separation and backflow protection against
 local requirements with a qualified installer.
 
+### Automatic heating flow
+
+In the designer, click empty space and set **Flow** to **Automatic**. This saves
+`"flow": "automatic"` in that drawing (`layout.json` or `drawings/<id>.json`), not in
+`panel.json`. New drawings start in Automatic; existing drawings without this setting
+stay in Manual. Select a pipe in Edit or Test mode to see why it flows or is idle. In
+Test mode, click pumps and valves or change their test input values to try other states.
+
+- Use `from` and `to` port references to connect heating pipes (kind `pipe`, the default).
+  A pipe flows only on a closed loop with a running `pump`. Rotation changes the port
+  locations, but the pump always pushes from `in` to `out`. A stopped or faulted pump
+  blocks its passage, and a check valve passes only from `in` to `out`.
+- Two-way valves pass whenever open; three-way valves connect `AB` to `A` or `B` by
+  `path`. A mixer's `pos` (0–1) opens its A branch above 0 and its B branch below 1. With
+  no fixed value or assigned entity, a two-way valve is assumed open, a three-way valve
+  uses A, and a mixer opens both branches. **Assume closed without a signal**
+  (`props.assumeClosed: true`) changes that fallback. An assigned but unavailable or
+  invalid valve reading blocks the passage instead of assuming it open.
+- Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
+  through; a heat exchanger's two sides stay separate. A tank's body ports share a
+  reservoir (also suitable for drawing a hydraulic separator); each coil is a separate
+  circuit. Junctions join their attached pipes; crossings do not.
+- Flow dots follow the pump, even when a pipe is drawn in reverse. The pump's `speed`
+  (0–1, e.g. a percentage slot scaled by `0.01`) sets animation speed unless the pipe has
+  its own `speed`. Where several pumps can drive one pipe, the fastest wins. An explicit
+  pipe `active` still forces that pipe on or off; it does not change passage for other
+  pipes. A forced-on pipe with no computed direction animates from `from` to `to`.
+
+This is diagram logic, not a hydraulic simulation: all open parallel branches can flow,
+without calculating quantities or splits. Absolute `pts` routes, domestic water pipes
+(including circulation), and wires do not take part in heating-loop inference. Their
+existing conditions and water consumer behavior still work. In the demo **Heating** tab,
+the separate pumps drive the heating loops; the heat pump circuit (no separate pump drawn)
+and domestic lines keep their explicit flow conditions.
+
 ### Pipe corners and bridges
 
 Set `pipeStyle` at the top level of a layout or drawing to style all of its pipes and wires. Settings are non-negative
@@ -608,9 +644,10 @@ These settings change the drawn path (including flow dots), not port connections
 A pipe or wire can instead use `pts: [[x, y], …]` for an exact orthogonal route before styling. Existing
 layouts remain valid. Absolute endpoints need not name a port, which is useful for an
 intentional free end such as an incoming supply line. An absolute endpoint at
-a junction or exactly on a port still counts as a connection. Auto-routed pipes do not leave
-or enter a junction along a side that another attached pipe already uses. Absolute pipes
-claim their sides first, then routed pipes whose leg next to the junction (up to the nearest
+a junction or exactly on a port counts as a connection for routing and validation, but not
+for automatic heating flow. Auto-routed pipes do not leave or enter a junction along a side
+that another attached pipe already uses. Absolute pipes claim their sides first, then routed
+pipes whose leg next to the junction (up to the nearest
 `via` point or the far port) has the fewest bends, so a straight main line keeps its side
 even when a branch is listed before it. Routes are still drawn in list order.
 

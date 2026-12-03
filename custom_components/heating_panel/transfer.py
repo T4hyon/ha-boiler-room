@@ -195,7 +195,7 @@ def validate_bundle(bundle: dict) -> None:
     panel, drawings = bundle.get("panel"), bundle.get("drawings")
     if not isinstance(panel, dict) or not _version_one(panel) or not isinstance(panel.get("tabs"), list):
         raise ProjectError("A bundle must contain a version 1 panel with a tabs list.")
-    if any(key in panel for key in ("drawings", "components", "pipes", "pipeStyle", "chips")):
+    if any(key in panel for key in ("drawings", "components", "pipes", "pipeStyle", "flow", "chips")):
         raise ProjectError("Drawing data belongs in the drawings section, not in the panel.")
     if not isinstance(drawings, dict) or not drawings:
         raise ProjectError("A project bundle must contain at least one drawing.")
