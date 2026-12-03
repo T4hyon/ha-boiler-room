@@ -602,15 +602,18 @@ stay in Manual. Select a pipe in Edit or Test mode to see why it flows or is idl
 Test mode, click pumps and valves or change their test input values to try other states.
 
 - Use `from` and `to` port references to connect heating pipes (kind `pipe`, the default).
-  A pipe flows only on a closed loop with a running `pump`. Rotation changes the port
+  A heating pipe that shares a closed loop with a `pump` is automatic: it flows only while
+  that loop is open and a pump in it runs. Rotation changes the port
   locations, but the pump always pushes from `in` to `out`. A stopped or faulted pump
   blocks its passage, and a check valve passes only from `in` to `out`.
 - Two-way valves pass whenever open; three-way valves connect `AB` to `A` or `B` by
   `path`. A mixer's `pos` (0–1) opens its A branch above 0 and its B branch below 1. With
   no fixed value or assigned entity, a two-way valve is assumed open, a three-way valve
-  uses A, and a mixer opens both branches. **Assume closed without a signal**
-  (`props.assumeClosed: true`) changes that fallback. An assigned but unavailable or
-  invalid valve reading blocks the passage instead of assuming it open.
+  uses A, and a mixer sits at 50 % and opens both branches. **Assume closed without a
+  signal** (`props.assumeClosed: true`) changes that fallback: a two-way valve is closed,
+  a three-way valve passes neither branch, and a mixer sits at 0 % (B only). The symbol
+  shows the assumed setting. An assigned but unavailable or invalid valve reading blocks
+  the passage instead of assuming it open.
 - Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
   through; a heat exchanger's two sides stay separate. A tank's body ports share a
   reservoir (also suitable for drawing a hydraulic separator); each coil is a separate
@@ -623,8 +626,10 @@ Test mode, click pumps and valves or change their test input values to try other
 
 This is diagram logic, not a hydraulic simulation: all open parallel branches can flow,
 without calculating quantities or splits. Absolute `pts` routes, domestic water pipes
-(including circulation), and wires do not take part in heating-loop inference. Their
-existing conditions and water consumer behavior still work. In the demo **Heating** tab,
+(including circulation), wires, and heating pipes that are not on a loop with a pump (dead
+legs, consumer feeds, loops without a drawn pump) do not take part in heating-loop
+inference. Their `active` conditions, valve runs and water consumer behavior work as in
+Manual. In the demo **Heating** tab,
 the separate pumps drive the heating loops; the heat pump circuit (no separate pump drawn)
 and domestic lines keep their explicit flow conditions.
 
@@ -847,10 +852,13 @@ file ask first when the drawing has changes that you have not downloaded or copi
      id or side of a pipe end and it keeps its exact fraction. Like zoom and
      grid, the setting belongs to the designer, not the layout file.
 5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
-   to switch them. Pipes show flow through their `active` expressions; a pipe without one
-   that feeds a consumer flows while water flows into it (its `flow`, else its `active`).
-   [Two-port valves](#two-port-valves) gate their pipes as in the panel; a click steps a
-   valve's position from open to 35 % to closed. A click on a consumer switches its `active`
+   to switch them, and select a pipe to see why it flows or is idle. In an
+   [Automatic](#automatic-heating-flow) drawing, pipes on a loop with a pump follow the
+   running pumps and open valves; a pipe's own `active` still wins. All other pipes, and
+   every pipe in a Manual drawing, show flow through their `active` expressions; a pipe
+   without one that feeds a consumer flows while water flows into it (its `flow`, else its
+   `active`), and [two-port valves](#two-port-valves) gate them as in the panel. A click
+   steps a valve's position from open to 35 % to closed. A click on a consumer switches its `active`
    and `flow` on or off together. A slot that the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
    Every input is listed with a test
    value you can change. Click a gate or tile to open its tab. Test values are not exported.

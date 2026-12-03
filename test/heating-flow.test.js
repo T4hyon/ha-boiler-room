@@ -19,7 +19,7 @@ function run(L, values = {}, { hasBinding, pipes = Lib.prepareDrawing(L).pipes }
   const flow = Lib.automaticFlow(L, pipes, comps, hasBinding);
   const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
   const { states } = Lib.pipeStates(pipes, valves, (p) => Lib.resolveBinding(p, val), Lib.consumerFeeds(comps), flow);
-  return { flow, states, on: states.map((s) => !!s.on), why: (i) => Lib.explainPipe({ p: L.pipes[i], i, flow, state: states[i] }) };
+  return { flow, states, comps, on: states.map((s) => !!s.on), why: (i) => Lib.explainPipe({ p: L.pipes[i], i, flow, state: states[i] }) };
 }
 const pump = ['P1', 'pump', { on: '$running', speed: '$rate', dir: 'left' }];
 const withValve = (type, props, options) => drawing([pump, ['V1', type, props], ['R', 'radiator']], [
@@ -86,8 +86,9 @@ test('parallel paths flow, but dead legs and a loop attached at only one tee do 
     [true, true, true, true, true, true, true, true, true, false, true, false, false]);
   const blocked = run(L, { running: true, open: false });
   assert.deepEqual(blocked.on, [true, false, false, false, true, true, true, true, true, false, true, false, false]);
-  assert.match(blocked.why(9), /not on a closed loop/);
-  assert.match(blocked.why(11), /no running pump in this circuit/);
+  assert.match(blocked.why(9), /not on a pumped heating loop; no manual flow demand/);
+  assert.match(blocked.why(11), /not on a pumped heating loop/);
+  assert.match(blocked.why(1), /blocked by valve V1 \(closed\)/);
 });
 
 test('check valve direction, not the drawn direction of either pipe, gates the loop', () => {
@@ -160,7 +161,60 @@ test('absolute pipes, domestic water and wires retain their behavior without clo
   L.pipes.push({ pts: [[0, 0], [100, 0]], active: true }, { pts: [[0, 0], [0, 100]] });
   const r = run(L, { running: true });
   assert.deepEqual(r.on, [false, true, true, true, true, false]);
-  assert.match(r.why(5), /needs two connected component ports/);
+  assert.match(r.why(5), /Idle: not on a pumped heating loop; no manual flow demand/);
+});
+
+test('automatic drawings keep manual flow for consumer feeds, dead legs and loops without a pump', () => {
+  const L = drawing([pump, ['V1', 'valve2', { open: '$open' }], ['R', 'radiator'], ['M', 'meter'], ['C', 'consumer', { active: '$tap' }],
+    ['T', 'junction'], ['X', 'radiator'], ['Z', 'valve', { position: '$zone' }]], [
+    ['V1.in', 'P1.out'], ['V1.out', 'R.in'], ['R.out', 'P1.in'], ['M.out', 'C.in'],
+    ['R.out', 'T.port', { active: '$leg' }], ['X.out', 'Z.in', { active: '$leg' }], ['Z.out', 'X.in'],
+  ]);
+  const all = { running: true, open: true, tap: true, leg: true, zone: 100 };
+  const r = run(L, all);
+  assert.deepEqual(r.on, [true, true, true, true, true, true, true]);
+  assert.match(r.why(3), /^Flows: not on a pumped heating loop; a connected consumer/);
+  assert.match(r.why(6), /^Flows: not on a pumped heating loop; a connected consumer or valve run/);
+  assert.deepEqual(run(L, { ...all, running: false }).on, [false, false, false, true, true, true, true]);
+  assert.deepEqual(run(L, { ...all, open: false }).on, [false, false, false, true, true, true, true]);
+  assert.match(run(L, { ...all, running: false }).why(0), /no running pump in this circuit/);
+  assert.deepEqual(run(L, { ...all, tap: false, zone: 0 }).on, [true, true, true, false, true, false, false]);
+  assert.deepEqual(run(L, { ...all, leg: false }).on, [true, true, true, true, false, false, false]);
+  const manual = run({ ...L, flow: 'manual' }, all);
+  assert.deepEqual(manual.on.slice(3), r.on.slice(3));
+  assert.match(manual.why(3), /^Flows: a connected consumer/);
+});
+
+test('unsensed valves are drawn with the setting automatic flow assumes', () => {
+  const unsensed = { hasBinding: () => false };
+  for (const [type, field, open] of [['valve2', 'open', true], ['valve', 'position', true], ['anglevalve', 'position', true]]) {
+    const L = withValve(type, { [field]: '$position' });
+    const assumedOpen = run(L, { running: true }, unsensed);
+    assert.equal(assumedOpen.comps[1].p[field], open);
+    assert.equal(HC.valvePosition(assumedOpen.comps[1].p[field]), 100);
+    assert.deepEqual(assumedOpen.on, [true, true, true]);
+    L.components[1].props.assumeClosed = true;
+    const assumedClosed = run(L, { running: true }, unsensed);
+    assert.equal(HC.valvePosition(assumedClosed.comps[1].p[field]), 0);
+    assert.deepEqual(assumedClosed.on, [false, false, false]);
+    assert.match(assumedClosed.why(0), /valve V1 \(assumed closed\)/);
+    assert.equal(run({ ...L, flow: 'manual' }, { running: true }, unsensed).comps[1].p[field], null);
+  }
+  const branches = [['P1.out', 'V1.AB'], ['V1.A', 'T.port'], ['V1.B', 'T.port'], ['T.port', 'P1.in']];
+  for (const [type, field, open, closed, openOn, closedOn] of [
+    ['valve3', 'path', 'A', null, [true, true, false, true], [false, false, false, false]],
+    ['mixer', 'pos', 0.5, 0, [true, true, true, true], [true, false, true, true]],
+  ]) {
+    const L = drawing([pump, ['V1', type, { [field]: '$setting', dir: 'up', mirror: true }], ['T', 'junction']], branches);
+    const assumedOpen = run(L, { running: true }, unsensed);
+    assert.equal(assumedOpen.comps[1].p[field], open);
+    assert.deepEqual(assumedOpen.on, openOn);
+    L.components[1].props.assumeClosed = true;
+    const assumedClosed = run(L, { running: true }, unsensed);
+    assert.equal(assumedClosed.comps[1].p[field], closed);
+    assert.deepEqual(assumedClosed.on, closedOn);
+    assert.deepEqual(run(L, { running: true, setting: open }).on, openOn, 'measured values take priority over the assumption');
+  }
 });
 
 test('graph stays cached across irrelevant state changes, but not valve or pump changes', () => {

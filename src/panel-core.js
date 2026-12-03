@@ -421,7 +421,7 @@
         if (!media.has(id)) media.set(id, {});
         media.get(id)[name] ??= medium;
       }
-      const automatic = flow && root.HeatingFlow.heatingPipe(p);
+      const automatic = !!flow?.circuit.has(i);
       const derived = automatic ? flow.flows.get(i) : null;
       const on = automatic ? (p.active === undefined ? !!derived : !!resolve(p.active)) : pipeDemand(p, resolve, feeds);
       const sp = (p.speed === undefined ? derived?.speed : resolve(p.speed)) || 0.8;
@@ -472,11 +472,12 @@
   function explainPipe({ p, i, state, flow }) {
     if (!state) return 'Idle: the pipe could not be routed.';
     const status = state.on ? 'Flows' : 'Idle';
-    if (flow && root.HeatingFlow.heatingPipe(p)) {
+    if (flow?.circuit.has(i)) {
       return p.active === undefined ? flow.explain(i) : `${status}: this pipe’s active condition overrides automatic flow.`;
     }
-    if (p.active !== undefined) return `${status}: manual flow (active condition and any connected position valves).`;
-    return state.on ? 'Flows: a connected consumer or valve run calls for flow.' : 'Idle: no manual flow demand is active.';
+    const scope = flow ? 'not on a pumped heating loop; ' : '';
+    if (p.active !== undefined) return `${status}: ${scope}manual flow (active condition and any connected position valves).`;
+    return state.on ? `Flows: ${scope}a connected consumer or valve run calls for flow.` : `Idle: ${scope}no manual flow demand is active.`;
   }
 
   // ---------------------------------------------------------------- units

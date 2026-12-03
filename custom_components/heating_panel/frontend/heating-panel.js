@@ -2000,6 +2000,8 @@ ${rowSvg}`);
   // Each physical edge has a passage: 0 = blocked, 1 = a → b, 2 = either way.
   const heatingPipe = (p) => p.kind === undefined || p.kind === 'pipe';
   const VALVE_PROPS = new Map(Object.entries({ valve2: 'open', valve: 'position', anglevalve: 'position', valve3: 'path', mixer: 'pos' }));
+  // Setting of a valve without a signal: [assumed open, assumed closed]. A closed mixer sits at 0 % (B only).
+  const ASSUMED = { open: [true, false], position: [true, false], path: ['A', null], pos: [0.5, 0] };
   const number = Number.isFinite;
 
   // A fixed value is a signal too. A configured slot with no entity assigned is unsensed,
@@ -2051,29 +2053,41 @@ ${rowSvg}`);
         passages.push({ a: `${id}.${from}`, b: `${id}.${to}`, id, type, to, setting });
       }
     }
-    return { edges, passages };
+    // A pipe is automatic when it shares a loop with a pump, whatever the pump and valve states.
+    const groups = blocks([...edges.values(), ...passages]);
+    const circuit = new Set([...edges].filter(([, e]) => groups.get(e)?.some((x) => x.type === 'pump')).map(([i]) => i));
+    return { edges, passages, circuit };
   }
 
-  function valvePassage(edge, c, p, hasBinding) {
-    const { setting, id, type, to } = edge;
-    const sensed = hasSignal(c.props?.[setting], hasBinding);
-    let value = p[setting];
-    if (!sensed) value = c.props?.assumeClosed === true ? null : ({ path: 'A', pos: 0.5 }[setting] ?? true);
+  // Resolved props of unsensed valves take the assumed setting, so the symbol shows what the flow uses.
+  function assumeValves(comps, hasBinding) {
+    const assumed = new Set();
+    for (const { c, p } of comps) {
+      const setting = VALVE_PROPS.get(c.type);
+      if (!setting || hasSignal(c.props?.[setting], hasBinding)) continue;
+      p[setting] = ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0];
+      assumed.add(c.id);
+    }
+    return assumed;
+  }
+
+  function valvePassage(edge, p, assumed) {
+    const { setting, id, type, to } = edge, value = p[setting];
     const known = setting === 'path' ? value === 'A' || value === 'B'
       : setting === 'pos' ? number(value) && value >= 0 && value <= 1 : HC.valvePosition(value) !== null;
     const open = known && (setting === 'path' ? value === to
       : setting === 'pos' ? (to === 'A' ? value > 0 : value < 1) : HC.valvePosition(value) > 0);
     const label = `valve ${id}${type === 'valve3' || type === 'mixer' ? ` (${to})` : ''}`;
     if (open) return { ...edge, pass: 2, valve: `${label} open` };
-    const reason = known ? 'closed' : sensed ? 'position unknown' : 'assumed closed';
+    const reason = assumed ? 'assumed closed' : known ? 'closed' : 'position unknown';
     return { ...edge, pass: 0, blocked: `${label} (${reason})` };
   }
 
-  function passageStates(passages, comps, hasBinding) {
-    const parts = new Map(comps.map(({ c, p }) => [c.id, { c, p }]));
+  function passageStates(passages, comps, assumed) {
+    const parts = new Map(comps.map(({ c, p }) => [c.id, p]));
     return passages.map((edge) => {
-      const { id, type, setting } = edge, { c, p } = parts.get(id);
-      if (setting) return valvePassage(edge, c, p, hasBinding);
+      const { id, type, setting } = edge, p = parts.get(id);
+      if (setting) return valvePassage(edge, p, assumed.has(id));
       if (type === 'pump') {
         const speed = number(p.speed) ? Math.min(1, Math.max(0, p.speed)) : DEFAULT_SPEED;
         const running = !!p.on && !p.fault && speed > 0;
@@ -2182,7 +2196,7 @@ ${rowSvg}`);
     };
   }
 
-  function solve({ edges }, passages) {
+  function solve({ edges, circuit }, passages) {
     const all = [...edges.values(), ...passages], pumps = passages.filter((e) => e.type === 'pump');
     const running = pumps.filter((p) => p.pass).sort((a, b) => b.speed - a.speed);
     const groupOf = blocks(running.length ? all.filter((e) => e.pass) : []);
@@ -2216,10 +2230,8 @@ ${rowSvg}`);
         return `Flows: closed loop via pump ${flow.pump}${valves.length ? `; ${valves.join(', ')}` : ''}.`;
       }
       const edge = edges.get(i);
-      if (!edge) return 'Idle: automatic heating flow needs two connected component ports.';
       potential ??= blocks(all);
       const group = potential.get(edge);
-      if (!group || group.length === 1) return 'Idle: this pipe is not on a closed loop.';
       const candidates = group.filter((e) => e.type === 'pump' && e.pass);
       if (!candidates.length) return 'Idle: no running pump in this circuit.';
       for (const pump of candidates) {
@@ -2231,7 +2243,7 @@ ${rowSvg}`);
       }
       return 'Idle: no open return path through this pipe in the pump’s direction.';
     }
-    return { flows, explain };
+    return { flows, explain, circuit };
   }
 
   // Routed arrays live until the drawing changes. Re-solve only when passage, direction
@@ -2239,13 +2251,13 @@ ${rowSvg}`);
   const cache = new WeakMap();
   function evaluate(pipes, comps, hasBinding = () => true) {
     if (!cache.has(pipes)) cache.set(pipes, { graph: topology(pipes, comps) });
-    const memo = cache.get(pipes), passages = passageStates(memo.graph.passages, comps, hasBinding);
+    const memo = cache.get(pipes), passages = passageStates(memo.graph.passages, comps, assumeValves(comps, hasBinding));
     const key = JSON.stringify(passages.map((e) => [e.pass, e.speed, e.blocked]));
     if (key !== memo.key) { memo.key = key; memo.result = solve(memo.graph, passages); }
     return memo.result;
   }
 
-  root.HeatingFlow = { evaluate, heatingPipe };
+  root.HeatingFlow = { evaluate };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /* <heating-panel> — Home Assistant custom panel.
@@ -2671,7 +2683,7 @@ ${rowSvg}`);
         if (!media.has(id)) media.set(id, {});
         media.get(id)[name] ??= medium;
       }
-      const automatic = flow && root.HeatingFlow.heatingPipe(p);
+      const automatic = !!flow?.circuit.has(i);
       const derived = automatic ? flow.flows.get(i) : null;
       const on = automatic ? (p.active === undefined ? !!derived : !!resolve(p.active)) : pipeDemand(p, resolve, feeds);
       const sp = (p.speed === undefined ? derived?.speed : resolve(p.speed)) || 0.8;
@@ -2722,11 +2734,12 @@ ${rowSvg}`);
   function explainPipe({ p, i, state, flow }) {
     if (!state) return 'Idle: the pipe could not be routed.';
     const status = state.on ? 'Flows' : 'Idle';
-    if (flow && root.HeatingFlow.heatingPipe(p)) {
+    if (flow?.circuit.has(i)) {
       return p.active === undefined ? flow.explain(i) : `${status}: this pipe’s active condition overrides automatic flow.`;
     }
-    if (p.active !== undefined) return `${status}: manual flow (active condition and any connected position valves).`;
-    return state.on ? 'Flows: a connected consumer or valve run calls for flow.' : 'Idle: no manual flow demand is active.';
+    const scope = flow ? 'not on a pumped heating loop; ' : '';
+    if (p.active !== undefined) return `${status}: ${scope}manual flow (active condition and any connected position valves).`;
+    return state.on ? `Flows: ${scope}a connected consumer or valve run calls for flow.` : `Idle: ${scope}no manual flow demand is active.`;
   }
 
   // ---------------------------------------------------------------- units
