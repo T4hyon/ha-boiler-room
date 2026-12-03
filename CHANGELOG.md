@@ -5,6 +5,8 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
 ### Added
 
 - Water parts for the panel and both designers: a rotatable pressure reducer
