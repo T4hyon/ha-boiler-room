@@ -100,6 +100,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     renderViews();
     if (!gesture) { renderSide(); renderIssues(); refreshParts(); }
     if (embedded) embedded.onDraw();
+    else updateSaveButtons();
     saveView();
   }
 
@@ -1598,9 +1599,9 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     return importDoc(L, source);
   }
   /** Load a layout or project; keeps the opened folder only when it came from there. */
-  function importDoc(L, source, fromFolder = null) {
+  function importDoc(L, source, fromFolder = null, folderFiles = []) {
     try { ed.load(L); } catch (e) { flash(`${source}: ${e.message}`, true); return false; }
-    setFolder(fromFolder);
+    setFolder(fromFolder, folderFiles, fromFolder ? ed.exportText() : null);
     resetView();
     const n = ed.validate().length;
     flash(`Loaded ${source}${n ? ` · ${n} validation message${n > 1 ? 's' : ''}` : ''}.`);
@@ -1618,13 +1619,21 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   // ---- the heating_panel folder (Chrome/Edge: File System Access API)
   // A project is saved as panel.json plus drawings/<id>.json, the way the integration reads
   // it; a plain layout as layout.json. Other browsers download the same files instead.
-  let folder = null, folderDrawings = new Set();
+  let folder = null, folderDrawings = new Set(), folderSaved = null, buttonsAt = -1;
   const canFolder = typeof window.showDirectoryPicker === 'function';
   $('b-folder').hidden = !canFolder;
-  function setFolder(dir, drawings = []) {
-    folder = dir; folderDrawings = new Set(drawings);
+  function updateSaveButtons(force) {
+    if (!force && buttonsAt === ed.version) return;
+    buttonsAt = ed.version;
+    // Downloading or copying doesn't update the open folder.
+    $('b-save').classList.toggle('primary', !!folder && ed.exportText() !== folderSaved);
+    $('b-download').classList.toggle('primary', !folder && ed.unsaved);
+  }
+  function setFolder(dir, drawings = [], saved = null) {
+    folder = dir; folderDrawings = new Set(drawings); folderSaved = saved;
     $('b-save').hidden = !canFolder || !folder;
     $('b-save').title = folder ? `Save into the folder "${folder.name}"` : '';
+    updateSaveButtons(true);
     viewsKey = '';
   }
   async function fileIn(dir, name) {
@@ -1674,7 +1683,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     try { dir = await window.showDirectoryPicker({ id: 'heating-panel', mode: 'readwrite' }); } catch (e) { return; }
     try {
       const { L, files, name } = await readFolder(dir);
-      if (importDoc(L, `${dir.name}/${name}`, dir)) setFolder(dir, files);
+      importDoc(L, `${dir.name}/${name}`, dir, files);
     } catch (e) { flash(e.message || String(e), true); }
   };
   async function saveFolder() {
@@ -1687,6 +1696,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
         throw new Error(`"${folder.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
       }
       const current = ed.project ? await readJson(folder, 'panel.json').catch(() => undefined) : undefined;
+      const savedText = ed.exportText();
       const files = ed.files(current), drawings = files.filter((f) => f.dir === 'drawings');
       if (ed.project) {
         const sub = await folder.getDirectoryHandle('drawings', { create: true });
@@ -1696,7 +1706,9 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
         folderDrawings = ids;
       }
       for (const f of files) if (!f.dir) await writeText(folder, f.name, f.text);
-      exported();
+      folderSaved = savedText;
+      updateSaveButtons(true);
+      if (ed.exportText() === savedText) exported();
       flash(ed.project ? `Saved panel.json and ${folderDrawings.size} drawing${folderDrawings.size === 1 ? '' : 's'} to "${folder.name}"${exportNote()}. Reload the layout in the panel.`
         : `Saved layout.json to "${folder.name}"${exportNote()}. Reload the layout in the panel.`);
     } catch (e) { flash(`Could not save: ${e.message || e}`, true); }
@@ -1917,7 +1929,7 @@ ${save}
     const ok = store.set(LS_KEY, JSON.stringify(ed.doc)) && store.set(LS_EXPORTED, ed.unsaved ? '0' : '1') && store.set(LS_CURRENT, JSON.stringify({ tab: ed.tabId, drawing: ed.drawingId }));
     $('saved').textContent = ok ? 'Saved in this browser' : 'Not saved (storage unavailable)';
   }
-  function exported() { ed.markExported(); autosave(); }
+  function exported() { ed.markExported(); autosave(); updateSaveButtons(true); }
   if (embedded) {
     $('ha-tools').hidden = false;
     $('file-tools').hidden = $('export-tools').hidden = true;

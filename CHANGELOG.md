@@ -11,8 +11,13 @@ All notable changes to Heating Panel are documented here. The format is based on
   and animation speed from the pump. The designer explains each pipe's state. New drawings
   and the Heating demo use automatic flow; existing drawings stay manual until switched.
   Explicit pipe conditions still override automatic flow. Pipes that are not on a loop
-  with a pump keep their manual conditions, and valves without a signal are drawn in the
-  setting the flow assumes.
+  with a pump keep their manual conditions. Unsensed valves in pumped loops show their
+  assumed position without presenting it as a sensor reading.
+
+### Changed
+
+- Save is highlighted only when there are unsaved changes in either layout designer. Without an
+  opened folder, Download is the save action and follows the same rule.
 
 ## [0.12.0] - 2026-12-03
 
