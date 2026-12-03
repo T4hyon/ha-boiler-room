@@ -667,7 +667,7 @@ The standalone designer opens with the demo system (or with your last drawing, w
 keeps in the browser's local storage). *New*, *Demo*, *Open…*, *Paste…* and dropping a
 file ask first when the drawing has changes that you have not downloaded or copied yet.
 
-![Designer: ? Help in the toolbar; tab bar above the drawing (Home, Heating, Water, + Tab); grouped palette with search; the buffer tank selected, with − / + steppers, the Grid / 1 px switch, the sensorStyle list showing "badge (default)", the inputs it shares with the Home drawing and its ports](docs/designer.jpg)
+![Designer: ? Help in the toolbar; tab bar above the drawing (Home, Heating, Water, + Tab); grouped palette with search; the buffer tank selected, with the property tabs General, Connections, Values/Links and Style; Values/Links is open with the sensorStyle list showing "badge (default)", the sensor inputs, the inputs it shares with the Home drawing, and the sensor positions with the Grid / 1 px switch and − / + steppers](docs/designer.jpg)
 ![Designer test mode: pumps and valves switched on, pipes show flow; palette with Energy supplies and Water folded, Piping and Misc open](docs/designer-test.jpg)
 
 1. **Import (standalone)**: *Open folder…* (Chrome and Edge) opens the `heating_panel` folder
@@ -756,13 +756,20 @@ file ask first when the drawing has changes that you have not downloaded or copi
      move with it next time.
    - Pipes with an absolute route (`pts`) keep their points when parts move; edit them in
      the pipe's raw JSON.
-4. **Properties**: the side panel shows the fields of the selected part or pipe: id, label,
-   bindings (`$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`), tank sensors,
-   coils and heating rod, rotation, mirroring, pipe style overrides, and the raw JSON. With
-   nothing selected it shows layout-wide pipe style, drawing size, *Fit to content*, header,
-   chips and slot labels. Clear a pipe style field to inherit its default. In a list, the
-   entry the part uses when the property is not set is marked, e.g. *right (default)*;
-   choosing it removes the property from the layout file.
+4. **Properties**: in both designers, a selected part shows only the tabs it needs:
+   *General* (id, label, type, position, size, orientation, scale and raw JSON), *Connections*
+   (ports, connection sides, tank coils and heating rod), *Values/Links* (slots, readings,
+   display options and links to other drawings), and *Style* (such as colours, frames and
+   text formatting). Pipes have *General* for routing, flow settings and raw JSON, and
+   *Style* for corner and hop overrides. The editor remembers the last tab used for each
+   part type (and for pipes) while it is open. Use the left/right arrows to switch when a
+   property tab has focus.
+   Bindings are still written as `$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`;
+   actual entity assignments remain in panel setup. With nothing selected, the side panel
+   shows layout-wide pipe style, drawing size, *Fit to content*, header, chips and slot
+   labels. Clear a pipe style field to inherit its default. In a list, the entry the part
+   uses when the property is not set is marked, e.g. *right (default)*; choosing it removes
+   the property from the layout file.
    - Radiator and solar collector: *connect* puts both connections on the `same` side or
      on `opposite` sides, *side* puts the top connection left or right. Connected pipes
      follow.
@@ -868,7 +875,9 @@ docker compose -f dev/docker-compose.yml up -d # real HA at http://localhost:812
 
 To regression-test painted selection and port dragging in Chrome, open the built
 `dist/designer.html` or `dist/preview.html` in an isolated `chrome-devtools-axi` session
-and run `chrome-devtools-axi run < dev/designer-outline.axi.js`. It loads a test drawing.
+and run `chrome-devtools-axi run < dev/designer-outline.axi.js`. To check the properties
+panel (including tab memory, keyboard navigation and editable fields), run
+`chrome-devtools-axi run < dev/designer-properties.axi.js`. Both scripts load a test drawing.
 
 For a real-HA smoke test:
 

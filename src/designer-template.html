@@ -82,6 +82,9 @@ header .brand{font-size:16px;font-weight:600;margin-right:6px}
 .side{overflow:auto;border-left:1px solid var(--edge);background:var(--bar);display:flex;flex-direction:column;min-height:0}
 #props{padding:10px 12px}
 #props h3{margin:0 0 8px;font-size:15px;font-weight:600} #props h3 small{font-weight:400;color:var(--mut);margin-left:6px}
+.prop-tabs{display:flex;flex-wrap:wrap;gap:4px;padding-bottom:6px;margin-bottom:8px;border-bottom:1px solid var(--edge)}
+.prop-tabs button{flex:1 0 auto;padding:5px 7px;font-size:12px;min-height:32px}
+.prop-tabs button[aria-selected="true"]{border-color:var(--acc);color:var(--acc);background:rgba(3,169,244,.1)}
 .f{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:6px;margin:4px 0}
 .f label{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .f input[type=checkbox]{justify-self:start}
