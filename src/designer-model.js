@@ -1909,12 +1909,15 @@
     /**
      * Run a pipe from a port to a free point: it ends at a new junction there (snapped to the
      * grid unless snap is false), drawn as an open end (a pipe that goes on but is not
-     * connected). One undo step; returns the pipe index, or -1.
+     * connected). One undo step; returns the pipe index, or -1 (also when the point lands on
+     * the port itself).
      */
     connectToPoint(ref, point, { snap = true } = {}) {
-      if (!this.resolveRef(ref) || !Array.isArray(point) || point.length !== 2 || !point.every(isNum)) return -1;
-      const id = this.uniqueId('end');
+      const from = this.resolveRef(ref);
+      if (!from || !Array.isArray(point) || point.length !== 2 || !point.every(isNum)) return -1;
       const [x, y] = point.map((v) => (snap ? this.snap(v) : Math.round(v)));
+      if (samePoint([x, y], from.point)) return -1;
+      const id = this.uniqueId('end');
       return this.edit((d) => {
         d.components.push({ id, type: 'junction', x, y });
         const i = this.connect(ref, `${id}.port`);

@@ -106,6 +106,12 @@ test('designer: dropping a pipe in free space ends it open; reconnecting removes
   assert.ok(ed.reconnect(i, 'to', `${valve}.in`));
   assert.equal(ed.component(end.id), null, 'the open end goes with its pipe');
   assert.equal(ed.connectToPoint('nope.out', [0, 0]), -1);
+  // A drop that snaps back onto its own port adds nothing.
+  const at = ed.resolveRef(out).point, steps = ed.undoStack.length, count = ed.components.length;
+  assert.deepEqual([at[0] + 4, at[1] - 3].map((v) => ed.snap(v)), at);
+  assert.equal(ed.connectToPoint(out, [at[0] + 4, at[1] - 3]), -1);
+  assert.equal(ed.connectToPoint(out, [at[0] + 0.3, at[1] - 0.2], { snap: false }), -1);
+  assert.deepEqual([ed.components.length, ed.undoStack.length], [count, steps]);
   assert.equal(ed.connectToPoint(out, [Number.NaN, 0]), -1);
   ed.grid = 20;
   const j = ed.connectToPoint(`${valve}.out`, [513, 137], { snap: false });

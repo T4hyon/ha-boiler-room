@@ -788,7 +788,7 @@ aside[hidden]{display:none}
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
         const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
-        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;
