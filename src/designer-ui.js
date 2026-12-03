@@ -100,6 +100,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     renderViews();
     if (!gesture) { renderSide(); renderIssues(); refreshParts(); }
     if (embedded) embedded.onDraw();
+    else updateFolderSave();
     saveView();
   }
 
@@ -1483,14 +1484,14 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   function renderViews() {
     const list = ed.tabs(), n = clipboard ? clipboard.components.length : 0;
     const draft = ed.project && ed.currentTab == null ? ed.drawings().find((d) => d.id === ed.drawingId) : null;
-    const key = JSON.stringify([list, ed.currentTab, ed.drawingId, draft && draft.title, n, folder && folder.name]);
+    const key = JSON.stringify([list, ed.currentTab, ed.drawingId, draft && draft.title, n, folder?.dir.name]);
     if (key === viewsKey) return;
     viewsKey = key;
     $('vbar').innerHTML = list.map((t) => `<button class="vt ${t.id === ed.currentTab ? 'on' : ''}" data-tab="${esc(t.id)}" title="${esc(t.implicit ? 'The layout is one drawing. + Tab adds another tab.' : `Tab "${t.id}" shows drawing "${t.drawing}"${t.home ? ' · home tab' : ''}`)}">${t.home && ed.project ? '<span class="home" title="Home tab">⌂</span>' : ''}${esc(t.title)}</button>`).join('')
       + (draft ? `<button class="vt on draft" title="A draft: no tab shows this drawing">Draft: ${esc(draft.title)}</button>` : '')
       + '<button class="vadd" id="b-addtab" title="Add a tab with a drawing of its own. Inputs and entity assignments are shared by all tabs.">+ Tab</button><span class="vsp"></span>'
       + (n ? `<span class="vclip">${n} part${n > 1 ? 's' : ''} copied · Ctrl+V pastes</span>` : '')
-      + (folder ? `<span class="vclip" title="Save writes here">Folder: ${esc(folder.name)}</span>` : '');
+      + (folder ? `<span class="vclip" title="Save writes here">Folder: ${esc(folder.dir.name)}</span>` : '');
   }
   $('vbar').addEventListener('click', (ev) => {
     const t = ev.target.closest('[data-tab]');
@@ -1587,9 +1588,9 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     return importDoc(L, source);
   }
   /** Load a layout or project; keeps the opened folder only when it came from there. */
-  function importDoc(L, source, fromFolder = null) {
+  function importDoc(L, source, fromFolder = null, folderFiles = []) {
     try { ed.load(L); } catch (e) { flash(`${source}: ${e.message}`, true); return false; }
-    setFolder(fromFolder);
+    setFolder(fromFolder, folderFiles, fromFolder ? ed.exportText() : null);
     resetView();
     const n = ed.validate().length;
     flash(`Loaded ${source}${n ? ` · ${n} validation message${n > 1 ? 's' : ''}` : ''}.`);
@@ -1607,13 +1608,20 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
   // ---- the heating_panel folder (Chrome/Edge: File System Access API)
   // A project is saved as panel.json plus drawings/<id>.json, the way the integration reads
   // it; a plain layout as layout.json. Other browsers download the same files instead.
-  let folder = null, folderDrawings = new Set();
+  let folder = null;
   const canFolder = typeof window.showDirectoryPicker === 'function';
   $('b-folder').hidden = !canFolder;
-  function setFolder(dir, drawings = []) {
-    folder = dir; folderDrawings = new Set(drawings);
+  function updateFolderSave() {
+    if (!folder || folder.checkedVersion === ed.version) return;
+    folder.checkedVersion = ed.version;
+    // Downloading or copying doesn't update the open folder.
+    $('b-save').classList.toggle('primary', ed.exportText() !== folder.savedText);
+  }
+  function setFolder(dir, drawings = [], savedText = null) {
+    folder = dir ? { dir, drawings: new Set(drawings), savedText } : null;
     $('b-save').hidden = !canFolder || !folder;
-    $('b-save').title = folder ? `Save into the folder "${folder.name}"` : '';
+    $('b-save').title = dir ? `Save into the folder "${dir.name}"` : '';
+    updateFolderSave();
     viewsKey = '';
   }
   async function fileIn(dir, name) {
@@ -1629,12 +1637,6 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
     await w.write(text);
     await w.close();
-  }
-  /** True when the folder has a panel.json other than the demo, which the panel reads instead of layout.json. */
-  async function hasOwnProject(dir) {
-    const fh = await fileIn(dir, 'panel.json');
-    if (!fh) return false;
-    try { const p = JSON.parse(await (await fh.getFile()).text()); return !(isObj(p) && p.demo === true); } catch (e) { return true; }
   }
   /** Read a folder like the integration: panel.json with drawings/*.json, else (or instead of the demo) layout.json. */
   async function readFolder(dir) {
@@ -1663,32 +1665,44 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
     try { dir = await window.showDirectoryPicker({ id: 'heating-panel', mode: 'readwrite' }); } catch (e) { return; }
     try {
       const { L, files, name } = await readFolder(dir);
-      if (importDoc(L, `${dir.name}/${name}`, dir)) setFolder(dir, files);
+      importDoc(L, `${dir.name}/${name}`, dir, files);
     } catch (e) { flash(e.message || String(e), true); }
   };
   async function saveFolder() {
     if (!folder) {
       try { setFolder(await window.showDirectoryPicker({ id: 'heating-panel', mode: 'readwrite' })); } catch (e) { return; }
     }
+    const target = folder, { dir } = target;
+    if (target.saving) return;
+    target.saving = true;
     try {
-      if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write to the folder.');
-      if (!ed.project && await hasOwnProject(folder)) {
-        throw new Error(`"${folder.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
+      if ((await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write to the folder.');
+      const current = await readJson(dir, 'panel.json').catch(() => null);
+      if (target !== folder) return;
+      const project = ed.project;
+      // A non-demo panel.json (even if malformed) takes precedence over layout.json.
+      if (!project && current !== undefined && !(isObj(current) && current.demo === true)) {
+        throw new Error(`"${dir.name}" has a panel.json, and the panel reads it instead of layout.json. Add a tab (+ Tab) to save this layout as a project there, or use Open folder… to edit that project.`);
       }
-      const current = ed.project ? await readJson(folder, 'panel.json').catch(() => undefined) : undefined;
+      const savedText = ed.exportText();
       const files = ed.files(current), drawings = files.filter((f) => f.dir === 'drawings');
-      if (ed.project) {
-        const sub = await folder.getDirectoryHandle('drawings', { create: true });
+      if (project) {
+        const sub = await dir.getDirectoryHandle('drawings', { create: true });
         for (const f of drawings) await writeText(sub, f.name, f.text);
         const ids = new Set(drawings.map((f) => f.id));
-        for (const id of folderDrawings) if (!ids.has(id)) { try { await sub.removeEntry(`${id}.json`); } catch (e) { /* already gone */ } }
-        folderDrawings = ids;
+        for (const id of target.drawings) if (!ids.has(id)) { try { await sub.removeEntry(`${id}.json`); } catch (e) { /* already gone */ } }
+        target.drawings = ids;
       }
-      for (const f of files) if (!f.dir) await writeText(folder, f.name, f.text);
-      exported();
-      flash(ed.project ? `Saved panel.json and ${folderDrawings.size} drawing${folderDrawings.size === 1 ? '' : 's'} to "${folder.name}"${exportNote()}. Reload the layout in the panel.`
-        : `Saved layout.json to "${folder.name}"${exportNote()}. Reload the layout in the panel.`);
+      for (const f of files) if (!f.dir) await writeText(dir, f.name, f.text);
+      if (target !== folder) return;
+      target.savedText = savedText;
+      target.checkedVersion = null;
+      updateFolderSave();
+      if (ed.exportText() === savedText) exported();
+      flash(project ? `Saved panel.json and ${drawings.length} drawing${drawings.length === 1 ? '' : 's'} to "${dir.name}"${exportNote()}. Reload the layout in the panel.`
+        : `Saved layout.json to "${dir.name}"${exportNote()}. Reload the layout in the panel.`);
     } catch (e) { flash(`Could not save: ${e.message || e}`, true); }
+    finally { target.saving = false; }
   }
   $('b-save').onclick = saveFolder;
   $('b-demo').onclick = () => { if (confirmReplace()) importText(JSON.stringify(DEMO), 'the demo project'); };
