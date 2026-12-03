@@ -129,7 +129,7 @@
       case 'vessel': return { p: s('_pressure') };
       case 'gauge': return { label: 'Pressure', p: s('_pressure') };
       case 'tap': return { flow: s('_flow') };
-      case 'watersource': return { kind: 'mains' };
+      case 'watersource': return variant === 'well' ? { kind: 'well', outlets: 1 } : { kind: 'mains' };
       case 'meter': return { reading: s('_reading'), flow: s('_flow') };
       case 'filter': return {};
       case 'consumer': return { kind: 'toilet', active: s() };
@@ -344,12 +344,11 @@
   /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
-    const table = HC.ports[c.type];
+    const required = new Set(HC.requiredPorts(c.type, c.props));
     return HC.portNames(c).map((name) => {
       const r = HC.resolvePort(c, name);
       if (!r) return null;
-      const optional = typeof table === 'function' || table[name][3] === 'optional';
-      return { ref: `${c.id}.${name}`, name, point: r.point, dir: r.dir, optional, wire: isWirePort(c.type, name) };
+      return { ref: `${c.id}.${name}`, name, point: r.point, dir: r.dir, optional: !required.has(name), wire: isWirePort(c.type, name) };
     }).filter(Boolean);
   }
   const isWirePort = (type, name) => (WIRE_PORTS[type] || []).includes(name);
@@ -1659,8 +1658,9 @@
       const keys = Array.isArray(path) ? path : String(path).split('.');
       const [key] = keys;
       const vesselShape = c.type === 'vessel' && ['orientation', 'portSide'].includes(key);
+      const sourceShape = c.type === 'watersource' && (key === 'kind' || (key === 'outlets' && c.props?.kind === 'well'));
       const portShape = keys.length === 1 && c.type !== 'tank' && (
-        vesselShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'kind' && c.type === 'watersource') || (key === 'w' && c.type === 'gate')
+        vesselShape || sourceShape || ['dir', 'mirror', 'side', 'connect'].includes(key) || (key === 'w' && c.type === 'gate')
       );
       const sides = key === 'orientation' && vesselShape ? HC.vesselSides
         : key === 'dir' && (HC.isPositionValve(c.type) || ['valve2', 'valve3', 'mixer'].includes(c.type)) ? (p) => HC.motorSides(c.type, p) : null;
@@ -1890,12 +1890,16 @@
       return refs;
     }
 
-    /** Attached pipe indices, including old point-based routes that end on a port. */
     tankPipesForPorts(ports) {
-      const refs = new Set(ports.flatMap((ref) => {
+      return this.pipesForPortRefs(ports.flatMap((ref) => {
         const p = this.tankPort(ref);
         return p ? [...this.tankPortRefs(p)] : [ref];
       }));
+    }
+
+    /** Attached pipe indices, including old point-based routes that end on a port. */
+    pipesForPortRefs(ports) {
+      const refs = new Set(ports);
       const points = [...refs].map((r) => this.resolveRef(r)?.point).filter(Boolean);
       const indices = new Set();
       this.pipes.forEach((pipe, i) => {
@@ -1906,6 +1910,47 @@
         }
       });
       return indices;
+    }
+
+    wellOutletPipes(id, count) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource' || c.props?.kind !== 'well') return new Set();
+      return this.pipesForPortRefs(HC.portNames(c).slice(count).map((name) => `${id}.${name}`));
+    }
+
+    _dropWellOutletPipes(d, attached) {
+      if (!attached.size) return;
+      const open = this._openEnds();
+      d.pipes = d.pipes.filter((_, i) => !attached.has(i));
+      this._dropOpenEnds(d, open);
+    }
+
+    /** Later outlets can be removed without renaming any surviving ports. */
+    setWellOutletCount(id, count, { removePipes = false } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource' || c.props?.kind !== 'well' || !HC.validWellOutlets(count)) return false;
+      const attached = this.wellOutletPipes(id, count);
+      if (attached.size && !removePipes) return false;
+      this.edit((d) => {
+        this._dropWellOutletPipes(d, attached);
+        this.setProp(id, 'outlets', count);
+      });
+      return true;
+    }
+
+    setWaterSourceKind(id, kind, { removePipes = false } = {}) {
+      const c = this.component(id);
+      if (c?.type !== 'watersource') return false;
+      const attached = kind !== 'well' ? this.wellOutletPipes(id, 1) : new Set();
+      if (attached.size && !removePipes) return false;
+      this.edit((d) => {
+        this._dropWellOutletPipes(d, attached);
+        if (kind === 'well' && c.props?.kind !== 'well' && c.props?.outlets === undefined && c.props?.pumpOn === undefined) {
+          this.setProp(id, 'outlets', 1);
+        }
+        this.setProp(id, 'kind', kind);
+      });
+      return true;
     }
 
     /** The caller must explicitly allow removal of pipes along with the port. */

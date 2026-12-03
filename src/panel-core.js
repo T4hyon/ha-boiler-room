@@ -160,6 +160,9 @@
         if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
         if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
       }
+      if (c.type === 'watersource' && c.props?.kind === 'well' && c.props.outlets !== undefined && !HC.validWellOutlets(c.props.outlets)) {
+        warnings.push(`${at}: "outlets" must be a whole number from 1 to ${HC.MAX_WELL_OUTLETS}; using the single side outlet.`);
+      }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
         if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
@@ -172,7 +175,7 @@
     // reference, with the outward directions of the pipe ends attached so far.
     const ends = new Map();
     for (const c of components.values()) {
-      for (const name of HC.requiredPorts(c.type)) {
+      for (const name of HC.requiredPorts(c.type, c.props)) {
         const port = HC.resolvePort(c, name);
         if (port) ends.set(`${c.id}.${name}`, { c, name, point: port.point, count: 0, dirs: [] });
       }
@@ -338,8 +341,9 @@
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** Tank ports, corner radius, text symbol props and label placement are static, never bindings. */
-  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius')) || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+  /** Geometry, text symbol props and label placement are static, never bindings. */
+  const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
+    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */

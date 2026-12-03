@@ -118,7 +118,8 @@
     ] },
     { id: 'watersource', title: 'Water sources', states: [
       ['mains', 'House connection', () => HC.watersource({ p: 3.2, t: 12 })],
-      ['well', 'Well pump running', () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: true })],
+      ['well', 'Well with three outlets', () => HC.watersource({ kind: 'well', outlets: 3, level: 2.8 })],
+      ['well-legacy', 'Legacy well with built-in pump', () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: true })],
       ['cistern', 'Cistern – 68% full', () => HC.watersource({ kind: 'cistern', fill: 68 })],
     ] },
     { id: 'checkvalve', title: 'Non-return valve', states: [

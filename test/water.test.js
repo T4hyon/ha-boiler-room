@@ -12,7 +12,7 @@ const { HC, HeatingPanelLib: Lib, HPDesigner: D, HeatingSim } = globalThis;
 test('water source variants and rotated inline fittings keep their native port geometry with snap off', () => {
   const ed = new D.Editor(D.blankLayout());
   ed.grid = 1;
-  for (const [kind, y] of [['mains', 61], ['well', 23], ['cistern', 87]]) {
+  for (const [kind, y] of [['mains', 61], ['cistern', 87]]) {
     const c = ed.component(ed.addComponent(`watersource:${kind}`, 10, 20));
     assert.equal(c.type, 'watersource');
     assert.equal(c.props.kind, kind);
@@ -39,6 +39,76 @@ test('water source variants and rotated inline fittings keep their native port g
   assert.deepEqual(HC.resolvePort({ type: 'checkvalve', x: 0, y: 0, props: { mirror: true } }, 'in'), { point: [0, 40], dir: 'left' });
   assert.equal(HC.checkvalve({ mirror: true }), HC.checkvalve());
   assert.deepEqual(HC.resolvePort({ type: 'checkvalve', x: 0, y: 0, props: { dir: 'left' } }, 'in'), { point: [80, 40], dir: 'right' });
+});
+
+test('new wells have evenly spaced grid outlets matching the artwork and retain their level display', () => {
+  const ed = new D.Editor(D.blankLayout());
+  ed.grid = 20;
+  const id = ed.addComponent('watersource:well', 100, 160);
+  assert.deepEqual(ed.component(id).props, { kind: 'well', outlets: 1 });
+  assert.equal(ed.setWellOutletCount(id, 3), true);
+  const c = ed.component(id);
+  assert.deepEqual(ed.portsOf(c).map(({ name, point, dir }) => [name, point, dir]), [
+    ['out', [160, 160], 'up'], ['out2', [200, 160], 'up'], ['out3', [240, 160], 'up'],
+  ]);
+  const art = HC.watersource({ ...c.props, level: -2.8 });
+  for (const x of [60, 100, 140]) assert.match(art, new RegExp(`M${x} 30V0`));
+  assert.match(art, />-2\.8 m</);
+  assert.doesNotMatch(art, /scale\(\.48\)/);
+  for (const n of [0, 2.5, '2', HC.MAX_WELL_OUTLETS + 1]) assert.equal(ed.setWellOutletCount(id, n), false);
+  assert.equal(HC.resolvePort(c, 'out4'), null);
+  assert.deepEqual(Lib.prepareDrawing(ed.cur).warnings, [], 'unused cover outlets are allowed');
+  const invalid = { ...c, props: { kind: 'well', outlets: '$not_a_slot' } };
+  assert.match(Lib.prepareDrawing({ ...ed.cur, components: [invalid] }).warnings[0], /"outlets" must be a whole number/);
+  assert.equal(Lib.resolveProps(invalid, () => 2).outlets, '$not_a_slot');
+  assert.equal(Lib.deriveSlots({ components: [invalid] }).size, 0);
+});
+
+test('removing well outlets protects connected pipes and undo restores count and routes', () => {
+  const ed = new D.Editor(D.blankLayout());
+  ed.grid = 20;
+  const id = ed.addComponent('watersource:well', 100, 200);
+  ed.setWellOutletCount(id, 3);
+  const refs = ['out', 'out2', 'out3'].map((name) => `${id}.${name}`);
+  for (const ref of refs) assert.notEqual(ed.connectToPoint(ref, [ed.resolveRef(ref).point[0], 60]), -1);
+  const before = Lib.prepareDrawing(ed.cur);
+  assert.deepEqual(before.errors, []);
+  assert.deepEqual(before.pipes.map(({ pts }) => pts[0]), [[160, 200], [200, 200], [240, 200]]);
+  assert.equal(ed.setWellOutletCount(id, 2), false);
+  assert.equal(ed.pipes.length, 3);
+  assert.equal(ed.setWellOutletCount(id, 2, { removePipes: true }), true);
+  assert.deepEqual(ed.pipes.map(({ from }) => from), refs.slice(0, 2));
+  assert.equal(ed.resolveRef(refs[2]), null);
+  assert.deepEqual(Lib.prepareDrawing(ed.cur).errors, []);
+  ed.undo();
+  assert.deepEqual(Lib.prepareDrawing(ed.cur).pipes, before.pipes);
+  assert.equal(ed.setWaterSourceKind(id, 'cistern'), false);
+  assert.equal(ed.setWaterSourceKind(id, 'cistern', { removePipes: true }), true);
+  assert.deepEqual(ed.pipes.map(({ from }) => from), refs.slice(0, 1));
+});
+
+test('removing a well outlet also detects a point-based pipe ending there', () => {
+  const ed = new D.Editor({ ...D.blankLayout(), components: [
+    { id: 'well', type: 'watersource', x: 100, y: 120, props: { kind: 'well', outlets: 2 } },
+  ], pipes: [{ pts: [[200, 80], [200, 120]], kind: 'water' }] });
+  assert.equal(ed.setWellOutletCount('well', 1), false);
+  assert.equal(ed.setWellOutletCount('well', 1, { removePipes: true }), true);
+  assert.deepEqual(ed.pipes, []);
+  ed.undo();
+  assert.equal(ed.pipes.length, 1);
+});
+
+test('legacy wells keep their side outlet and render their resolved pump binding', () => {
+  const c = { id: 'legacy', type: 'watersource', x: 10, y: 20, props: { kind: 'well', pumpOn: '$well_pump' } };
+  assert.deepEqual(HC.portNames(c), ['out']);
+  assert.deepEqual(HC.resolvePort(c, 'out'), { point: [164, 43], dir: 'right' });
+  for (const on of [true, false]) {
+    const art = HC.watersource(Lib.resolveProps(c, () => on));
+    assert.match(art, /viewBox="0 0 154 124"/);
+    assert.match(art, /M77 92V23H154/);
+    assert.match(art, /scale\(\.48\)/);
+    assert.equal(/class="hc-flow"/.test(art), on);
+  }
 });
 
 test('sources draw an English default name that props.label replaces', () => {
