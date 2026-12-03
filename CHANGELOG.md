@@ -5,6 +5,12 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Water parts for the panel and both designers: a rotatable, mirrorable pressure reducer
+  (*Druckminderer*) with optional inlet and outlet pressure chips, and a compact drain
+  (*Abfluss*, *Kanal*) that animates when its connected discharge pipe flows.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added

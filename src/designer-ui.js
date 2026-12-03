@@ -134,9 +134,11 @@ window.HPDesignerUI = { mount(root, embedded) {
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
-    const { states, valveColors, media } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const pipeState = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const { states, valveColors } = pipeState;
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
-    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, openEnds: v.openEnds });
+    const renderProps = { ...pipeState, openEnds: v.openEnds };
+    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), renderProps);
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k], { color, on, sp, pv } = states[k];
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
@@ -1085,6 +1087,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
+        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }

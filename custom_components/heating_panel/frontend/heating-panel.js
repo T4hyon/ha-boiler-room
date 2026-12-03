@@ -433,6 +433,36 @@ ${status !== undefined ? `<circle cx="70" cy="10" r="5" fill="${xml(statusColor(
 ${text ? `<text data-outline x="${vertical ? lx : 40}" y="${vertical ? 44 : 90}" text-anchor="${vertical ? 'start' : 'middle'}" class="hc-txt" font-size="10" fill="${C.muted}">${text}</text>` : ''}`);
   }
 
+  // ---------- pressure reducer and drain ----------
+  const reducerFrame = ({ dir, mirror } = {}) => quarterTurn(dir, 80, 80, mirror === true);
+
+  function pressurereducer({ dir, mirror, pIn, pOut, active, media } = {}) {
+    const { transform } = reducerFrame({ dir, mirror });
+    const vertical = pumpTurns(dir) % 2 !== 0;
+    const chips = [['In', pIn], ['Out', pOut]].filter(([, p]) => p !== undefined);
+    const w = vertical && chips.length ? 155 : 80;
+    const h = vertical ? 80 : Math.max(80, 56 + 20 * chips.length);
+    const chipX = vertical ? 75 : 0, chipY = vertical ? 40 - 10 * chips.length : 57;
+    return svg(`0 0 ${w} ${h}`, `<g transform="${transform}">
+${waterStub('M0 40H26', !!active, mediumAt(media, 'in', WATER))}
+${waterStub('M54 40H80', !!active, mediumAt(media, 'out', WATER))}
+${sleeve(12, 40)}${sleeve(68, 40)}
+<path data-outline="body" d="M22 30H58V50H22Z M27 30V23Q27 18 32 18H48Q53 18 53 23V30Z" fill="#495361" ${VSTROKE}/>
+<path data-outline d="M40 11V18M34 11H46" fill="none" ${VSTROKE}/>
+<path d="M31 39H49M44 34L49 39L44 44" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>${chips.map(([side, p], i) => waterChip(chipX, chipY + 20 * i, 80,
+    `${side} · ${num(p) ? `${fpv(p)} ${pUnit()}` : '–'}`, num(p) ? C.ink : C.muted)).join('')}`);
+  }
+
+  function drain({ active, media } = {}) {
+    const color = mediumAt(media, 'in', WATER);
+    return svg('0 0 80 64', `
+<path data-outline="body" d="M13 21H67L48 42V53H32V42Z" fill="#35404c" ${VSTROKE}/>
+<path d="M19 24H61L44 41H36Z" fill="#151b23"/>
+${waterStub('M40 0V47', !!active, color)}
+<path data-outline d="M12 21H68M27 56H53M33 61H47" fill="none" stroke="#8896a7" stroke-width="2" stroke-linecap="round"/>`);
+  }
+
   // ---------- water consumers ----------
   const CONSUMER_KINDS = ['toilet', 'dishwasher', 'washer', 'shower', 'bathtub', 'basin', 'garden'];
   const CONSUMER_LABELS = { toilet: 'Toilet', dishwasher: 'Dishwasher', washer: 'Washing machine', shower: 'Shower', bathtub: 'Bathtub', basin: 'Washbasin', garden: 'Garden tap' };
@@ -1536,6 +1566,8 @@ ${rowSvg}`);
     meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
     watersource: { out: [154, 61, 'right'] },
     filter: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    pressurereducer: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    drain: { in: [40, 0, 'up'] },
     consumer: { in: [0, 60, 'left'], hot: [0, 80, 'left', 'optional'] },
     tank: tankPort,
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
@@ -1617,6 +1649,12 @@ ${rowSvg}`);
       dir = orientation.direction(dir);
     } else if (type === 'vessel') {
       const frame = vesselFrame(p);
+      [px, py] = frame.point(px, py);
+      dir = frame.direction(dir);
+    } else if (type === 'pressurereducer') {
+      if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
+      if (p.mirror != null && typeof p.mirror !== 'boolean') return null;
+      const frame = reducerFrame(p);
       [px, py] = frame.point(px, py);
       dir = frame.direction(dir);
     } else if (['checkvalve', 'meter', 'filter'].includes(type)) {
@@ -1897,7 +1935,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
@@ -1921,7 +1959,7 @@ ${rowSvg}`);
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile', 'text'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'drain', 'consumer', 'gate', 'tile', 'text'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -2227,20 +2265,23 @@ ${rowSvg}`);
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
   /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
-  const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  const MEDIA_TYPES = ['consumer', 'hx', 'tap', 'pressurereducer', 'drain'];
   /**
    * Add the render-only props that come from the drawing rather than from bindings: fitted
    * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
-   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * stub colours and flow of attached pipes (media and flowingPorts, from pipeStates) and the
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, openEnds } = {}) {
+  function drawProps(c, p, { media, flowingPorts, openEnds } = {}) {
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
+    if (c.type === 'drain' || c.type === 'pressurereducer') {
+      p.active = !!(flowingPorts?.has(`${c.id}.in`) || (c.type === 'pressurereducer' && flowingPorts?.has(`${c.id}.out`)));
+    }
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
@@ -2281,7 +2322,8 @@ ${rowSvg}`);
    * Valves only gate demand that a pipe in the run already signals; they never start flow.
    * Stop at other parts (especially tees); this is not pump or full circuit inference.
    * Also returns valveColors (valve id -> colour of its medium) and media (component id ->
-   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES). */
+   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES), and
+   * flowingPorts (refs attached to an active fluid pipe after valve gating). */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
     const incident = new Map(), valveColors = new Map(), media = new Map();
     const states = pipes.map(({ p }) => {
@@ -2333,7 +2375,12 @@ ${rowSvg}`);
         pipe.sp *= opening / 100;
       }
     }
-    return { states, valveColors, media };
+    const flowingPorts = new Set();
+    pipes.forEach(({ p }, i) => {
+      if (!states[i].on || p.kind === 'wire' || p.pts !== undefined) return;
+      for (const ref of [p.from, p.to]) if (typeof ref === 'string') flowingPorts.add(ref);
+    });
+    return { states, valveColors, media, flowingPorts };
   }
 
   // ---------------------------------------------------------------- units
@@ -2441,6 +2488,7 @@ ${rowSvg}`);
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
     consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
     filter: { status: 'any' },
+    pressurereducer: { pIn: 'pressure', pOut: 'pressure' },
   };
 
   /**
@@ -2484,7 +2532,7 @@ ${rowSvg}`);
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'pressurereducer', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
@@ -3164,10 +3212,11 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors, media } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const pipeState = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const { states, valveColors } = pipeState;
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
-      const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, openEnds });
+      const renderProps = { ...pipeState, openEnds: this._cur?.openEnds };
+      for (const { c, p } of comps) drawProps(c, p, renderProps);
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);

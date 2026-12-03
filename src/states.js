@@ -133,6 +133,15 @@
       ['error', 'Read error', () => HC.meter({ reading: 128.437, quality: 'error' })],
       ['none', 'Unavailable', () => HC.meter()],
     ] },
+    { id: 'pressurereducer', title: 'Pressure reducer', states: [
+      ['bare', 'Without pressure readouts', () => HC.pressurereducer()],
+      ['pressures', 'Inlet and outlet pressure', () => HC.pressurereducer({ pIn: 5.2, pOut: 3, active: true })],
+      ['vertical', 'Vertical, inlet reading unavailable', () => HC.pressurereducer({ dir: 'down', pIn: null, pOut: 3 })],
+    ]},
+    { id: 'drain', title: 'Drain / sewer', states: [
+      ['idle', 'Idle', () => HC.drain()],
+      ['active', 'Water flowing into the drain', () => HC.drain({ active: true })],
+    ]},
     { id: 'filter', title: 'Water filter', states: [
       ['idle', 'Idle', () => HC.filter({ label: 'Backwash filter' })],
       ['active', 'Water flowing', () => HC.filter({ active: true, label: 'Backwash filter' })],

@@ -101,13 +101,13 @@
   {
    "id": "tee_cold_feed",
    "type": "junction",
-   "x": 840,
+   "x": 920,
    "y": 230
   },
   {
    "id": "gate_fws",
    "type": "gate",
-   "x": 755,
+   "x": 835,
    "y": 20,
    "more": "fw_cold",
    "props": {
@@ -138,6 +138,15 @@
       }
      ]
     }
+   }
+  },
+  {
+   "id": "water_reducer",
+   "type": "pressurereducer",
+   "x": 820,
+   "y": 190,
+   "props": {
+    "pOut": 3
    }
   },
   {
@@ -400,6 +409,23 @@
   },
   {
    "from": "water_filter.out",
+   "to": "water_reducer.in",
+   "kind": "water",
+   "active": {
+    "any": [
+     {
+      "$": "water_mains_flow",
+      "gt": 0
+     },
+     {
+      "$": "water_well_flow",
+      "gt": 0
+     }
+    ]
+   }
+  },
+  {
+   "from": "water_reducer.out",
    "to": "tee_cold_feed.port",
    "kind": "water",
    "active": {
