@@ -1099,7 +1099,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius',
-        pumpOn: 'Legacy built-in pump', pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase' };
+        pumpOn: 'Legacy built-in pump', pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase',
+        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
         : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;

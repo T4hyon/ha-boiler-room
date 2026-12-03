@@ -7,6 +7,9 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ### Added
 
+- Water parts for the panel and both designers: a rotatable pressure reducer
+  (*Druckminderer*) with optional inlet and outlet pressure chips, and a compact drain
+  (*Abfluss*, *Kanal*) that animates when its connected discharge pipe flows.
 - Pellet boilers (Pelletkessel) and wood gasification boilers (Holzvergaser) in the panel
   and both designers. Pellet models show a hopper and auger with optional pellet level;
   wood gasifiers show a fill door and firebox with optional flue temperature and burn phase.

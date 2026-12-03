@@ -278,7 +278,7 @@ test('the shipped demo has every port and bend on the default grid, without extr
   // Route points and straight runs, including the two new heating pipes from splitting
   // the buffer and radiator runs around their valves, and the well's cover outlet rising
   // to its separate pump.
-  const shapes = { home: [0, 0], heating: [106, 13], water: [70, 26] };
+  const shapes = { home: [0, 0], heating: [106, 13], water: [72, 27] };
   for (const tab of demo.tabs.map((t) => t.id)) {
     const ed = new D.Editor(JSON.parse(JSON.stringify(demo)), { tab });
     assert.equal(ed.grid, 10);

@@ -39,6 +39,7 @@
     valve: 'Valve', 'valve:ball': 'Ball valve', 'valve:globe': 'Globe valve',
     'valve:diaphragm': 'Diaphragm valve', 'valve:control': 'Control valve', anglevalve: 'Angle valve',
     checkvalve: 'Check valve', meter: 'Water meter', filter: 'Water filter',
+    pressurereducer: 'Pressure reducer', drain: 'Drain / sewer',
     consumer: 'Water consumer', 'consumer:toilet': 'Toilet', 'consumer:dishwasher': 'Dishwasher', 'consumer:washer': 'Washing machine',
     'consumer:shower': 'Shower', 'consumer:bathtub': 'Bathtub', 'consumer:basin': 'Washbasin / sink', 'consumer:garden': 'Garden tap',
     gate: 'Gate (pipe to another tab)', tile: 'Tile (tab summary)',
@@ -56,7 +57,7 @@
    */
   const PALETTE_GROUPS = [
     { id: 'energy', title: 'Energy supplies', types: ['boiler', 'boiler:pellet', 'boiler:wood gasification', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
-    { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
+    { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'pressurereducer', 'meter', 'checkvalve', 'drain',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'piping', title: 'Piping', types: ['junction', 'pump', 'valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`),
       'anglevalve', 'checkvalve', 'gauge'] },
@@ -74,6 +75,8 @@
     'watersource:mains': 'municipal utility netz mains', 'watersource:well': 'borehole groundwater brunnen',
     'watersource:cistern': 'rainwater tank zisterne', checkvalve: 'non-return backflow one-way rueckschlagventil ruckschlagventil', meter: 'consumption volume register odometer camera',
     filter: 'strainer backwash wasserfilter rückspülfilter',
+    pressurereducer: 'pressure reducing valve druckminderer druckreduzierventil',
+    drain: 'wastewater abfluss kanal abwasser',
     'consumer:toilet': 'wc toilette loo flush consumer', 'consumer:dishwasher': 'geschirrspüler spülmaschine appliance consumer',
     'consumer:washer': 'waschmaschine laundry appliance consumer', 'consumer:shower': 'dusche bathroom consumer',
     'consumer:bathtub': 'badewanne bath bathroom consumer', 'consumer:basin': 'waschbecken spüle sink washbasin bathroom kitchen consumer',
@@ -135,7 +138,7 @@
       case 'tap': return { flow: s('_flow') };
       case 'watersource': return variant === 'well' ? { kind: 'well', outlets: 1 } : { kind: 'mains' };
       case 'meter': return { reading: s('_reading'), flow: s('_flow') };
-      case 'filter': return {};
+      case 'filter': case 'pressurereducer': case 'drain': return {};
       case 'consumer': return { kind: 'toilet', active: s() };
       case 'badge': return { t: s() };
       case 'housing': return { w: 240, h: 160, label: 'Housing' };
@@ -174,6 +177,8 @@
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
+    pressurereducer: [DIR_FIELD, ['pIn', 'bind'], ['pOut', 'bind']],
+    drain: [],
     consumer: [['kind', 'enum', HC.CONSUMER_KINDS], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'],
       ['flow', 'bind'], ['today', 'bind'], ['month', 'bind']],
     tank: [['label', 'text'], ['sub', 'text'], ['w', 'num'], ['h', 'num'], ['cornerRadius', 'num'], ['sensorStyle', 'enum', ['badge', 'side', 'none']],
@@ -273,7 +278,7 @@
   const HEATER_FIELDS = [['power', 'bind'], ['on', 'bind'], ['maxPower', 'num'], ['side', 'enum', ['left', 'right']], ['y', 'num']];
 
   const WIRE_PORTS = { heatpump: ['power'], pv: ['out', 'aux'], regulator: ['left', 'right'], tank: ['heater'] };
-  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'consumer', 'gate'].includes(c.type);
+  const canRotate = (c) => !!c && ['pump', 'valve2', 'valve3', 'mixer', 'valve', 'anglevalve', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'consumer', 'gate'].includes(c.type);
   const canMirror = (c) => !!c && ['hx', 'tap', 'boiler', 'valve3', 'mixer'].includes(c.type);
 
   // ------------------------------------------------------------------ geometry

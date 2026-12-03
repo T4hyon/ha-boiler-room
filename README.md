@@ -362,6 +362,8 @@ PV panel and tank are drawn to the fitted endpoints, so they meet the pipes exac
 | `meter` | `in`, `out`, rotated by `props.dir`; register stays upright |
 | `watersource` | `out` on the right for mains, cisterns and legacy wells; wells with `props.outlets` use `out`, `out2`, … on the cover |
 | `filter` | `in`, `out`, rotated by `props.dir` |
+| `pressurereducer` | `in` (left), `out` (right). `props.dir` rotates it vertically or mirrors it for `left` so the bonnet stays on top |
+| `drain` | `in` (at the top, faces up) |
 | `consumer` | `in` (cold water); shower, bathtub and washbasin also have an optional `hot` inlet 20 units below (or, with inlets on top or bottom, right of) `in`. `props.dir` is the direction the water flows in: `right` (default) puts the inlets on the left, `down` on top, `left` on the right, `up` at the bottom; the symbol stays upright. Ports sit on multiples of 20 units |
 | `boiler` | `flow`, `return`, on the side set by `props.side` (right by default) |
 | `heatpump` | `flow`, `return`, `power` (wire, optional) |
@@ -486,7 +488,8 @@ dash with no fill. The optional `label` can still show the vessel's rated volume
 ### Domestic water supply and metering
 
 In the designer, open **Water** for the three source presets, the check valve,
-water filter, water meter and the water consumers. A pipe's `kind` sets what it carries:
+water filter, pressure reducer (*Druckminderer*), water meter, drain/sewer (*Abfluss*,
+*Kanal*) and the water consumers. A pipe's `kind` sets what it carries:
 
 | `kind` | Pipe | Colour |
 |---|---|---|
@@ -509,6 +512,8 @@ pipe in that pipe's colour; with a heating pipe they keep their own colours.
 | `checkvalve` | Arrow points from `in` to `out`. Use a separate ball valve or zone valve for shut-off. |
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 | `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
+| `pressurereducer` | Inline pressure reducer. Optional `pOut` is a fixed setting in bar (e.g. `3`) or a pressure sensor slot. Optional `pIn` is an inlet pressure slot. Configured values appear as **In** and **Out** chips in the panel's pressure unit, with a dash if the sensor is unavailable. This is a display only; it does not set or simulate the pressure. It animates while a pipe at `in` or `out` flows, without an `active` binding of its own. |
+| `drain` | Compact funnel at the end of a discharge pipe, e.g. from a valve's `out` (a drain cock, or a valve standing in for a relief valve) or from a junction. Connect the pipe to `in`. The drain animates when that pipe flows; it needs no binding of its own. |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
 
 A consumer animates while it runs and shows *Running*, or *Idle* when its `active` or `flow`
@@ -575,7 +580,8 @@ non-return valve after the meter, on the mains branch upstream of the join, keep
 water from flowing back into the mains. Try it in the preview: close the
 mains shut-off before opening the well shut-off. The demo's *Water* tab shows a cold tap and the
 DHW cold feed (a gate leads on to the fresh-water station in the *Heating* tab), but the upstream meter cannot separate hot-water use from other mains draw.
-Behind a backwash filter it also feeds one of each water consumer. They follow simulated
+Behind a backwash filter and a pressure reducer showing a fixed 3 bar setting, the line
+feeds one of each water consumer. They follow simulated
 daily cycles: a shower at 07:00 and 21:30, the washing machine at 10:00 and 17:00 (bound by
 its power, with its intake flow and today's water), the dishwasher at 13:00 and 20:00 (bound
 by its power and intake flow), the garden tap at 18:00, the bathtub at 19:00, and random
@@ -694,8 +700,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Add parts from the palette: click one, or drag it onto the drawing. The palette has
      four sections: *Energy supplies* (oil/gas boiler, pellet boiler, wood gasification boiler,
      heat pump, solar collector, PV panel, PV heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
-     heating circuit, tap), *Water* (house connection, well, cistern, water filter, water
-     meter, check valve, toilet, dishwasher, washing machine, shower, bathtub, washbasin /
+     heating circuit, tap), *Water* (house connection, well, cistern, water filter, pressure reducer,
+     water meter, check valve, drain, toilet, dishwasher, washing machine, shower, bathtub, washbasin /
      sink, garden tap), *Piping* (junction, pump, 3-way, mixing, zone, ball, globe,
      diaphragm, control, angle and check valve, pressure gauge) and *Misc* (housing,
      text, temperature badge, gate, tile). The check valve is listed under *Water* and *Piping*.
@@ -819,8 +825,8 @@ file ask first when the drawing has changes that you have not downloaded or copi
    opens a window with each file to copy.
 
 Shortcuts: <kbd>Delete</kbd> delete, <kbd>R</kbd> rotate (pump, zone, 3-way, mixing, ball,
-globe, diaphragm, control, angle and check valves, water filter, water meter, water
-consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves),
+globe, diaphragm, control, angle and check valves, water filter, pressure reducer, water meter,
+water consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves),
 <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
 redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on

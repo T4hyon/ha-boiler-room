@@ -15,7 +15,7 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---------------------------------------------------------------- layout schema
-  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'consumer', 'gate', 'tile', 'text'];
+  const TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'tank', 'collector', 'radiator', 'boiler', 'heatpump', 'pv', 'badge', 'vessel', 'gauge', 'hx', 'regulator', 'housing', 'tap', 'junction', 'watersource', 'checkvalve', 'meter', 'filter', 'pressurereducer', 'drain', 'consumer', 'gate', 'tile', 'text'];
   /** Component types that open another tab (their props.tab). */
   const LINK_TYPES = ['gate', 'tile'];
   const isPoint = (p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]);
@@ -324,7 +324,7 @@
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
   /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
-  const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  const MEDIA_TYPES = ['consumer', 'hx', 'tap', 'pressurereducer', 'drain'];
   /** Symbols whose port stubs animate with the attached pipe (render-only prop livePorts). */
   const LIVE_PORT_TYPES = ['watersource'];
   /**
@@ -341,7 +341,11 @@
       p.anchorScale = c.scale;
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
-    if (LIVE_PORT_TYPES.includes(c.type) && livePorts && livePorts.has(c.id)) p.livePorts = [...livePorts.get(c.id)];
+    const live = livePorts?.get(c.id);
+    if (LIVE_PORT_TYPES.includes(c.type) && live) p.livePorts = [...live];
+    if (c.type === 'drain' || c.type === 'pressurereducer') {
+      p.active = !!(live?.has('in') || (c.type === 'pressurereducer' && live?.has('out')));
+    }
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
@@ -436,7 +440,7 @@
         pipe.sp *= opening / 100;
       }
     }
-    const livePorts = HC.pipeRefs(pipes.filter(({ p }, i) => p.kind !== 'wire' && states[i].on === true).map(({ p }) => p));
+    const livePorts = HC.pipeRefs(pipes.filter(({ p }, i) => p.kind !== 'wire' && p.pts === undefined && states[i].on === true).map(({ p }) => p));
     return { states, valveColors, media, livePorts };
   }
 
@@ -546,6 +550,7 @@
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
     consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
     filter: { status: 'any' },
+    pressurereducer: { pIn: 'pressure', pOut: 'pressure' },
   };
 
   /**
@@ -589,7 +594,7 @@
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'pressurereducer', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);

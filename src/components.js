@@ -449,6 +449,34 @@ ${status !== undefined ? `<circle cx="70" cy="10" r="5" fill="${xml(statusColor(
 ${text ? `<text data-outline x="${vertical ? lx : 40}" y="${vertical ? 44 : 90}" text-anchor="${vertical ? 'start' : 'middle'}" class="hc-txt" font-size="10" fill="${C.muted}">${text}</text>` : ''}`);
   }
 
+  // ---------- pressure reducer and drain ----------
+  function pressurereducer({ dir, pIn, pOut, active, media } = {}) {
+    const { transform } = valveOrientation(false, dir);
+    const vertical = pumpTurns(dir) % 2 !== 0;
+    const chips = [['In', pIn], ['Out', pOut]].filter(([, p]) => p !== undefined);
+    const w = vertical && chips.length ? 155 : 80;
+    const h = vertical ? 80 : Math.max(80, 56 + 20 * chips.length);
+    const chipX = vertical ? 75 : 0, chipY = vertical ? 40 - 10 * chips.length : 57;
+    return svg(`0 0 ${w} ${h}`, `<g transform="${transform}">
+${waterStub('M0 40H26', !!active, mediumAt(media, 'in', WATER))}
+${waterStub('M54 40H80', !!active, mediumAt(media, 'out', WATER))}
+${sleeve(12, 40)}${sleeve(68, 40)}
+<path data-outline="body" d="M22 30H58V50H22Z M27 30V23Q27 18 32 18H48Q53 18 53 23V30Z" fill="#495361" ${VSTROKE}/>
+<path data-outline d="M40 11V18M34 11H46" fill="none" ${VSTROKE}/>
+<path d="M31 39H49M44 34L49 39L44 44" fill="none" stroke="${WATER}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>${chips.map(([side, p], i) => waterChip(chipX, chipY + 20 * i, 80,
+    `${side} · ${num(p) ? `${fpv(p)} ${pUnit()}` : '–'}`, num(p) ? C.ink : C.muted)).join('')}`);
+  }
+
+  function drain({ active, media } = {}) {
+    const color = mediumAt(media, 'in', WATER);
+    return svg('0 0 80 64', `
+<path data-outline="body" d="M13 21H67L48 42V53H32V42Z" fill="#35404c" ${VSTROKE}/>
+<path d="M19 24H61L44 41H36Z" fill="#151b23"/>
+${waterStub('M40 0V47', !!active, color)}
+<path data-outline d="M12 21H68M27 56H53M33 61H47" fill="none" stroke="#8896a7" stroke-width="2" stroke-linecap="round"/>`);
+  }
+
   // ---------- water consumers ----------
   const CONSUMER_KINDS = ['toilet', 'dishwasher', 'washer', 'shower', 'bathtub', 'basin', 'garden'];
   const CONSUMER_LABELS = { toilet: 'Toilet', dishwasher: 'Dishwasher', washer: 'Washing machine', shower: 'Shower', bathtub: 'Bathtub', basin: 'Washbasin', garden: 'Garden tap' };
@@ -1591,6 +1619,8 @@ ${rowSvg}`);
     meter: { in: [0, 58, 'left'], out: [190, 58, 'right'] },
     watersource: { out: [154, 61, 'right'] },
     filter: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    pressurereducer: { in: [0, 40, 'left'], out: [80, 40, 'right'] },
+    drain: { in: [40, 0, 'up'] },
     consumer: { in: [0, 60, 'left'], hot: [0, 80, 'left', 'optional'] },
     tank: tankPort,
     radiator: { in: [0, 36, 'left'], out: [180, 86, 'right'] },
@@ -1664,7 +1694,7 @@ ${rowSvg}`);
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       if (name === 'hot' && !HOT_KINDS.includes(p.kind)) return null;
       [px, py, dir] = consumerFrame(p.dir || 'right').ports[name];
-    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || isPositionValve(type)) {
+    } else if (type === 'valve3' || type === 'mixer' || type === 'valve2' || type === 'pressurereducer' || isPositionValve(type)) {
       if (p.dir != null && !DIRECTIONS.includes(p.dir)) return null;
       const threeWay = type === 'valve3' || type === 'mixer';
       if (threeWay && p.mirror != null && typeof p.mirror !== 'boolean') return null;
@@ -1955,7 +1985,7 @@ ${rowSvg}`);
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
     MAX_WELL_OUTLETS, validWellOutlets,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
