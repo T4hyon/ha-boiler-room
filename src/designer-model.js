@@ -32,6 +32,7 @@
   const TITLES = {
     pump: 'Pump', valve3: '3-way valve', mixer: 'Mixing valve', valve2: 'Zone valve', tank: 'Storage tank (buffer / DHW)',
     hx: 'Plate heat exchanger', collector: 'Solar collector', radiator: 'Radiator / heating circuit', boiler: 'Boiler (oil/gas)',
+    'boiler:pellet': 'Pellet boiler', 'boiler:wood gasification': 'Wood gasification boiler',
     heatpump: 'Heat pump', pv: 'PV panel', regulator: 'PV heater controller', vessel: 'Expansion vessel',
     gauge: 'Pressure gauge', tap: 'Tap', badge: 'Temperature badge', junction: 'Junction (tee)', housing: 'Housing', text: 'Text',
     watersource: 'Water source', 'watersource:mains': 'House connection', 'watersource:well': 'Well', 'watersource:cistern': 'Cistern',
@@ -43,6 +44,7 @@
     gate: 'Gate (pipe to another tab)', tile: 'Tile (tab summary)',
   };
   const SUBTITLES = {
+    'boiler:pellet': 'Pelletkessel', 'boiler:wood gasification': 'Holzvergaser',
     'valve:ball': 'Kugelhahn', 'valve:globe': 'Durchgangsventil · Kegelventil',
     'valve:diaphragm': 'Membranventil', 'valve:control': 'Regelventil',
     anglevalve: 'Eckventil', checkvalve: 'Rückschlagventil',
@@ -53,7 +55,7 @@
    * gauges) and misc (housing, text, badges, tab links). The check valve is in water and piping.
    */
   const PALETTE_GROUPS = [
-    { id: 'energy', title: 'Energy supplies', types: ['boiler', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
+    { id: 'energy', title: 'Energy supplies', types: ['boiler', 'boiler:pellet', 'boiler:wood gasification', 'heatpump', 'collector', 'pv', 'regulator', 'tank', 'vessel', 'hx', 'radiator', 'tap'] },
     { id: 'water', title: 'Water', types: ['watersource:mains', 'watersource:well', 'watersource:cistern', 'filter', 'meter', 'checkvalve',
       'consumer:toilet', 'consumer:dishwasher', 'consumer:washer', 'consumer:shower', 'consumer:bathtub', 'consumer:basin', 'consumer:garden'] },
     { id: 'piping', title: 'Piping', types: ['junction', 'pump', 'valve3', 'mixer', 'valve2', ...HC.VALVE_TYPES.map((type) => `valve:${type}`),
@@ -63,7 +65,9 @@
   const PALETTE = [...new Set(PALETTE_GROUPS.flatMap((g) => g.types))];
   // Extra words the palette search finds a part by.
   const KEYWORDS = {
-    boiler: 'burner furnace', heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
+    boiler: 'burner furnace', 'boiler:pellet': 'pellets heater pelletsheizung pelletheizung',
+    'boiler:wood gasification': 'wood log furnace holzvergaserkessel scheitholzkessel stückholzkessel holzheizung',
+    heatpump: 'hp', collector: 'solar thermal', pv: 'photovoltaic solar', regulator: 'heating rod',
     tank: 'boiler cylinder hot water', vessel: 'expansion pressure', pump: 'circulator', valve3: 'diverter diverting',
     mixer: 'mixer', valve2: 'shut-off', hx: 'fresh water station', radiator: 'floor', tap: 'hot water dhw',
     badge: 'sensor', gauge: 'manometer', junction: 'tee branch', housing: 'frame group', text: 'label note caption title comment annotation',
@@ -122,7 +126,7 @@
       case 'hx': return { label: 'Heat exchanger', primary: s('_primary'), secondary: s('_secondary') };
       case 'collector': return { tTop: s('_top'), tBot: s('_bottom') };
       case 'radiator': return { tIn: s('_in'), tOut: s('_out') };
-      case 'boiler': return { on: s(), tFlow: s('_flow'), side: 'right', fuel: 'oil' };
+      case 'boiler': return { on: s(), tFlow: s('_flow'), side: 'right', fuel: HC.BOILER_FUELS.includes(variant) ? variant : 'oil' };
       case 'heatpump': return { mode: { $: id, map: { true: 'heat', false: 'off' } }, tFlow: s('_flow'), tRet: s('_return') };
       case 'pv': return { power: s('_power') };
       case 'regulator': return { power: s('_power') };
@@ -145,7 +149,7 @@
   /**
    * Properties panel schema per type. Field kinds: bind ("$slot" or a binding expression),
    * text, multiline (text with line breaks), num, bool (def = value when the prop is absent),
-   * enum (opts, optionally computed; a computed enum can return null to hide a field; the
+   * enum (opts, optionally computed; a computed field spec can return null to hide a field; the
    * first option is what the symbol draws when the prop is absent, except tank sensorStyle
    * on legacy temps tanks: see defaultSensorStyle),
    * color ({ def: colour shown when the prop is absent, none: "none" allowed }).
@@ -178,8 +182,10 @@
       ['tSin', 'bind'], ['tSout', 'bind'], ['speedP', 'bind'], ['speedS', 'bind']],
     collector: [['connect', 'enum', ['same', 'opposite']], ['side', 'enum', ['right', 'left']], ['tTop', 'bind'], ['tBot', 'bind'], ['flow', 'bind'], ['sun', 'bind']],
     radiator: [['connect', 'enum', ['opposite', 'same']], ['side', 'enum', ['left', 'right']], ['tIn', 'bind'], ['tOut', 'bind'], ['flow', 'bind']],
-    boiler: [['label', 'text'], ['fuel', 'enum', ['oil', 'gas']], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
-      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind']],
+    boiler: [['label', 'text'], ['fuel', 'enum', HC.BOILER_FUELS], ['side', 'enum', ['right', 'left']], ['on', 'bind'], ['fault', 'bind'],
+      ['flow', 'bind'], ['speed', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'],
+      ['pelletLevel', 'bind', ({ props }) => props.fuel === 'pellet' || props.pelletLevel !== undefined ? undefined : null],
+      ...['tFlue', 'burnPhase'].map((key) => [key, 'bind', ({ props }) => props.fuel === 'wood gasification' || props[key] !== undefined ? undefined : null])],
     heatpump: [['mode', 'bind'], ['cop', 'bind'], ['tFlow', 'bind'], ['tRet', 'bind'], ['tOut', 'bind']],
     pv: [['power', 'bind'], ['sun', 'bind'], ['peak', 'num']],
     regulator: [['label', 'text'], ['power', 'bind'], ['maxPower', 'num']],
@@ -2185,7 +2191,7 @@
   // ------------------------------------------------------------------ test mode
   // Fake slot values, so pumps and valves can be switched and the pipes show flow through
   // their existing "active" expressions. Values are internal units, like the panel's.
-  const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'] };
+  const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'], burnPhase: ['heating up', 'burning', 'burning out'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
   const METER_VOLUMES = { reading: FREE.waterVolume, today: 0.148, month: 4.28 };
@@ -2274,7 +2280,7 @@
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
     if (kind === 'running') return [false, true];
     if (kind in FREE) return [FREE[kind], 0];
-    if (kind === 'temperature') return [20, 45, 65];
+    if (kind === 'temperature') return u?.props.has('tFlue') ? [140, 180, 90] : [20, 45, 65];
     return null;
   }
 
@@ -2308,7 +2314,7 @@
         const u = usage.get(s.key), c = candidates(s.kind, u);
         this.cands.set(s.key, c);
         if (!this.values.has(s.key) || (c && !c.includes(this.values.get(s.key)) && typeof this.values.get(s.key) !== 'number')) {
-          this.values.set(s.key, s.kind === 'temperature' ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
+          this.values.set(s.key, s.kind === 'temperature' && !u?.props.has('tFlue') ? guessTemp(s.key) : s.kind === 'waterVolume' ? guessVolume(s.key, u) : c ? c[0] : null);
         }
       }
       return this;

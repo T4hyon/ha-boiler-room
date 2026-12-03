@@ -712,6 +712,8 @@ window.HPDesignerUI = { mount(root, embedded) {
     badge: () => HC.badge({ t: 45 }),
     text: () => HC.text({ text: 'Aa', size: 22, bold: true, frameWidth: 1.5 }),
     valve3: () => HC.valve3({ color: HC.tempColor(55) }),
+    'boiler:pellet': () => HC.boiler({ fuel: 'pellet' }),
+    'boiler:wood gasification': () => HC.boiler({ fuel: 'wood gasification' }),
     'watersource:mains': () => HC.watersource(),
     'watersource:well': () => HC.watersource({ kind: 'well', level: 2.8, pumpOn: false }),
     'watersource:cistern': () => HC.watersource({ kind: 'cistern', fill: 68 }),
@@ -1064,7 +1066,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (!c) return layoutPanel();
     const id = c.id, props = isObj(c.props) ? c.props : {};
     const set = (path) => (v) => ed.setProp(id, path, v);
-    let h = `<h3>${esc(D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
+    let h = `<h3>${esc(D.TITLES[c.type === 'boiler' ? `boiler:${props.fuel}` : c.type] || D.TITLES[c.type] || c.type)}<small>${esc(c.type)}</small></h3>`;
     h += field('id', 'text', id, (v) => { const err = ed.rename(id, v); if (err) throw new Error(err); });
     h += stepMode();
     for (const key of ['x', 'y']) {
@@ -1085,7 +1087,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const opt = typeof spec === 'function' ? spec({ ...c, props }) : spec;
       if (opt === null) continue;
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
-        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius' };
+        motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius',
+        pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
         : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;

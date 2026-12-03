@@ -5,6 +5,13 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Pellet boilers (Pelletkessel) and wood gasification boilers (Holzvergaser) in the panel
+  and both designers. Pellet models show a hopper and auger with optional pellet level;
+  wood gasifiers show a fill door and firebox with optional flue temperature and burn phase.
+  Changing fuel on a boiler keeps its pipe connections.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
