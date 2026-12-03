@@ -106,5 +106,14 @@ console.log(await page.eval(async () => {
   visible('General');
   button('Style').click();
   check(field(visible('Style'), 'Corner radius').value === '12', 'tank choices and edits stay independent from pipe choices');
+  const stepButton = (name) => [...visible('Style').querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
+  check(stepButton('1 px') && stepButton('Grid'), 'tank Style tab has the steps switch');
+  stepButton('1 px').click();
+  await frame();
+  field(visible('Style'), 'Corner radius').parentElement.querySelector('button[data-dir="1"]').click();
+  await frame();
+  check(field(visible('Style'), 'Corner radius').value === '13', 'Style tab 1 px steps apply to the corner radius');
+  stepButton('Grid').click();
+  await frame();
   return `${panel ? 'Embedded' : 'Standalone'} designer: property tabs, focus, memory and edits passed at ${innerWidth}px`;
 }));

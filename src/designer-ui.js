@@ -1222,6 +1222,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (c.type === 'tank') {
       sections.values += tankSensorPositions(c);
       sections.connections += stepMode() + tankExtras(c, props);
+      sections.style = stepMode() + sections.style;
     }
     if (c.type !== 'junction') sections.general += jsonEditor('Raw props (JSON)', c.props, (v) => ed.setField(id, 'props', v));
     return title + propertyPanels(`component:${c.type}`, sections);
