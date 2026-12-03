@@ -37,7 +37,6 @@
  "rod_power": "sensor.heating_rod_power",
  "hp_pv_share": "sensor.heating_hp_pv_share",
  "pump_circ": "switch.heating_pump_circ",
- "fw_circ": "sensor.heating_fw_circ",
  "water_reading": "sensor.heating_water_reading",
  "water_today": "sensor.heating_water_today",
  "water_mains_flow": "sensor.heating_water_mains_flow",

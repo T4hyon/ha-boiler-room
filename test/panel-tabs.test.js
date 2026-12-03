@@ -79,6 +79,13 @@ test('a project shows a tab bar; the address picks the tab, the home tab is the 
   assert.match(panel.$('banner').innerHTML, /There is no tab "gone"; showing Home\./);
 });
 
+test('the panel draws a junction with one pipe as an open end cap, facing on', () => {
+  const layout = { ...drawing('x', [{ id: 'pump', type: 'pump', x: 10, y: 10 }, { id: 'end', type: 'junction', x: 200, y: 50 }]), pipes: [{ from: 'pump.out', to: 'end.port' }] };
+  const panel = open({ layout });
+  assert.deepEqual(panel._cur.openEnds, { end: 'right' });
+  assert.match(panel.$('card').innerHTML, /class="hc-cap" transform="rotate\(0\)"/);
+});
+
 test('a plain layout is one tab without a tab bar', () => {
   const panel = open({ layout: drawing('x', []) });
   assert.equal(panel.$('tabs').hidden, true);

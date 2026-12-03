@@ -169,7 +169,8 @@ drawing; drawings that no tab shows are drafts. Tab and drawing ids use letters,
 - **Gates** (`gate`) mark where a pipe continues in another tab. Connect a pipe to the
   gate's `port`; the gate shows the target tab's title (or its own `label`) and a live
   reading (`value` with an optional `unit`, or a temperature `t` that also colours the stub).
-  On a cold-water pipe, `"kind": "water"` draws the stub in the water colour instead.
+  On a domestic water pipe, `"kind": "water"`, `"hotwater"` or `"circulation"` draws the stub in
+  that pipe's colour instead.
   `dir` sets the way it points (`right`, `down`, `left`, `up`).
 - **Tiles** (`tile`) summarise a tab, typically on the home tab: a `title` (default: the
   target tab's title), up to six `rows` `{ "label", "value", "unit" }` and an optional
@@ -317,6 +318,8 @@ When a symbol's ports cannot all sit on grid lines at once (for example, ports f
 that are not a whole number of grid steps apart), the designer saves the fitted endpoints in
 the component's optional `portAnchors` field. Keep this designer-generated
 field when sharing or transferring a drawing to preserve those pipe endpoints.
+The internal lines, stubs and nozzles of the boiler, solar collector, radiator, heat pump,
+PV panel and tank are drawn to the fitted endpoints, so they meet the pipes exactly.
 
 | Component type | Port names |
 |---|---|
@@ -363,6 +366,14 @@ For a tee or branch, add a component such as
 `{ "id": "return_tee", "type": "junction", "x": 680, "y": 800 }` and end each
 connecting pipe at `return_tee.port`. The junction dot is centred at `(x, y)`. Pipes that
 cross without meeting normally get a hop on the later pipe; shared endpoints do not hop.
+
+**Open ends.** A junction with only one pipe is an *open end*: the pipe goes on but is not
+connected here, e.g. a line to a part of the house that is not drawn. It is drawn as an end cap
+with a short dashed tail instead of a dot, in the panel and both designers. It is drawn on
+purpose, so validation does not report it (a junction with no pipe at all is still an error).
+In the designer, drag a pipe from a port and drop it in free space to end it open there; drag
+that end onto a port later to connect it (the open end goes away). Deleting its pipe, or the
+part at the pipe's other end, removes the open end too.
 
 ### Two-port valves
 
@@ -445,8 +456,20 @@ dash with no fill. The optional `label` can still show the vessel's rated volume
 ### Domestic water supply and metering
 
 In the designer, open **Water** for the three source presets, the check valve,
-water filter, water meter and the water consumers. Select **water** as the kind of a cold-water pipe: it uses fixed light blue
-(`#79c9f3`) instead of `t`, dims when idle, and still animates dots using `active` and `speed`.
+water filter, water meter and the water consumers. A pipe's `kind` sets what it carries:
+
+| `kind` | Pipe | Colour |
+|---|---|---|
+| `pipe` (default) | Heating water | From the temperature `t` |
+| `water` | Domestic cold water | Fixed light blue (`#79c9f3`) |
+| `hotwater` | Domestic hot water | Fixed light coral (`#ff9a8b`), off the heating scale |
+| `circulation` | Hot-water circulation (return to the heater) | Fixed lilac (`#d6a8ff`) |
+| `wire` | Power line | Amber for PV, blue for grid power (`pv` share) |
+
+The three domestic water kinds ignore `t` (it is not a slot), dim when idle, and still animate
+dots using `active` and `speed`. Choose the kind in the designer's pipe properties. Valves,
+consumer inlets, taps and the fresh-water station (`hx`) draw a stub at a port with such a
+pipe in that pipe's colour; with a heating pipe they keep their own colours.
 
 | Component | Props and slots |
 |---|---|
@@ -468,7 +491,8 @@ upstream still use `active`. With `flow` set, that pipe (and the inlet stubs) fo
 above 0, so a washing machine bound by its power shows *Running* for the whole cycle but
 water only while it fills; without `flow`, they follow `active`.
 For a power sensor, `{ "$": "washer_power", "gt": 5 }` ignores standby power.
-The hot inlet draws a short red stub only when a pipe is connected to it.
+The hot inlet draws a short stub only when a pipe is connected to it: red, or the hot-water
+colour when a `hotwater` pipe feeds it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
 `"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
@@ -541,8 +565,8 @@ claim their sides first, then routed pipes whose leg next to the junction (up to
 even when a branch is listed before it. Routes are still drawn in list order.
 
 Layout validation reports **errors** for dotted component ids, unknown port references,
-missing `from`/`to` endpoints, unroutable pipes, and junctions with fewer than two attached
-ends. It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
+missing `from`/`to` endpoints, unroutable pipes, and junctions with no attached pipe end.
+It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
 `valve3` `B`. Optional ports are marked in `HC.ports`: power wires (`heatpump.power`,
 `pv.out`/`pv.aux`, `regulator.left`/`right`) and a consumer's hot inlet (`hot`). Tank ports
 (sides, named ports, coils, heater) depend on the tank's geometry and are never required. The panel shows warnings in a yellow banner.
