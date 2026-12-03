@@ -946,32 +946,73 @@ ${fins.join('')}
   }
 
   // ---------- boiler ----------
+  const BOILER_FUELS = ['oil', 'gas', 'pellet', 'wood gasification'];
+  const BURN_PHASES = { 'heating up': 'Heating up', burning: 'Burning', 'burning out': 'Burning out' };
+
+  function pelletFeed(g, level) {
+    const pct = num(level) ? Math.min(100, Math.max(0, level)) : null;
+    const hopper = 'M50 72H100V91L83 105H67L50 91Z';
+    return `<defs>
+<clipPath id="${g}h"><path d="${hopper}"/></clipPath>
+<pattern id="${g}s" width="10" height="7" patternUnits="userSpaceOnUse"><rect width="10" height="7" fill="#775027"/><path d="M1 2l3 1m2 2l3 -1" stroke="#d8ab65" stroke-width="2" stroke-linecap="round"/></pattern>
+</defs>
+<g data-pellet-store="">
+<path d="${hopper}" fill="#14191f" stroke="#9b8871"/>
+<rect x="50" y="${105 - (pct ?? (level === undefined ? 50 : 0)) * .33}" width="50" height="33" fill="url(#${g}s)" clip-path="url(#${g}h)"/>
+<path d="M48 72H102" stroke="#c2aa8b" stroke-width="3" stroke-linecap="round"/>
+${level === undefined ? '' : `<rect x="57" y="76" width="36" height="16" rx="4" fill="#16191d"/><text x="75" y="88" text-anchor="middle" class="hc-txt" font-size="11" fill="${pct === null ? C.muted : C.ink}">${pct === null ? '–' : `${Math.round(pct)}%`}</text>`}
+</g>
+<g data-pellet-auger="">
+<path d="M75 105V129L88 144" fill="none" stroke="#8f806d" stroke-width="9" stroke-linejoin="round"/>
+<path d="M72 117l6 3 -6 3 6 3 -3 3 6 1 -2 5 6 0 -2 5" fill="none" stroke="#3b3024" stroke-width="1.5"/>
+</g>`;
+  }
+
+  function woodDoors() {
+    return `<g data-wood-fill-door="">
+<rect x="46" y="79" width="58" height="29" rx="4" fill="#242025" stroke="#9c8476"/>
+<path d="M54 84v19m6 -5l15 -10m-9 13l15 -10" stroke="#b58a65" stroke-width="3" stroke-linecap="round"/>
+<path d="M93 87v12h5" fill="none" stroke="#c3a78d" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<rect data-wood-firebox="" x="45" y="121" width="62" height="47" rx="5" fill="#141113" stroke="#846b61"/>`;
+  }
+
   /**
    * anchors: render-only fitted port endpoints (portAnchors). The internal loop keeps its
    * place above the burner; between the body and a fitted port it jogs to the port's height.
    */
-  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors, anchorScale } = {}) {
+  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1,
+    fuel = 'oil', power, pelletLevel, tFlue, burnPhase, anchors, anchorScale } = {}) {
     const L = side === 'left';
     const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
     const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
-    const gas = fuel === 'gas';
-    if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
+    const gas = fuel === 'gas', pellet = fuel === 'pellet', wood = fuel === 'wood gasification';
+    const solid = pellet || wood;
+    if (label === undefined) label = pellet ? 'Pellet boiler' : wood ? 'Wood gasification' : gas ? 'Gas boiler' : 'Oil boiler';
     const g = uid('bo');
     const burning = on && !fault;
+    const phase = typeof burnPhase === 'string' ? burnPhase.trim().toLowerCase().replace(/[-_\s]+/g, ' ') : '';
+    const telemetry = (x, y, value, known, anchor = 'start') => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="hc-txt" font-size="10" fill="${known ? C.ink : C.muted}">${value}</text>`;
+    const powerText = !num(power) ? '– W' : power >= 1000 ? `${(power / 1000).toFixed(2)} kW` : `${Math.round(power)} W`;
+    const readings = [
+      power !== undefined && telemetry(126, solid ? 65 : 53, powerText, num(power), 'end'),
+      wood && tFlue !== undefined && telemetry(24, 65, `Flue ${num(tFlue) ? ftL(tFlue, 0) : '–'}`, num(tFlue)),
+      wood && burnPhase !== undefined && telemetry(75, 76, Object.hasOwn(BURN_PHASES, phase) ? BURN_PHASES[phase] : '–', Object.hasOwn(BURN_PHASES, phase), 'middle'),
+    ].filter(Boolean).join('');
     const flames = !burning ? '' : gas
       ? [58, 66, 74, 82, 90, 98, 106].map((x, i) => `
 <path class="hc-flick" style="animation-delay:${(i * 0.05).toFixed(2)}s" d="M${x} 160 C${x - 4} 154 ${x - 3} 148 ${x} ${140 + (i % 2) * 4} C${x + 3} 148 ${x + 4} 154 ${x} 160Z" fill="url(#${g}b)"/>`).join('')
-      : [62, 76, 90, 104].map((x, i) => `
+      : (pellet ? [86, 96] : wood ? [59, 73, 87] : [62, 76, 90, 104]).map((x, i) => `
 <path class="hc-flick" style="animation-delay:${i * 0.07}s" d="M${x} 160 C${x - 8} 150 ${x - 5} 140 ${x} ${128 + (i % 2) * 6} C${x + 5} 140 ${x + 8} 150 ${x} 160Z" fill="url(#${g}f)"/>`).join('');
     return svg('0 0 160 200', `
 <defs>
- <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
+ <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pellet ? '#63736b' : wood ? '#70605b' : gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${pellet ? '#323d39' : wood ? '#393033' : gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
  <linearGradient id="${g}p" gradientUnits="userSpaceOnUse" x1="0" y1="108" x2="0" y2="158"><stop offset="0" stop-color="${tempColor(tFlow)}"/><stop offset="1" stop-color="${tempColor(tRet)}"/></linearGradient>
  <radialGradient id="${g}f" cx=".5" cy=".85" r=".8"><stop offset="0" stop-color="#fff7c2"/><stop offset=".35" stop-color="#ffc233"/><stop offset=".75" stop-color="#ff6a1a"/><stop offset="1" stop-color="#d2301a" stop-opacity=".2"/></radialGradient>
  <radialGradient id="${g}b" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".35" stop-color="#6cc0ff"/><stop offset=".8" stop-color="#2f6be0"/><stop offset="1" stop-color="#ffb040" stop-opacity=".5"/></radialGradient>
  <radialGradient id="${g}g" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="${gas ? .4 : .55}"/><stop offset="1" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="0"/></radialGradient>
 </defs>
-<rect data-outline x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
+<rect data-outline="" x="62" y="2" width="26" height="22" rx="2" fill="#555e6b" stroke="#8f9bab" stroke-opacity=".5"/>
 <rect x="13" y="23" width="130" height="165" rx="10" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="10" y="20" width="130" height="165" rx="10" fill="url(#${g})" stroke="#b5bfcc" stroke-opacity=".45" stroke-width="1.2"/>
 <rect x="22" y="32" width="62" height="24" rx="4" fill="#0c1117" stroke="#3e4754"/>
@@ -979,13 +1020,13 @@ ${fins.join('')}
 <circle cx="102" cy="44" r="4" fill="${fault ? C.fault : burning ? C.ok : C.muted}"${fault ? ' class="hc-pulse"' : ''}/>
 <circle cx="118" cy="44" r="4" fill="#3b4451"/>
 <rect x="22" y="98" width="106" height="74" rx="8" fill="#0a0e13" stroke="#56606d" stroke-width="1.4"/>
-${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
+${pellet ? pelletFeed(g, pelletLevel) : wood ? woodDoors() : ''}${readings}${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
 ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
 ${(() => { const d = `M${e} ${ry}${ry === 156 ? '' : `H${j}V156`}${L ? 'H104Q114 156 114 146V122Q114 112 104 112' : 'H46Q36 156 36 146V122Q36 112 46 112'}${fy === 112 ? '' : `H${j}V${fy}`}H${e}`;
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
-  return `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
-<text data-outline x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
+  return `<path data-outline="" d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
+<text data-outline="" x="75" y="${solid ? 181 : 80}" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label == null ? '' : xml(label)}</text>`);
   }
 
   // ---------- heat pump (monobloc outdoor unit) ----------
@@ -1897,7 +1938,7 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
@@ -2415,7 +2456,7 @@ ${rowSvg}`);
     speed: 'percent', pos: 'percent', sun: 'percent', pv: 'percent', power: 'power', p: 'pressure', cop: 'number', path: 'state', clock: 'any',
     position: 'valvePosition',
   };
-  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip', 'status']);
+  const OPTIONAL_PROPS = new Set(['speed', 'speedP', 'speedS', 'sun', 'cop', 'clock', 'auto', 'chip', 'status', 'pelletLevel', 'tFlue', 'burnPhase']);
   const KINDS = {
     temperature: { label: 'temperature sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'temperature' || /°|^K$/.test(st.attributes.unit_of_measurement || '')) },
     binary: { label: 'on/off entity', test: (id) => /^(switch|binary_sensor|input_boolean|fan|light)\./.test(id) },
@@ -2428,7 +2469,7 @@ ${rowSvg}`);
     pressure: { label: 'pressure sensor', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && (st.attributes.device_class === 'pressure' || /^(bar|mbar|hPa|kPa|Pa|psi)$/.test(st.attributes.unit_of_measurement || '')) },
     power: { label: 'power sensor', test: (id, st) => /^sensor\./.test(id) && (st.attributes.device_class === 'power' || /W$/.test(st.attributes.unit_of_measurement || '')) },
     number: { label: 'numeric entity', test: (id, st) => /^(sensor|number|input_number)\./.test(id) && isFinite(parseFloat(st.state)) },
-    state: { label: 'state entity (select, switch, …)', test: (id) => /^(select|input_select|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
+    state: { label: 'state entity (select, text, sensor, …)', test: (id) => /^(select|input_select|text|input_text|sensor|switch|binary_sensor|input_boolean)\./.test(id) },
     waterVolume: { label: 'water volume sensor', test: (_id, st) => !!st.attributes.unit_of_measurement && waterValue(0, st.attributes.unit_of_measurement, 'waterVolume') !== null },
     running: { label: 'on/off or numeric entity (e.g. power)', test: (id, st) => KINDS.binary.test(id, st) || KINDS.number.test(id, st) },
     waterRate: { label: 'water flow sensor', test: (_id, st) => waterValue(0, st.attributes.unit_of_measurement, 'waterRate') !== null && !!st.attributes.unit_of_measurement },
@@ -2436,6 +2477,7 @@ ${rowSvg}`);
   };
 
   const TYPE_PROP_KIND = {
+    boiler: { pelletLevel: 'percent', tFlue: 'temperature', burnPhase: 'state' },
     tap: { flow: 'number', t: 'temperature' },
     watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
@@ -2484,7 +2526,8 @@ ${rowSvg}`);
       for (const c of comps) for (const [k, v] of Object.entries(isObj(c.props) ? c.props : {})) {
         if (staticProp(c, k)) continue;
         const special = (TYPE_PROP_KIND[c.type] || {})[k];
-        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) || (c.type === 'meter' && k !== 'reading') || OPTIONAL_PROPS.has(k);
+        const optional = ['watersource', 'checkvalve', 'filter', 'consumer'].includes(c.type) ||
+          (c.type === 'meter' && k !== 'reading') || (c.type === 'boiler' && k === 'power') || OPTIONAL_PROPS.has(k);
         walk(v, k, own(c.id), optional, special);
       }
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);

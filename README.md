@@ -227,8 +227,25 @@ only from `drawings/<id>.json`.
 This is the format of a plain `layout.json` and of each drawing in `drawings/`.
 
 **Component types:** see the port table below. `more` names the slot whose entity opens
-when the component is clicked. A `boiler` supports `fuel: "oil" | "gas"` and
-`side: "left" | "right"`.
+when the component is clicked.
+
+**Boilers (`boiler`):** set `fuel` to `"oil"` (default), `"gas"`, `"pellet"` or
+`"wood gasification"`. All use the same `flow` and `return` ports on `side: "right"`
+(default) or `"left"`, so changing the fuel does not move or disconnect pipes. Bind `on`
+for the burner, `tFlow` / `tRet` for supply / return temperatures, and `flow` to animate
+water movement independently of the burner. An optional `power` binding displays boiler
+output (normalized to watts). The new fuels have additional optional bindings:
+
+| Fuel | Prop | Input |
+| --- | --- | --- |
+| `pellet` | `pelletLevel` | Pellet store level, 0–100 from a `%` entity |
+| `wood gasification` | `tFlue` | Flue gas temperature, displayed in the panel's temperature unit |
+| `wood gasification` | `burnPhase` | Text/state entity reporting `heating up`, `burning` or `burning out` (case-insensitive; spaces, `_` or `-` between words) |
+
+For other controller states, map them to these values, for example
+`"burnPhase": { "$": "wood_phase", "map": { "Anheizen": "heating up", "Abbrand": "burning", "Ausbrand": "burning out" } }`.
+Without a prop its reading is hidden; an unavailable configured reading shows `–`. The
+phase is informational and does not switch the burner or animate the pipes.
 
 **Symbol scale:** Fixed-size symbols such as pumps, valves and heat exchangers accept an
 optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes the whole
@@ -662,15 +679,15 @@ file ask first when the drawing has changes that you have not downloaded or copi
    Gates and tiles have a *tab* picker; *Open "…"* jumps to the target tab.
 3. **Draw**:
    - Add parts from the palette: click one, or drag it onto the drawing. The palette has
-     four sections: *Energy supplies* (boiler, heat pump, solar collector, PV panel, PV
-     heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
+     four sections: *Energy supplies* (oil/gas boiler, pellet boiler, wood gasification boiler,
+     heat pump, solar collector, PV panel, PV heater controller, storage tank, expansion vessel, plate heat exchanger, radiator /
      heating circuit, tap), *Water* (house connection, well, cistern, water filter, water
      meter, check valve, toilet, dishwasher, washing machine, shower, bathtub, washbasin /
      sink, garden tap), *Piping* (junction, pump, 3-way, mixing, zone, ball, globe,
      diaphragm, control, angle and check valve, pressure gauge) and *Misc* (housing,
      text, temperature badge, gate, tile). The check valve is listed under *Water* and *Piping*.
      All sections start open; click a section title to fold it. *Search parts* filters all sections by name (also
-     e.g. `dhw`, `gas`, `tee`, and German names of the valves and water parts such as
+     e.g. `dhw`, `gas`, `tee`, and German names such as `Pelletkessel`, `Holzvergaser`,
      `Kugelhahn`, `Eckventil`, `WC`, `Waschmaschine` or `Rückspülfilter`); <kbd>Esc</kbd> clears it.
    - With *Snap* on, placing or moving a single part puts each port on a grid line across its
      pipe direction (5, 10 or 20 units). That keeps directly connected ports on the same row or
