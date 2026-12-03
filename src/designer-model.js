@@ -244,6 +244,32 @@
     return size;
   }
 
+  /** The part's own label as drawn with no values (see HC.partLabel), or null. */
+  function partLabel(c) {
+    if (!isObj(c) || !HC.LABEL_TYPES.includes(c.type)) return null;
+    const [w, h] = symbolSize(c);
+    return HC.partLabel(c, isObj(c.props) ? c.props : {}, w, h);
+  }
+
+  const LABEL_DIRS = ['right', 'down', 'left', 'up'];
+  /**
+   * Keep a dragged label (labelAt) in place relative to the part when its dir or mirror
+   * changes: a quarter turn per dir step, clockwise; mirror reflects across the part's axis.
+   * The text itself stays upright. Named sides (labelPos) stay where they are.
+   */
+  function turnLabel(c, key, before, after) {
+    const at = c.props?.labelAt;
+    if (!Array.isArray(at) || !isNum(at[0]) || !isNum(at[1])) return;
+    let [dx, dy] = at;
+    if (key === 'dir') {
+      const turns = (Math.max(0, LABEL_DIRS.indexOf(after)) - Math.max(0, LABEL_DIRS.indexOf(before)) + 4) % 4;
+      for (let k = 0; k < turns; k++) [dx, dy] = [-dy, dx];
+    } else if (!!before !== !!after) {
+      if (['down', 'up'].includes(c.props.dir)) dy = -dy; else dx = -dx;
+    } else return;
+    c.props.labelAt = [dx + 0, dy + 0];
+  }
+
   /** Bounding box in drawing coordinates. Junctions are anchored at their centre. */
   function bbox(c) {
     if (c.type === 'junction') return { x: c.x - 6, y: c.y - 6, w: 12, h: 12 };
@@ -1485,6 +1511,36 @@
       return true;
     }
 
+    /**
+     * Move the label of part id so its centre sits at point (drawing coordinates), snapped to
+     * the grid unless snap is false. Stores labelAt (relative to the symbol centre) and drops
+     * labelPos. Returns the stored offset, or null when the part has no label.
+     */
+    moveLabel(id, point, { snap = true } = {}) {
+      const c = this.component(id);
+      if (!partLabel(c)) return null;
+      const [w, h] = symbolSize(c);
+      const r = (v) => Math.round(v * 100) / 100;
+      const [x, y] = snap ? point.map((v) => this.snap(v)) : point;
+      const at = [r(x - c.x - w / 2), r(y - c.y - h / 2)];
+      this.edit(() => {
+        c.props.labelAt = at;
+        delete c.props.labelPos;
+      });
+      return at;
+    }
+
+    /** Put the label of part id on a named side (undefined = the default, below); drops a dragged position. */
+    setLabelPos(id, side) {
+      const c = this.component(id);
+      if (!c) return;
+      this.edit(() => {
+        if (!isObj(c.props)) c.props = {};
+        if (side === undefined) delete c.props.labelPos; else c.props.labelPos = side;
+        delete c.props.labelAt;
+      });
+    }
+
     /** Set a prop by path (array or dotted string); undefined deletes it. */
     setProp(id, path, value) {
       const c = this.component(id);
@@ -1508,6 +1564,7 @@
         const last = keys.at(-1);
         const changed = o[last] !== value;
         const sideIndex = portShape && changed && sides ? sides(o).indexOf(o[sideProp]) : -1;
+        if (portShape && changed && (key === 'dir' || key === 'mirror')) turnLabel(c, key, o[key], value);
         if (value === undefined) { if (Array.isArray(o)) o.splice(+last, 1); else delete o[last]; } else o[last] = value;
         if (sideIndex >= 0) o[sideProp] = sides(o)[sideIndex];
         if (portShape && changed && isNum(c.x) && isNum(c.y)) {
@@ -2057,7 +2114,7 @@
   }
 
   root.HPDesigner = {
-    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, bbox, housingFrame, portList, tankBody, along,
+    Editor, TestValues, blankLayout, defaultProps, boundProps, symbolSize, partLabel, bbox, housingFrame, portList, tankBody, along,
     nearestOnRoute, targetOf, slotUsage, candidates, canRotate, canMirror, isWirePort, isAuto,
     TITLES, SUBTITLES, PALETTE, PALETTE_GROUPS, filterPalette, enumOptions, SCHEMA, COIL_FIELDS, HEATER_FIELDS, ROW_FIELDS, parseColor,
     gridStep, stepValue, positionSpec, tankSensors, defaultSensorStyle, sensorHandles, tankHandles, roundFraction, fracText, refText, typedRef, PRECISION, slugify,

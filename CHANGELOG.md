@@ -3,6 +3,17 @@
 All notable changes to Heating Panel are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Part labels: pumps, valves, water meters, radiators, solar collectors, heat pumps, PV
+  panels and taps take an optional `label`. Place it `below` (default), `above`, `left` or
+  `right` of the symbol with `labelPos`, or select the part in the designer and drag its
+  label anywhere (`labelAt`, snapped to the grid). A dragged label turns and mirrors with
+  its part; the text stays upright. Both designers edit it, and the panel draws it and
+  titles the part's value popover with it. Existing drawings look the same.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added

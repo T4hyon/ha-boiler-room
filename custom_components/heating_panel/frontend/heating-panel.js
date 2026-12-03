@@ -1328,6 +1328,50 @@ ${rowSvg}`);
     return markup.replace('<svg ', `<svg x="${x}" y="${y}" width="${m[1]}" height="${m[2]}" overflow="visible" `);
   }
 
+  // ---------- part label: an optional caption beside a symbol ----------
+  /** Types whose symbol draws no name of its own; they take the props label, labelPos and labelAt. */
+  const LABEL_TYPES = ['pump', 'valve3', 'mixer', 'valve2', 'valve', 'anglevalve', 'checkvalve', 'meter', 'collector', 'radiator', 'heatpump', 'pv', 'tap'];
+  /** Named label positions around the symbol; the first is the default. */
+  const LABEL_SIDES = ['below', 'above', 'left', 'right'];
+  const LABEL_SIZE = 11, LABEL_GAP = 4;
+  /**
+   * The label of part c (props resolved) for its symbol of w × h at (c.x, c.y), in drawing
+   * coordinates: { text, x, y, anchor, box }, where (x, y) is the centre of the text and box
+   * its approximate extent; null when the part has no label. labelAt [dx, dy] (the label
+   * centre relative to the symbol centre, set by dragging it) wins over labelPos
+   * (below | above | left | right). The text always stays upright.
+   */
+  function partLabel(c, props, w, h) {
+    if (!c || !LABEL_TYPES.includes(c.type) || !num(c.x) || !num(c.y) || !num(w) || !num(h)) return null;
+    const p = props && typeof props === 'object' ? props : {};
+    if (p.label == null || typeof p.label === 'object') return null;
+    const text = String(p.label).trim();
+    if (!text) return null;
+    const tw = textWidth(text, LABEL_SIZE, true), th = LABEL_SIZE * 1.3;
+    const cx = c.x + w / 2, cy = c.y + h / 2, at = p.labelAt;
+    let x = cx, y, anchor = 'middle';
+    if (Array.isArray(at) && num(at[0]) && num(at[1])) { x = cx + at[0]; y = cy + at[1]; }
+    else {
+      const side = LABEL_SIDES.includes(p.labelPos) ? p.labelPos : LABEL_SIDES[0];
+      if (side === 'above') y = c.y - LABEL_GAP - th / 2;
+      else if (side === 'below') y = c.y + h + LABEL_GAP + th / 2;
+      else {
+        y = cy;
+        x = side === 'left' ? c.x - LABEL_GAP - tw / 2 : c.x + w + LABEL_GAP + tw / 2;
+        anchor = side === 'left' ? 'end' : 'start';
+      }
+    }
+    return { text, x, y, anchor, box: { x: x - tw / 2, y: y - th / 2, w: tw, h: th } };
+  }
+  /** SVG text of a part label (see partLabel), or '' when there is none. */
+  function partLabelSvg(c, props, w, h) {
+    const l = partLabel(c, props, w, h);
+    if (!l) return '';
+    const tx = l.anchor === 'end' ? l.box.x + l.box.w : l.anchor === 'start' ? l.box.x : l.x;
+    const r = (v) => Math.round(v * 100) / 100;
+    return `<text data-outline data-part-label x="${r(tx)}" y="${r(l.y + LABEL_SIZE * 0.36)}" text-anchor="${l.anchor}" class="hc-txt" font-size="${LABEL_SIZE}" font-weight="600" fill="#c3ccd8" stroke="#151b23" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${xml(l.text)}</text>`;
+  }
+
   // Local [x, y, outward direction, 'optional'?], before any component-specific transforms.
   // Optional ports (power wires) may stay unconnected. A function entry resolves ports on
   // variable geometry instead of listing fixed ones; those ports are never required.
@@ -1697,6 +1741,7 @@ ${rowSvg}`);
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, routeWithHops,
     C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
+    LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg,
     ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1855,6 +1900,11 @@ ${rowSvg}`);
       else components.set(c.id, c);
       if (!TYPES.includes(c.type)) errors.push(`${at}: unknown type "${c.type}". Known: ${TYPES.join(', ')}.`);
       if (!isNum(c.x) || !isNum(c.y)) errors.push(`${at}: "x" and "y" must be numbers.`);
+      if (HC.LABEL_TYPES.includes(c.type) && isObj(c.props)) {
+        const { labelPos, labelAt } = c.props;
+        if (labelPos !== undefined && !HC.LABEL_SIDES.includes(labelPos)) warnings.push(`${at}: unknown labelPos ${JSON.stringify(labelPos)}; use ${HC.LABEL_SIDES.join(', ')}.`);
+        if (labelAt !== undefined && !(Array.isArray(labelAt) && labelAt.length === 2 && labelAt.every(isNum))) warnings.push(`${at}: "labelAt" must be [dx, dy].`);
+      }
       if (LINK_TYPES.includes(c.type) && c.id) {
         const target = isObj(c.props) ? c.props.tab : undefined;
         if (target == null || target === '') warnings.push(`component "${c.id}": no target tab; set props.tab.`);
@@ -2010,8 +2060,8 @@ ${rowSvg}`);
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
-  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"). */
-  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text';
+  /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"), and a label's placement. */
+  const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -2937,7 +2987,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
             if (!TYPES.includes(c.type)) throw new Error('type');
             const m = HC[c.type](p);
             const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(m); w = +vb[1]; h = +vb[2];
-            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y);
+            art = HC.portJoins(c, refs.get(c.id)) + HC.place(m, c.x, c.y) + HC.partLabelSvg(c, p, w, h);
           } catch (e) {
             art = `<g transform="translate(${+c.x || 0} ${+c.y || 0})"><rect width="80" height="40" rx="6" fill="#3a1f22" stroke="#ff4d4f"/><text x="40" y="25" text-anchor="middle" fill="#ff8a8a" font-size="12">${esc(c.id)}?</text></g>`;
           }
@@ -3066,7 +3116,8 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
       const pop = this.$('pop'), content = this.$('content');
       const slots = [...this._slots.values()].filter((s) => s.owners.has(this._own(compId)) || s.key === compId);
       const c = (this._drawing ? this._drawing.components : []).find((x) => x?.id === compId);
-      const title = c ? (c.label || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
+      const own = c && HC.LABEL_TYPES.includes(c.type) && isObj(c.props) && typeof c.props.label === 'string' && c.props.label.trim();
+      const title = c ? (c.label || own || c.id.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())) : (this._slots.get(compId) || {}).label || compId;
       if (c?.type === 'meter') {
         pop.innerHTML = `<h4>${esc(title)}</h4><div class="meter-rows"></div><div class="meter-history"></div>`;
         const open = this._openMeter = { component: c, rows: pop.querySelector('.meter-rows') };
