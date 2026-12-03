@@ -1099,7 +1099,7 @@
     portsOf(c, tankRefs) {
       const ports = portList(c);
       if (c?.type !== 'tank') return ports;
-      const keys = new Set(ports.map(({ name }) => HC.tankConnection(name, c.props?.ports)).filter(Boolean).map(nozzleKey));
+      const keys = new Set();
       for (const name of tankRefs ?? this.tankSideRefs(c.id)) {
         const p = HC.tankConnection(name), r = p && HC.resolvePort(c, name);
         if (!r || keys.has(nozzleKey(p))) continue;
@@ -1626,14 +1626,14 @@
       const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
       const c = dot > 0 ? this.component(ref.slice(0, dot)) : null;
       const body = c?.type === 'tank' ? tankBody(c) : null;
-      let name = body && ref.slice(dot + 1), p = name && HC.tankConnection(name, c.props?.ports);
+      let name = body && ref.slice(dot + 1);
+      const p = name && HC.tankConnection(name, c.props?.ports);
       if (!p) return null;
       if (!name.startsWith('port.')) {
         // Match the nozzle the canvas and the port list show for this inline pipe end.
-        const canonical = [...HC.portNames(c), ...this.tankSideRefs(c.id)].find((n) => sameNozzle(p, HC.tankConnection(n, c.props?.ports)));
+        const canonical = this.tankSideRefs(c.id).find((n) => sameNozzle(p, HC.tankConnection(n)));
         if (canonical) {
           name = canonical;
-          p = HC.tankConnection(name, c.props?.ports);
           ref = `${c.id}.${name}`;
         }
       }
@@ -1728,13 +1728,10 @@
       return this.editTankPort(ref, { at: stepValue(f, dir, p.spec, { grid, pixel, precision: this.precision }) });
     }
 
-    /** Stored refs referring to the same visible nozzle. */
+    /** Stored refs of one nozzle: a named port's own ref, or every spelling of an inline connection. */
     tankPortRefs(p) {
       const refs = new Set([p.ref]);
-      for (const name of this.tankSideRefs(p.id)) {
-        const ref = `${p.id}.${name}`;
-        if (this.tankPort(ref)?.ref === p.ref) refs.add(ref);
-      }
+      if (p.legacy) for (const name of this.tankSideRefs(p.id)) if (sameNozzle(p, HC.tankConnection(name))) refs.add(`${p.id}.${name}`);
       return refs;
     }
 

@@ -141,24 +141,82 @@ test('removing a legacy nozzle removes only attached pipes, including alternate 
   assert.equal(ed.canUndo, false);
 });
 
-test('a named nozzle at an inline position manages both references and point-based attachments', () => {
+test('a named nozzle at an inline position keeps its own pipes; point-based routes attach by position', () => {
   const original = drawing();
   original.components[0].props.ports = { supply: { side: 'left', at: 0.33 } };
-  const ed = new Editor(original), ref = 'buffer.port.supply', tank = ed.component('buffer');
-  assert.equal(ed.tankPort('buffer.left@.330').ref, ref);
-  assert.deepEqual(ed.portsOf(tank).map((q) => q.name), ['coil1.in', 'coil1.out', 'heater', 'port.supply', 'top@0.5']);
+  const ed = new Editor(original), ref = 'buffer.port.supply', inline = 'buffer.left@0.33', tank = ed.component('buffer');
+  assert.equal(ed.tankPort('buffer.left@.330').ref, inline);
+  assert.deepEqual(ed.portsOf(tank).map((q) => q.name), ['coil1.in', 'coil1.out', 'heater', 'port.supply', 'left@0.33', 'top@0.5']);
   const point = ed.resolveRef(ref).point;
+  assert.deepEqual(ed.resolveRef(inline).point, point);
   ed.pipes.push({ pts: [[point[0] - 25, point[1]], point] });
-  assert.deepEqual([...ed.tankPipesForPorts([ref])], [0, 1, 7]);
+  assert.deepEqual([...ed.tankPipesForPorts([ref])], [7]);
+  assert.deepEqual([...ed.tankPipesForPorts(['buffer.left@.330'])], [0, 1, 7]);
   assert.ok(ed.removeTankPort(ref, { removePipes: true }));
-  assert.deepEqual(ed.pipes, original.pipes.slice(2));
+  assert.deepEqual(ed.pipes, original.pipes, 'the inline connection at the same position keeps its pipes');
   assert.equal(tank.props.ports, undefined);
   assert.ok(ed.undo());
   ed.editTankPort(ref, { at: 0.4 });
-  assert.equal(ed.pipes[0].to, ref);
-  assert.equal(ed.pipes[1].from, ref);
-  endAt(ed, 0, ref);
-  endAt(ed, 1, ref);
+  assert.equal(ed.pipes[0].to, inline);
+  assert.equal(ed.pipes[1].from, 'buffer.left@.330');
+  endAt(ed, 0, inline);
+  assert.notDeepEqual(ed.resolveRef(ref).point, point);
+});
+
+const samePointAs = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+
+test('moving a nozzle through another nozzle never takes over that nozzle\'s pipes (demo buffer)', () => {
+  const demo = require('../src/demo-project.json');
+  const ed = new Editor(structuredClone(demo), { tab: 'heating' });
+  const original = structuredClone(ed.layout()), pipes = structuredClone(ed.pipes);
+  const start = 'buffer.right@0.266666666667', other = 'buffer.right@0.366666666667';
+  const own = ed.pipes.findIndex((p) => p.to === start), theirs = ed.pipes.findIndex((p) => p.to === other);
+  const [x, y] = ed.resolveRef(start).point, otherPoint = ed.resolveRef(other).point;
+  const untouched = () => {
+    assert.equal(ed.pipes[theirs].to, other);
+    assert.deepEqual(ed.pipes.filter((_, i) => i !== own), pipes.filter((_, i) => i !== own));
+    assert.deepEqual([...ed.tankPipesForPorts([other])], [theirs]);
+  };
+
+  ed.beginGesture();
+  let ref = start, overlapped = false;
+  for (let dy = 5; dy <= 70; dy += 5) {
+    ref = ed.dragTankPort(ref, [x + 1, y + dy]) || ref;
+    if (ed.pipes[own].to === ref && samePointAs(ed.resolveRef(ref).point, otherPoint)) {
+      overlapped = true;
+      assert.deepEqual(ed.portsOf(ed.component('buffer')).filter((q) => samePointAs(q.point, otherPoint)).map((q) => q.ref), [ref, other]);
+    }
+    untouched();
+  }
+  ed.endGesture();
+  assert.ok(overlapped, 'the snapped drag rested exactly on the other nozzle');
+  assert.equal(ed.tankPort(ref).at, 0.5);
+  assert.equal(ed.pipes[own].to, ref);
+  endAt(ed, own, ref);
+  endAt(ed, theirs, other);
+  assert.ok(ed.undo());
+  assert.deepEqual(ed.layout(), original);
+
+  ref = ed.stepTankPort(start, 1);
+  while (!samePointAs(ed.resolveRef(ref).point, otherPoint)) ref = ed.stepTankPort(ref, 1);
+  assert.equal(ed.editTankPort(ref, { label: 'VL', direction: 'in' }), ref, 'label and arrow edits at the overlap');
+  untouched();
+  assert.deepEqual([...ed.tankPipesForPorts([ref])], [own]);
+  ed.stepTankPort(ref, 1);
+  ed.stepTankPort(ref, 1);
+  untouched();
+  endAt(ed, theirs, other);
+  ed.stepTankPort(ref, -1);
+  ed.stepTankPort(ref, -1);
+  const promoted = ed.stepTankPort(other, 1);
+  assert.notEqual(promoted, ref, 'stepping the other pipe end at the overlap moves that connection only');
+  assert.equal(ed.pipes[theirs].to, promoted);
+  assert.equal(ed.pipes[own].to, ref);
+  assert.ok(samePointAs(ed.resolveRef(ref).point, otherPoint));
+  ed.stepTankPort(promoted, -1);
+  assert.ok(ed.removeTankPort(ref, { removePipes: true }), 'removal at the overlap');
+  assert.equal(ed.pipes.length, pipes.length - 1);
+  assert.equal(ed.pipes.filter((p) => p.to === promoted).length, 1, 'the other connection keeps its pipe');
 });
 
 test('removing a coil or rod disconnects only its pipes; surviving coil refs and positions are retained', () => {
