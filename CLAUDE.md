@@ -92,7 +92,7 @@ are **generated**. Edit `src/`, then rebuild.
 See README.md for the full reference. Key points:
 - `components[]`: `{id, type, x, y, more?, props}`. Bindings in props: `"$slot"`,
   `{ "$": slot, map|scale|eq|gt|lt }`, `{avg:[]}`, `{all:[]}`, `{any:[]}`, `{tc: …}`.
-- `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "pipe" | "water" | "wire", pv?}`.
+- `pipes[]`: `{from, to, via?:[[x,y],…], t, active, speed?, kind?: "pipe" | "water" | "hotwater" | "circulation" | "wire", pv?}`.
   `from` and `to` name component ports, e.g. `pump_fw.out` and `fws.primaryIn`.
   Orthogonal routes respect port directions; `via` steers them. Use a `junction` for
   a shared endpoint (no hop). By default, a later pipe hops over earlier ones it crosses.

@@ -187,7 +187,7 @@
     (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
       const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
-      if (p.kind && !['pipe', 'wire', 'water'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      if (p.kind && !HC.PIPE_KINDS.includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
       checkPipeSizes(p, ['radius', 'hopRadius', 'bridgeMerge'], problem);
       if ('pts' in p) {
         if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
@@ -230,11 +230,15 @@
       attach(to.end, pipe.pts.slice().reverse());
     }
     for (const { i, pts } of pipes) if (!pts) errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`);
-    for (const { c, name, count } of ends.values()) {
-      if (c.type === 'junction') { if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`); }
-      else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
+    // A junction with one pipe is an open end: the pipe goes on, but is not connected here.
+    const openEnds = {};
+    for (const { c, name, count, dirs } of ends.values()) {
+      if (c.type === 'junction') {
+        if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
+        else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
+      } else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
     }
-    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })) };
+    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds };
   }
 
   // Component ids contain no dot, so a reference splits at the first one ("tank.coil1.in").
@@ -245,6 +249,7 @@
   }
 
   const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+  const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
   // Outward direction of a route at its first point, skipping repeated points.
   function leaving(pts) {
@@ -315,6 +320,24 @@
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
+  /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
+  const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  /**
+   * Add the render-only props that come from the drawing rather than from bindings: fitted
+   * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
+   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * open-end direction of a junction with one pipe (openEnds, from
+   * prepareDrawing). Mutates and returns p.
+   */
+  function drawProps(c, p, { media, openEnds } = {}) {
+    if (isObj(c.portAnchors)) {
+      p.anchors = c.portAnchors;
+      p.anchorScale = c.scale;
+    }
+    if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
+    if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
+    return p;
+  }
   /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"), and a label's placement. */
   const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
@@ -350,12 +373,23 @@
 
   /** A series run of port-connected position valves shares the most restrictive opening.
    * Valves only gate demand that a pipe in the run already signals; they never start flow.
-   * Stop at other parts (especially tees); this is not pump or full circuit inference. */
+   * Stop at other parts (especially tees); this is not pump or full circuit inference.
+   * Also returns valveColors (valve id -> colour of its medium) and media (component id ->
+   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES). */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
-    const incident = new Map(), valveColors = new Map();
+    const incident = new Map(), valveColors = new Map(), media = new Map();
     const states = pipes.map(({ p }) => {
-      const t = p.kind === 'water' || p.t === undefined ? null : resolve(p.t);
-      const color = p.kind === 'water' ? HC.WATER : HC.tempColor(t);
+      const medium = HC.mediumColor(p.kind);
+      const t = medium || p.t === undefined ? null : resolve(p.t);
+      const color = medium || HC.tempColor(t);
+      // Port stubs of a symbol take the colour of an attached domestic water pipe (first one wins).
+      if (medium && p.pts === undefined) for (const ref of [p.from, p.to]) {
+        const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
+        if (dot <= 0) continue;
+        const id = ref.slice(0, dot), name = ref.slice(dot + 1);
+        if (!media.has(id)) media.set(id, {});
+        media.get(id)[name] ??= medium;
+      }
       const on = pipeDemand(p, resolve, feeds);
       const sp = (p.speed === undefined ? 0.8 : resolve(p.speed)) || 0.8;
       const pv = p.pv === undefined ? 1 : resolve(p.pv);
@@ -371,7 +405,7 @@
         if (!incident.has(id)) incident.set(id, []);
         incident.get(id).push(row);
         // Follow the pipe medium unless the drawing supplies an explicit valve colour.
-        if (!valveColors.has(id) && (p.kind === 'water' || p.t !== undefined)) valveColors.set(id, color);
+        if (!valveColors.has(id) && (medium || p.t !== undefined)) valveColors.set(id, color);
       }
       return row;
     });
@@ -393,7 +427,7 @@
         pipe.sp *= opening / 100;
       }
     }
-    return { states, valveColors };
+    return { states, valveColors, media };
   }
 
   // ---------------------------------------------------------------- units
@@ -550,7 +584,7 @@
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
       (Array.isArray(D.pipes) ? D.pipes : []).forEach((p, i) => {
         if (!isObj(p)) return;
-        if (p.kind !== 'water') walk(p.t, 't', own(`pipe ${i}`), false);
+        if (!HC.mediumColor(p.kind)) walk(p.t, 't', own(`pipe ${i}`), false);
         walk(p.active, 'active', own(`pipe ${i}`), false);
         walk(p.speed, 'speed', own(`pipe ${i}`), true); walk(p.pv, 'pv', own(`pipe ${i}`), true);
       });
@@ -766,7 +800,7 @@ aside[hidden]{display:none}
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
         const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
-        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;
@@ -1224,8 +1258,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const { states, valveColors, media } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
+      const openEnds = this._cur?.openEnds;
+      for (const { c, p } of comps) drawProps(c, p, { media, openEnds });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
@@ -1237,7 +1273,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
         }).join('');
         const junctionSvg = comps.filter(({ c }) => c.type === 'junction' && isNum(c.x) && isNum(c.y))
-          .map(({ c }) => `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`).join('');
+          .map(({ c, p }) => `<g pointer-events="none">${HC.place(HC.junction({ open: p.open }), c.x, c.y)}</g>`).join('');
         const compSvg = comps.filter(({ c }) => !['housing', 'junction'].includes(c.type)).map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
@@ -1554,6 +1590,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
-    isProject, drawingsOf, waterValue, pipeOn, pipeStates, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+    isProject, drawingsOf, waterValue, pipeOn, pipeStates, drawProps, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -37,6 +37,15 @@
   const f = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : '–');
   const num = (v) => typeof v === 'number' && isFinite(v);
   const WATER = '#79c9f3';
+  // Domestic hot water and its circulation: light tones like cold water, off the heating
+  // temperature scale, so they never read as a heating flow or return.
+  const HOT_WATER = '#ff9a8b';
+  const CIRCULATION = '#d6a8ff';
+  /** Pipe kinds. The domestic water kinds have a fixed colour and ignore t. */
+  const PIPE_KINDS = ['pipe', 'water', 'hotwater', 'circulation', 'wire'];
+  const MEDIA = { water: WATER, hotwater: HOT_WATER, circulation: CIRCULATION };
+  /** Fixed colour of a domestic water pipe kind, or null (heating pipe, wire, unknown). */
+  const mediumColor = (kind) => (typeof kind === 'string' && Object.hasOwn(MEDIA, kind) ? MEDIA[kind] : null);
   const IDLE = 0.45; // opacity of pipes without flow
 
   // ---- display units. Values are always °C and bar internally; only text is converted.
@@ -324,7 +333,9 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
   const anglevalve = (props) => positionValve({ ...props, type: 'globe' }, true);
 
   // ---------- water supply ----------
-  const waterStub = (d, live = false) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color: WATER, flow: +live, outline: true })}</g>`;
+  const waterStub = (d, live = false, color = WATER) => `<g opacity="${live ? 1 : IDLE}">${pipePath(d, { color, flow: +live, outline: true })}</g>`;
+  /** Colour of a port's stub: media (render-only) maps port names to the domestic water colour of the attached pipe. */
+  const mediumAt = (media, name, fallback) => (media && typeof media === 'object' && typeof media[name] === 'string' ? media[name] : fallback);
   const waterChip = (x, y, w, text, color = C.ink) => `<rect data-outline x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="#10151c" stroke="#46515e"/>
 <text data-outline x="${x + w / 2}" y="${y + 12.4}" text-anchor="middle" class="hc-txt" font-size="10" font-weight="700" fill="${color}">${text}</text>`;
   const sleeve = (x, y) => `<rect data-outline x="${x - 4}" y="${y - 8}" width="8" height="16" rx="2" fill="#4e5968" stroke="#919daa"/>`;
@@ -504,9 +515,10 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
    * prop is set). The inlet stubs follow consumerFeeding. The status reads Running, Idle for a
    * real off/0, "–" while a set active/flow has no value (null), and nothing without either.
    * Inlets follow dir; the symbol stays upright. Hot-capable kinds draw a hot
-   * stub when a pipe is connected to `hot` (always, when connected is not given).
+   * stub when a pipe is connected to `hot` (always, when connected is not given). media
+   * (render-only) colours a stub like its attached domestic water pipe.
    */
-  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected } = {}) {
+  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected, media } = {}) {
     if (!CONSUMER_KINDS.includes(kind)) kind = 'toilet';
     if (!DIRECTIONS.includes(dir)) dir = 'right';
     const run = consumerRunning({ active, flow }), feed = consumerFeeding({ active, flow });
@@ -521,8 +533,8 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
     if (today !== undefined) chips.push([volumeText('Today', today), C.ink]);
     if (month !== undefined) chips.push([volumeText('Month', month), C.ink]);
     return svg('0 0 200 120', `
-${waterStub(consumerStub(ports.in), feed)}
-${hot ? `<g opacity="${feed ? 1 : IDLE}">${pipePath(consumerStub(ports.hot), { color: C.hot, flow: +feed, outline: true })}</g>` : ''}
+${waterStub(consumerStub(ports.in), feed, mediumAt(media, 'in', WATER))}
+${hot ? waterStub(consumerStub(ports.hot), feed, mediumAt(media, 'hot', C.hot)) : ''}
 <g transform="translate(${bx} 20)">
 <rect data-outline="body" width="80" height="80" rx="10" fill="#262d37" stroke="${run ? WATER : '#697787'}"/>
 <rect x="5" y="5" width="70" height="70" rx="7" fill="#161c24"/>
@@ -584,8 +596,8 @@ ${arrow ? `<path d="${arrow}" fill="none" stroke="#fff" stroke-width="1.5" strok
 ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" y="${angle === 90 ? 15 : -7}" text-anchor="${left ? 'end' : 'start'}" class="hc-txt" font-size="11" font-weight="600" fill="#fff" stroke="#141a22" stroke-width="2.5" paint-order="stroke">${xml(label)}</text>` : ''}</g>`;
   }
   // Unlike the hydraulic ports, these optional electrical ports have no stub; mark the ones a wire uses.
-  const powerNozzles = (type, names, connected) => names.filter((name) => Array.isArray(connected) && connected.includes(name)).map((name) => {
-    const port = resolvePort({ type, x: 0, y: 0 }, name);
+  const powerNozzles = (type, names, connected, anchors, anchorScale) => names.filter((name) => Array.isArray(connected) && connected.includes(name)).map((name) => {
+    const port = drawnPort(type, { anchors, anchorScale }, name);
     return `<g data-power-nozzle="${name}">${tankNozzle(port, {}, 0.65)}</g>`;
   }).join('');
   const SENSOR_POS = { top: 0.2, mid: 0.5, bottom: 0.82 };
@@ -608,11 +620,12 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
     return { x0, x1: right ? TANK_X + 18 : TANK_X + w - 18, y, turns, pitch, right };
   }
 
-  function coilPath({ x0, x1, y, turns, pitch, right }) {
-    const sx = right ? x0 + 22 : x0 - 22;
-    let d = `M${sx} ${y} L${x0} ${y}`;
+  /** Coil path; a lead jogs just inside the wall to a fitted port height (yIn, yOut). */
+  function coilPath({ x0, x1, y, turns, pitch, right }, yIn = y, yOut = y + pitch * turns) {
+    const sx = right ? x0 + 22 : x0 - 22, jog = right ? x0 + 8 : x0 - 8, end = y + pitch * turns;
+    let d = yIn === y ? `M${sx} ${y} L${x0} ${y}` : `M${sx} ${yIn} L${jog} ${yIn} L${jog} ${y} L${x0} ${y}`;
     for (let i = 0; i < turns * 2; i++) d += ` L${i % 2 ? x0 : x1} ${y + pitch * (i + 1) / 2}`;
-    d += ` L${sx} ${y + pitch * turns}`;
+    d += yOut === end ? ` L${sx} ${end}` : ` L${jog} ${end} L${jog} ${yOut} L${sx} ${yOut}`;
     return d;
   }
   /**
@@ -626,9 +639,10 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
    *  temps:      legacy [top, mid, bottom] array (implies sensorStyle 'side')
    *  ports:      named water connections { id: { side, at, label, direction } }, each drawn as a nozzle
    *  connected:  render-only: port names pipes use; inline side connections (["left@0.33"]) are also drawn as nozzles
+   *  anchors:    render-only: fitted port endpoints (portAnchors); nozzles and coil leads end at them
    */
   function tank({ w = TANK_W, h = TANK_H, temps, sensors, sensorPos = {}, sensorStyle, label = '', sub = '', labelY,
-    coils = [], heater, showTemps, ports, connected } = {}) {
+    coils = [], heater, showTemps, ports, connected, anchors } = {}) {
     const g = uid('tk');
     const X = TANK_X, Y = TANK_Y, { rx, ry } = tankBody({ w, h }) || { rx: 0, ry: 0 };
     let style = sensorStyle;
@@ -647,7 +661,9 @@ ${typeof label === 'string' && label ? `<text data-outline x="${left ? -8 : 8}" 
     // coils
     let coilSvg = '';
     coils.forEach((c, i) => {
-      const d = coilPath(coilGeometry(w, h, coils, i));
+      const geo = coilGeometry(w, h, coils, i);
+      const lead = (end) => drawnPort('tank', { w, h, coils, anchors }, `coil${i + 1}.${end}`)?.point[1];
+      const d = coilPath(geo, lead('in') ?? geo.y, lead('out') ?? geo.y + geo.pitch * geo.turns);
       const col = tempColor(c.t);
       coilSvg += `<path d="${d}" fill="none" stroke="#06090d" stroke-opacity=".5" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
       coilSvg += `<g opacity="${c.active ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/>`;
@@ -710,7 +726,7 @@ ${frac > 0 ? `<circle cx="${cx}" cy="${y}" r="${R}" fill="none" stroke="${C.ok}"
       const p = tankConnection(name, ports), at = p && `${p.side}@${p.at}`;
       if (!p || attached.has(at)) return '';
       attached.add(at);
-      const r = resolvePort({ type: 'tank', x: 0, y: 0, props: { w, h, ports } }, name);
+      const r = drawnPort('tank', { w, h, ports, anchors }, name);
       return r ? tankNozzle(r, p) : '';
     }).join('');
     return svg(`0 0 ${w + (style === 'side' ? 100 : 80)} ${h + 20}`, `
@@ -739,9 +755,10 @@ ${sens}${nozzles}`);
    * Counterflow plate heat exchanger (e.g. fresh-water station).
    * Primary (heating side) on the left: in top [0,35], out bottom [0,115].
    * Secondary (e.g. drinking water) on the right: in bottom [130,115], out top [130,35].
-   * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C.
+   * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C. media (render-only)
+   * colours a stub like its attached domestic water pipe instead of by temperature.
    */
-  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false } = {}) {
+  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false, media } = {}) {
     const g = uid('hx');
     // mirror: primary on the right, secondary on the left (ports mirrored at x = 130 - x)
     const plates = [];
@@ -750,9 +767,9 @@ ${sens}${nozzles}`);
       const x = 42 + i * 4.6;
       plates.push(`<rect x="${x.toFixed(1)}" y="26" width="3" height="98" rx="1.2" fill="url(#${g}${i % 2 ? 's' : 'p'})"/>`);
     }
-    const pipe = (d, t, on, sp, rev) => `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="10" stroke-linejoin="round"/>
-<g opacity="${on ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/></g>
-${on ? `<path class="hc-flow${rev ? ' hc-rev' : ''}" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}`;
+    const pipe = (d, t, on, sp, port) => `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".45" stroke-width="10" stroke-linejoin="round"/>
+<g opacity="${on ? 1 : IDLE}"><path d="${d}" fill="none" stroke="${mediumAt(media, port, tempColor(t))}" stroke-width="7" stroke-linejoin="round"/></g>
+${on ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}`;
     return svg('0 0 130 150', `
 <defs>
  <linearGradient id="${g}p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tPin)}"/><stop offset="1" stop-color="${tempColor(tPout)}"/></linearGradient>
@@ -760,10 +777,10 @@ ${on ? `<path class="hc-flow${rev ? ' hc-rev' : ''}" style="--d:${(0.9 / Math.ma
  <linearGradient id="${g}b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5b6573"/><stop offset=".5" stop-color="#8d98a6"/><stop offset="1" stop-color="#4a5361"/></linearGradient>
 </defs>
 <g${mirror ? ' transform="translate(130 0) scale(-1 1)"' : ''}>
-${pipe('M0 35H36', tPin, primary, speedP)}
-${pipe('M36 115H0', tPout, primary, speedP)}
-${pipe('M130 115H94', tSin, secondary, speedS)}
-${pipe('M94 35H130', tSout, secondary, speedS)}
+${pipe('M0 35H36', tPin, primary, speedP, 'primaryIn')}
+${pipe('M36 115H0', tPout, primary, speedP, 'primaryOut')}
+${pipe('M130 115H94', tSin, secondary, speedS, 'secondaryIn')}
+${pipe('M94 35H130', tSout, secondary, speedS, 'secondaryOut')}
 <rect x="33" y="17" width="68" height="118" rx="5" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
 <rect x="30" y="14" width="68" height="8" rx="3" fill="url(#${g}b)"/><rect x="30" y="124" width="68" height="8" rx="3" fill="url(#${g}b)"/>
@@ -802,9 +819,15 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
     : '<path data-outline d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/>'}</g>`;
 
   // ---------- flat-plate solar collector ----------
-  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side } = {}) {
+  /** anchors: render-only fitted port endpoints (portAnchors); a stub jogs outside the body to reach one. */
+  function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side, anchors, anchorScale } = {}) {
     const at = drawnSides('collector', { connect, side });
-    const stub = (s, y, t) => `<path data-outline d="${s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`}" stroke="${tempColor(t)}" stroke-width="7"/>`;
+    const fit = presetSides('collector', { connect, side }) ? { connect, side, anchors, anchorScale } : {};
+    const stub = (s, y, t, name) => {
+      const fy = drawnPort('collector', fit, name)?.point[1] ?? y;
+      const d = fy === y ? (s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`) : s === 'left' ? `M0 ${fy}H5V${y}H10` : `M140 ${y}H148V${fy}H156`;
+      return `<path data-outline d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/>`;
+    };
     const g = uid('sc');
     const risers = [];
     for (let x = 30; x <= 120; x += 15) risers.push(`M${x} 158V36`);
@@ -823,16 +846,22 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
 ${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <polygon points="17,120 75,27 100,27 17,160" fill="#fff" opacity=".06"/>
 <polygon points="17,173 33,173 133,60 133,40" fill="#fff" opacity=".04"/>
-${stub(at.out, 36, tTop)}${stub(at.in, 158, tBot)}
+${stub(at.out, 36, tTop, 'out')}${stub(at.in, 158, tBot, 'in')}
 ${weatherIcon(132, 20, sun)}
 <text data-outline x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
   }
 
   // ---------- radiator ----------
-  function radiator({ tIn = 45, tOut = 35, flow = true, connect, side } = {}) {
+  /** anchors: render-only fitted port endpoints (portAnchors); a stub jogs outside the body to reach one. */
+  function radiator({ tIn = 45, tOut = 35, flow = true, connect, side, anchors, anchorScale } = {}) {
     const g = uid('rd');
     const at = drawnSides('radiator', { connect, side });
-    const stub = (s, y, t) => `<path data-outline d="${s === 'left' ? `M2 ${y}H12` : `M168 ${y}H178`}" stroke="${tempColor(t)}" stroke-width="7"/>`;
+    const fit = presetSides('radiator', { connect, side }) ? { connect, side, anchors, anchorScale } : {};
+    const stub = (s, y, t, name) => {
+      const fy = drawnPort('radiator', fit, name)?.point[1] ?? y;
+      const d = fy === y ? (s === 'left' ? `M2 ${y}H12` : `M168 ${y}H178`) : s === 'left' ? `M14 ${y}H7V${fy}H2` : `M166 ${y}H173V${fy}H178`;
+      return `<path data-outline d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/>`;
+    };
     const hot = tIn >= 33 && flow;
     const fins = [];
     for (let i = 0; i < 7; i++) fins.push(`<rect x="${22 + i * 19}" y="34" width="10" height="52" rx="5" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>`);
@@ -841,7 +870,7 @@ ${weatherIcon(132, 20, sun)}
     return svg('0 0 180 112', `
 <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(tIn)}"/><stop offset="1" stop-color="${tempColor(tOut)}"/></linearGradient></defs>
 ${waves}
-${stub(at.in, 36, tIn)}${stub(at.out, 86, tOut)}
+${stub(at.in, 36, tIn, 'in')}${stub(at.out, 86, tOut, 'out')}
 <rect x="13" y="29" width="155" height="66" rx="9" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="10" y="26" width="155" height="66" rx="9" fill="url(#${g})" opacity="${flow ? 1 : .6}" stroke="#e3e9f0" stroke-opacity=".5" stroke-width="1.2"/>
 <rect x="10" y="26" width="155" height="22" rx="9" fill="#fff" opacity=".1"/>
@@ -850,8 +879,14 @@ ${fins.join('')}
   }
 
   // ---------- boiler ----------
-  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil' } = {}) {
+  /**
+   * anchors: render-only fitted port endpoints (portAnchors). The internal loop keeps its
+   * place above the burner; between the body and a fitted port it jogs to the port's height.
+   */
+  function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors, anchorScale } = {}) {
     const L = side === 'left';
+    const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors, anchorScale }, name)?.point[1] ?? y;
+    const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
     const gas = fuel === 'gas';
     if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
     const g = uid('bo');
@@ -880,16 +915,24 @@ ${fins.join('')}
 ${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
 ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
-${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M156 156H46Q36 156 36 146V122Q36 112 46 112H156';
+${(() => { const d = `M${e} ${ry}${ry === 156 ? '' : `H${j}V156`}${L ? 'H104Q114 156 114 146V122Q114 112 104 112' : 'H46Q36 156 36 146V122Q36 112 46 112'}${fy === 112 ? '' : `H${j}V${fy}`}H${e}`;
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
   return `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
 <text data-outline x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
   }
 
   // ---------- heat pump (monobloc outdoor unit) ----------
-  /** connected: render-only port names pipes use; the power port gets a nozzle when wired. */
-  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected } = {}) {
+  /**
+   * connected: render-only port names pipes use; the power port gets a nozzle when wired.
+   * anchors: render-only fitted port endpoints (portAnchors); flow and return lines jog
+   * outside the body to reach one.
+   */
+  function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected, anchors, anchorScale } = {}) {
     const g = uid('hp');
+    const line = (name, y, x) => {
+      const fy = drawnPort('heatpump', { anchors, anchorScale }, name)?.point[1] ?? y;
+      return fy === y ? `M0 ${y}H${x}` : `M0 ${fy}H4V${y}H${x}`;
+    };
     const running = mode === 'heat';
     const defrost = mode === 'defrost';
     const blades = [0, 120, 240].map((a) => `<path d="M0 0 C10 -6 24 -22 20 -40 C10 -40 2 -22 0 0Z" transform="rotate(${a})"/>`).join('');
@@ -910,10 +953,10 @@ ${(() => { const d = L ? 'M0 156H104Q114 156 114 146V122Q114 112 104 112H0' : 'M
 <circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
 <text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
 <text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${ft(tOut)}</text>
-<g opacity="${running ? 1 : IDLE}"><path data-outline d="M0 134H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
-<path data-outline d="M0 152H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
+<g opacity="${running ? 1 : IDLE}"><path data-outline d="${line('flow', 134, 58)}" fill="none" stroke="${tempColor(tFlow)}" stroke-width="7" stroke-linejoin="round"/>
+<path data-outline d="${line('return', 152, 58)}" fill="none" stroke="${tempColor(tRet)}" stroke-width="7" stroke-linejoin="round"/></g>
 <circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
-${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 152H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
+${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="${line('flow', 134, 52)}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/><path class="hc-flow" style="--d:.8s" d="${line('return', 152, 52)}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
 <text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${ft(tFlow)}</text>
 <text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${ft(tRet)}</text>
 <g transform="translate(184 88)">
@@ -923,12 +966,12 @@ ${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 134H52" stroke="
  ${grille}
  <path d="M-56 0H56M0 -56V56" stroke="#5a6574" stroke-opacity=".5" stroke-width="1"/>
  ${defrost ? `<circle r="56" fill="url(#${g}f)"/><g stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" class="hc-pulse">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><line y1="-16" y2="16"/><line x1="-5" y1="-11" x2="0" y2="-16"/><line x1="5" y1="-11" x2="0" y2="-16"/><line x1="-5" y1="11" x2="0" y2="16"/><line x1="5" y1="11" x2="0" y2="16"/></g>`).join('')}</g>` : ''}
-</g>${powerNozzles('heatpump', ['power'], connected)}`);
+</g>${powerNozzles('heatpump', ['power'], connected, anchors, anchorScale)}`);
   }
 
   // ---------- PV panel ----------
-  /** connected: render-only port names pipes use; wired outputs get a nozzle. */
-  function pv({ power = 0, sun = 0, peak = 6000, connected } = {}) {
+  /** connected: render-only port names pipes use; wired outputs get a nozzle (at its fitted endpoint, render-only anchors). */
+  function pv({ power = 0, sun = 0, peak = 6000, connected, anchors, anchorScale } = {}) {
     const g = uid('pv');
     if (!num(power)) power = null;
     const producing = power > 20;
@@ -954,7 +997,7 @@ ${weatherIcon(184, 16, sun)}
 <rect x="44" y="136" width="${(112 * pct).toFixed(1)}" height="16" rx="8" fill="#ffcc33" opacity=".22"/>
 <path d="M54 139l-5 9h5l-2 6 7-10h-5l2-5z" fill="${producing ? '#ffcc33' : '#5b6573'}"/>
 <text x="104" y="149" text-anchor="middle" class="hc-txt" font-size="12" font-weight="700" fill="${producing ? C.ink : '#7f8a99'}">${kw}</text>
-${powerNozzles('pv', ['out', 'aux'], connected)}`);
+${powerNozzles('pv', ['out', 'aux'], connected, anchors, anchorScale)}`);
   }
 
   /**
@@ -1182,9 +1225,10 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
 
   // ---------- tap / consumer ----------
   /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
-  function tap({ flow = null, t = null, mirror = false } = {}) {
+  /** media (render-only): the inlet and stream take the colour of an attached domestic water pipe. */
+  function tap({ flow = null, t = null, mirror = false, media } = {}) {
     const open = num(flow) && flow > 0.05;
-    const col = tempColor(t);
+    const col = mediumAt(media, 'in', tempColor(t));
     const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
 <rect data-outline="body" x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
 <path data-outline d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path data-outline d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
@@ -1262,13 +1306,14 @@ ${name ? `<text data-outline x="70" y="19.5" class="hc-txt" font-size="10" fill=
    * Tag-shaped connector where a pipe leaves this view. The port sits on the blunt end, the
    * point shows dir (the way the pipe continues). label defaults to target (the title of
    * the target view); value + unit (or temperature t) is shown under it; t also colours the
-   * pipe stub, unless kind is 'water' (a cold-water pipe: the stub has the water colour).
+   * pipe stub, unless kind is a domestic water kind ('water', 'hotwater', 'circulation'):
+   * then the stub has that pipe's fixed colour.
    * link: drawn as a link (the panel opens the target view on click).
    */
   function gate({ label = '', target = '', value, unit, t, kind, dir = 'right', w, link = false } = {}) {
     if (!GATE_DIRS.includes(dir)) dir = 'right';
     const [W, H] = gateSize(dir, w);
-    const col = xml(kind === 'water' ? WATER : t === undefined ? '#6b7685' : tempColor(t));
+    const col = xml(mediumColor(kind) || (t === undefined ? '#6b7685' : tempColor(t)));
     const title = String(label || target || 'View');
     let sub = value !== undefined ? fmtValue(value, unit) : t !== undefined ? ft(num(t) ? t : null) : '';
     if (target && label && label !== target) sub = sub ? `${sub} · ${target}` : String(target);
@@ -1318,8 +1363,22 @@ ${link ? `<path d="M${W - 24} 19l7 7-7 7" fill="none" stroke="#a9b4c2" stroke-wi
 ${rowSvg}`);
   }
 
-  // A tee is anchored at its centre, not at the top-left of the dot.
-  function junction() {
+  /**
+   * Open pipe end, centred on the end point: a cap across the pipe and a short dashed tail
+   * where it would go on. dir is that way (away from the pipe).
+   */
+  function pipeCap(dir) {
+    const angle = { right: 0, down: 90, left: 180, up: 270 }[dir] || 0;
+    return `<g class="hc-cap" transform="rotate(${angle})"><path d="M8 0H22" stroke="#9aa6b5" stroke-opacity=".75" stroke-width="2.4" stroke-dasharray="3 3.5" stroke-linecap="round"/>
+<rect data-outline="body" x="-1.5" y="-7.5" width="5.5" height="15" rx="1.5" fill="#c3ccd8" stroke="#232a33" stroke-width="1.2"/></g>`;
+  }
+  /** Open end at a drawing point [x, y], facing dir. */
+  const openEnd = ([x, y], dir) => `<g transform="translate(${x} ${y})">${pipeCap(dir)}</g>`;
+
+  // A tee is anchored at its centre, not at the top-left of the dot. open (render-only): with
+  // only one pipe attached, the way that pipe would go on; drawn as an open end instead.
+  function junction({ open } = {}) {
+    if (DIRECTIONS.includes(open)) return svg('0 0 12 12', pipeCap(open));
     return svg('0 0 12 12', '<circle data-outline="body" r="5" fill="#9aa6b5" stroke="#232a33" stroke-width="1.5"/>');
   }
 
@@ -1552,6 +1611,27 @@ ${rowSvg}`);
     return Array.isArray(p) && p.length === 2 && p.every(num) ? p : null;
   }
 
+  // Symbols whose artwork reaches a fitted endpoint itself (internal pipes, stubs, nozzles),
+  // given the render-only prop anchors (the component's portAnchors). Fitting moves a port by
+  // less than one step of the coarsest grid (20 units); anything further keeps a join.
+  const FIT_REACH = 20;
+  const DRAWS_FIT = { boiler: ['flow', 'return'], collector: ['in', 'out'], radiator: ['in', 'out'], heatpump: ['flow', 'return', 'power'], pv: ['out', 'aux'] };
+  const drawsFit = (type, name) => (type === 'tank' ? name !== 'heater' : Object.hasOwn(DRAWS_FIT, type) && DRAWS_FIT[type].includes(name));
+  const withinReach = (port, p) => Array.isArray(p) && p.length === 2 && p.every(num)
+    && Math.abs(p[0] - port.point[0]) + Math.abs(p[1] - port.point[1]) <= FIT_REACH;
+  /** A port as its artwork draws it, in SVG viewBox coordinates. Anchor keys and reach
+   * are in drawing units; divide a fitted point by the scale before SVG placement. */
+  function drawnPort(type, props, name) {
+    const c = { type, props, scale: props?.anchorScale, portAnchors: props?.anchors };
+    const port = localPort(c, name);
+    if (!port) return null;
+    const fitted = fittedPort(c, port), scale = symbolScale(c);
+    if (drawsFit(type, name) && withinReach(port, fitted)) {
+      return { ...port, point: scale === 1 ? fitted : fitted.map((v) => +(v / scale).toFixed(9)) };
+    }
+    return scale === 1 ? port : localPort({ type, props }, name);
+  }
+
   /** Resolve a named port to {point: [x, y], dir}, in drawing coordinates. */
   function resolvePort(c, name) {
     const { x, y } = c;
@@ -1582,7 +1662,8 @@ ${rowSvg}`);
     for (const name of names) {
       if (c.type === 'pv' && !connected.has(name)) continue;
       const port = localPort(c, name), fitted = port && fittedPort(c, port);
-      if (fitted && !samePoint(port.point, fitted)) joins.add(`M${port.point.join(' ')}L${fitted.join(' ')}`);
+      if (!fitted || samePoint(port.point, fitted) || (drawsFit(c.type, name) && withinReach(port, fitted))) continue;
+      joins.add(`M${port.point.join(' ')}L${fitted.join(' ')}`);
     }
     return joins.size ? `<path transform="translate(${c.x} ${c.y})" d="${[...joins].join(' ')}" fill="none" stroke="#4a5361" stroke-width="7" stroke-linecap="round"/>` : '';
   }
@@ -1764,10 +1845,10 @@ ${rowSvg}`);
 
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
-    C, WATER, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
-    ports, requiredPorts, resolvePort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
+    ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1960,7 +2041,7 @@ ${rowSvg}`);
     (Array.isArray(L.pipes) ? L.pipes : []).forEach((p, i) => {
       const problem = (message) => errors.push(`pipes[${i}]: ${message}`);
       if (!p || typeof p !== 'object' || Array.isArray(p)) return problem('not an object.');
-      if (p.kind && !['pipe', 'wire', 'water'].includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
+      if (p.kind && !HC.PIPE_KINDS.includes(p.kind)) return problem(`unknown kind "${p.kind}".`);
       checkPipeSizes(p, ['radius', 'hopRadius', 'bridgeMerge'], problem);
       if ('pts' in p) {
         if ('from' in p || 'to' in p || 'via' in p) return problem('use either "pts" or "from"/"to" with optional "via".');
@@ -2003,11 +2084,15 @@ ${rowSvg}`);
       attach(to.end, pipe.pts.slice().reverse());
     }
     for (const { i, pts } of pipes) if (!pts) errors.push(`pipes[${i}]: cannot route between the specified ports and waypoints.`);
-    for (const { c, name, count } of ends.values()) {
-      if (c.type === 'junction') { if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`); }
-      else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
+    // A junction with one pipe is an open end: the pipe goes on, but is not connected here.
+    const openEnds = {};
+    for (const { c, name, count, dirs } of ends.values()) {
+      if (c.type === 'junction') {
+        if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
+        else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
+      } else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
     }
-    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })) };
+    return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds };
   }
 
   // Component ids contain no dot, so a reference splits at the first one ("tank.coil1.in").
@@ -2018,6 +2103,7 @@ ${rowSvg}`);
   }
 
   const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+  const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
   // Outward direction of a route at its first point, skipping repeated points.
   function leaving(pts) {
@@ -2088,6 +2174,24 @@ ${rowSvg}`);
     return demand;
   }
   const pipeOn = (p, resolve, feeds) => pipeDemand(p, resolve, feeds) === true;
+  /** Symbols whose port stubs follow an attached domestic water pipe (render-only prop media). */
+  const MEDIA_TYPES = ['consumer', 'hx', 'tap'];
+  /**
+   * Add the render-only props that come from the drawing rather than from bindings: fitted
+   * port endpoints (anchors, with anchorScale for converting to artwork coordinates),
+   * stub colours of attached domestic water pipes (media, from pipeStates) and the
+   * open-end direction of a junction with one pipe (openEnds, from
+   * prepareDrawing). Mutates and returns p.
+   */
+  function drawProps(c, p, { media, openEnds } = {}) {
+    if (isObj(c.portAnchors)) {
+      p.anchors = c.portAnchors;
+      p.anchorScale = c.scale;
+    }
+    if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
+    if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
+    return p;
+  }
   /** A tank's ports are static geometry and labels, never bindings; so is every prop of a text (it may start with "$"), and a label's placement. */
   const staticProp = (c, key) => (c.type === 'tank' && key === 'ports') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
@@ -2123,12 +2227,23 @@ ${rowSvg}`);
 
   /** A series run of port-connected position valves shares the most restrictive opening.
    * Valves only gate demand that a pipe in the run already signals; they never start flow.
-   * Stop at other parts (especially tees); this is not pump or full circuit inference. */
+   * Stop at other parts (especially tees); this is not pump or full circuit inference.
+   * Also returns valveColors (valve id -> colour of its medium) and media (component id ->
+   * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES). */
   function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
-    const incident = new Map(), valveColors = new Map();
+    const incident = new Map(), valveColors = new Map(), media = new Map();
     const states = pipes.map(({ p }) => {
-      const t = p.kind === 'water' || p.t === undefined ? null : resolve(p.t);
-      const color = p.kind === 'water' ? HC.WATER : HC.tempColor(t);
+      const medium = HC.mediumColor(p.kind);
+      const t = medium || p.t === undefined ? null : resolve(p.t);
+      const color = medium || HC.tempColor(t);
+      // Port stubs of a symbol take the colour of an attached domestic water pipe (first one wins).
+      if (medium && p.pts === undefined) for (const ref of [p.from, p.to]) {
+        const dot = typeof ref === 'string' ? ref.indexOf('.') : -1;
+        if (dot <= 0) continue;
+        const id = ref.slice(0, dot), name = ref.slice(dot + 1);
+        if (!media.has(id)) media.set(id, {});
+        media.get(id)[name] ??= medium;
+      }
       const on = pipeDemand(p, resolve, feeds);
       const sp = (p.speed === undefined ? 0.8 : resolve(p.speed)) || 0.8;
       const pv = p.pv === undefined ? 1 : resolve(p.pv);
@@ -2144,7 +2259,7 @@ ${rowSvg}`);
         if (!incident.has(id)) incident.set(id, []);
         incident.get(id).push(row);
         // Follow the pipe medium unless the drawing supplies an explicit valve colour.
-        if (!valveColors.has(id) && (p.kind === 'water' || p.t !== undefined)) valveColors.set(id, color);
+        if (!valveColors.has(id) && (medium || p.t !== undefined)) valveColors.set(id, color);
       }
       return row;
     });
@@ -2166,7 +2281,7 @@ ${rowSvg}`);
         pipe.sp *= opening / 100;
       }
     }
-    return { states, valveColors };
+    return { states, valveColors, media };
   }
 
   // ---------------------------------------------------------------- units
@@ -2323,7 +2438,7 @@ ${rowSvg}`);
       for (const c of comps) if (typeof c.more === 'string' && c.more && !slots.has(c.more)) add(c.more, 'any', own(c.id), true);
       (Array.isArray(D.pipes) ? D.pipes : []).forEach((p, i) => {
         if (!isObj(p)) return;
-        if (p.kind !== 'water') walk(p.t, 't', own(`pipe ${i}`), false);
+        if (!HC.mediumColor(p.kind)) walk(p.t, 't', own(`pipe ${i}`), false);
         walk(p.active, 'active', own(`pipe ${i}`), false);
         walk(p.speed, 'speed', own(`pipe ${i}`), true); walk(p.pv, 'pv', own(`pipe ${i}`), true);
       });
@@ -2539,7 +2654,7 @@ aside[hidden]{display:none}
       this._views = (v.views || []).map((view) => {
         const pipes = view.pipes || [];
         const paths = HC.routeWithHops(pipes, { ...(view.drawing && view.drawing.pipeStyle) });
-        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })) };
+        return { id: view.id, title: view.title, icon: view.icon, drawingId: view.drawingId, drawing: view.drawing, ok: !view.fatal, pipes: pipes.map(({ p, i }, k) => ({ p, i, d: paths[k] })), openEnds: view.openEnds };
       });
       if (this._pick && !this._slots.has(this._pick)) this._pick = null;
       const cur = this._cur;
@@ -2997,8 +3112,10 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const { states, valveColors, media } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
+      const openEnds = this._cur?.openEnds;
+      for (const { c, p } of comps) drawProps(c, p, { media, openEnds });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
       const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
@@ -3010,7 +3127,7 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
           try { return `<g pointer-events="none">${HC.place(HC.housing(p), c.x, c.y)}</g>`; } catch (e) { return ''; }
         }).join('');
         const junctionSvg = comps.filter(({ c }) => c.type === 'junction' && isNum(c.x) && isNum(c.y))
-          .map(({ c }) => `<g pointer-events="none">${HC.place(HC.junction(), c.x, c.y)}</g>`).join('');
+          .map(({ c, p }) => `<g pointer-events="none">${HC.place(HC.junction({ open: p.open }), c.x, c.y)}</g>`).join('');
         const compSvg = comps.filter(({ c }) => !['housing', 'junction'].includes(c.type)).map(({ c, p }) => {
           let art, w = 80, h = 40;
           try {
@@ -3327,6 +3444,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   if (!customElements.get('heating-panel')) customElements.define('heating-panel', HeatingPanel);
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
-    isProject, drawingsOf, waterValue, pipeOn, pipeStates, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+    isProject, drawingsOf, waterValue, pipeOn, pipeStates, drawProps, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
