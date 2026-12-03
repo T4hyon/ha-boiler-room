@@ -57,11 +57,61 @@ test('new wells have evenly spaced grid outlets matching the artwork and retain 
   assert.doesNotMatch(art, /scale\(\.48\)/);
   for (const n of [0, 2.5, '2', HC.MAX_WELL_OUTLETS + 1]) assert.equal(ed.setWellOutletCount(id, n), false);
   assert.equal(HC.resolvePort(c, 'out4'), null);
-  assert.deepEqual(Lib.prepareDrawing(ed.cur).warnings, [], 'unused cover outlets are allowed');
+  assert.deepEqual(ed.portsOf(c).map(({ name, optional }) => [name, optional]), [['out', false], ['out2', true], ['out3', true]]);
+  assert.deepEqual(Lib.prepareDrawing(ed.cur).warnings, [`port "${id}.out": open end; no pipe is connected.`], 'the first outlet is required');
+  assert.notEqual(ed.connectToPoint(`${id}.out`, [160, 60]), -1);
+  assert.deepEqual(Lib.prepareDrawing(ed.cur).warnings, [], 'further cover outlets may stay unused');
   const invalid = { ...c, props: { kind: 'well', outlets: '$not_a_slot' } };
   assert.match(Lib.prepareDrawing({ ...ed.cur, components: [invalid] }).warnings[0], /"outlets" must be a whole number/);
   assert.equal(Lib.resolveProps(invalid, () => 2).outlets, '$not_a_slot');
   assert.equal(Lib.deriveSlots({ components: [invalid] }).size, 0);
+});
+
+const liveNozzles = (art) => [...art.matchAll(/<path class="hc-flow"[^>]*d="M(\d+) 30V0"/g)].map((m) => +m[1]);
+
+test('each well cover outlet animates with its own attached pipe, not with a shared well flag', () => {
+  const L = { ...D.blankLayout(), components: [
+    { id: 'well', type: 'watersource', x: 100, y: 200, props: { kind: 'well', outlets: 3 } },
+    { id: 'house_pump', type: 'pump', x: 120, y: 100, props: { on: '$house' } },
+    { id: 'garden_pump', type: 'pump', x: 200, y: 20, props: { on: '$garden' } },
+  ], pipes: [
+    { from: 'well.out', to: 'house_pump.in', kind: 'water', active: '$house' },
+    { from: 'well.out2', to: 'garden_pump.in', kind: 'water', active: '$garden' },
+  ] };
+  const { errors, pipes } = Lib.prepareDrawing(L);
+  assert.deepEqual(errors, []);
+  const well = L.components[0];
+  const art = (house, garden) => {
+    const resolve = (v) => Lib.resolveBinding(v, (k) => ({ house, garden })[k]);
+    const { livePorts } = Lib.pipeStates(pipes, new Map(), resolve);
+    return HC.watersource(Lib.drawProps(well, Lib.resolveProps(well, () => null), { livePorts }));
+  };
+  assert.deepEqual(liveNozzles(art(true, false)), [60]);
+  assert.deepEqual(liveNozzles(art(false, true)), [100]);
+  assert.deepEqual(liveNozzles(art(true, true)), [60, 100]);
+  assert.deepEqual(liveNozzles(art(false, false)), []);
+  const shared = { ...well, props: { ...well.props, active: true, pumpOn: true } };
+  assert.deepEqual(liveNozzles(HC.watersource(Lib.drawProps(shared, Lib.resolveProps(shared, () => null), { livePorts: new Map() }))), [],
+    'a well-wide flag does not animate cover outlets');
+});
+
+test('the demo well feeds a separate pump part from its cover outlet', () => {
+  const demo = require('../src/demo-project.json');
+  const water = demo.drawings.water;
+  const well = water.components.find(({ id }) => id === 'water_well');
+  assert.ok(HC.validWellOutlets(well.props.outlets));
+  assert.equal(well.props.pumpOn, undefined);
+  const outlet = water.pipes.find(({ from }) => from === 'water_well.out');
+  const pump = water.components.find(({ id }) => id === outlet.to.split('.')[0]);
+  assert.equal(pump.type, 'pump');
+  assert.deepEqual(Lib.prepareDrawing(water).warnings, []);
+  const { pipes } = Lib.prepareDrawing(water);
+  for (const flow of [0, 4.2]) {
+    const { livePorts } = Lib.pipeStates(pipes, new Map(), (v) => Lib.resolveBinding(v, (k) => (k === 'water_well_flow' ? flow : 0)));
+    const p = Lib.drawProps(well, Lib.resolveProps(well, () => null), { livePorts });
+    assert.deepEqual(liveNozzles(HC.watersource(p)), flow ? [60] : []);
+    assert.equal(Lib.resolveBinding(pump.props.on, (k) => (k === 'water_well_flow' ? flow : 0)), flow > 0);
+  }
 });
 
 test('removing well outlets protects connected pipes and undo restores count and routes', () => {

@@ -345,7 +345,7 @@
   /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
-    const required = new Set(HC.requiredPorts(c.type, c.props));
+    const required = new Set(HC.requiredPorts(c.type));
     return HC.portNames(c).map((name) => {
       const r = HC.resolvePort(c, name);
       if (!r) return null;
@@ -2565,9 +2565,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
     const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
     const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
-    const { states, valveColors, media } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const { states, valveColors, media, livePorts } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
-    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, openEnds: v.openEnds });
+    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, livePorts, openEnds: v.openEnds });
     pipes.forEach(({ p, i }, k) => {
       const d = paths[k], { color, on, sp, pv } = states[k];
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
@@ -3506,7 +3506,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     if (c.type !== 'junction' && c.type !== 'housing') h += field('more (slot)', 'text', c.more, (v) => ed.setField(id, 'more', v && v.replace(/^\$/, '')));
     h += `<div class="acts">${D.canRotate(c) ? action('Rotate (R)', () => ed.rotate(id)) : ''}${D.canMirror(c) ? action('Mirror (M)', () => ed.mirror(id)) : ''}${action('Duplicate', () => ed.duplicate([id]))}${action('Copy', () => copySel([id]))}${action('Delete', () => { ed.sel = [`c:${id}`]; ed.deleteSelection(); }, 'danger')}</div>`;
     const source = c.type === 'watersource', sourceKind = props.kind || 'mains';
-    const well = source && sourceKind === 'well';
+    const well = source && sourceKind === 'well', cover = well && HC.validWellOutlets(props.outlets);
     for (const [path, kind, spec] of D.SCHEMA[c.type] || []) {
       if (source && path === 'kind') {
         h += field(path, kind, props.kind, (v) => {
@@ -3518,6 +3518,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       }
       if (source && !['label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
       if (well && path === 'pumpOn' && props.pumpOn == null) continue;
+      if (cover && path === 'active') continue;
       if (kind === 'valveType') {
         const t = D.valveTypeField(c);
         h += field('type', 'enum', t.value, (v) => ed.setValveType(id, v), { opts: t.opts, def: t.def }, t.labels);

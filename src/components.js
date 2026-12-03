@@ -346,7 +346,11 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
   const wellCoverPorts = (count) => validWellOutlets(count)
     ? Object.fromEntries(Array.from({ length: count }, (_, i) => [wellOutletName(i), [60 + 40 * i, 0, 'up']])) : {};
 
-  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active, outlets } = {}) {
+  /**
+   * livePorts (render-only): names of the ports whose attached pipe carries flow; a well's
+   * cover outlets follow them one by one. Mains, cisterns and side-outlet wells use active.
+   */
+  function watersource({ kind = 'mains', label, p, t, level, fill, pumpOn, active, outlets, livePorts } = {}) {
     const flowing = active != null ? !!active : kind === 'well' && pumpOn === true;
     if (kind === 'well' || kind === 'cistern') {
       const well = kind === 'well';
@@ -360,8 +364,8 @@ ${closed && !ball ? `<path d="${angle ? 'M31 49L49 31' : 'M40 36V64'}" fill="non
       const width = cover ? 120 + 40 * (outlets - 1) : 154;
       const body = cover ? width - 18 : well ? 84 : 107;
       const x = well ? 19 : 15, end = cover ? width - 19 : well ? 86 : 110;
-      const nozzles = cover ? Object.values(wellCoverPorts(outlets)).map(([px]) =>
-        `${waterStub(`M${px} 30V0`, flowing)}<g transform="rotate(90 ${px} 11)">${sleeve(px, 11)}</g>`).join('')
+      const nozzles = cover ? Object.entries(wellCoverPorts(outlets)).map(([name, [px]]) =>
+        `${waterStub(`M${px} 30V0`, Array.isArray(livePorts) && livePorts.includes(name))}<g transform="rotate(90 ${px} 11)">${sleeve(px, 11)}</g>`).join('')
         : waterStub(well ? 'M77 92V23H154' : 'M116 87H154', flowing) + sleeve(well ? 102 : 118, y);
       return svg(`0 0 ${width} 124`, `
 <rect data-outline="body" x="9" y="8" width="${body}" height="96" rx="${well ? 7 : 21}" fill="#262d37" stroke="#8896a7"/>
@@ -1593,8 +1597,7 @@ ${rowSvg}`);
   }
 
   /** Names of the fixed ports that a complete layout connects to a pipe. */
-  function requiredPorts(type, props) {
-    if (type === 'watersource' && props?.kind === 'well' && validWellOutlets(props.outlets)) return [];
+  function requiredPorts(type) {
     const table = Object.hasOwn(ports, type) ? ports[type] : null;
     return table && typeof table === 'object' ? Object.keys(table).filter((name) => table[name][3] !== 'optional') : [];
   }

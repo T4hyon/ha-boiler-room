@@ -344,7 +344,7 @@
   /** Defined ports of a component, including named tank water connections. */
   function portList(c) {
     if (!c || !c.id || !Object.hasOwn(HC.ports, c.type)) return [];
-    const required = new Set(HC.requiredPorts(c.type, c.props));
+    const required = new Set(HC.requiredPorts(c.type));
     return HC.portNames(c).map((name) => {
       const r = HC.resolvePort(c, name);
       if (!r) return null;

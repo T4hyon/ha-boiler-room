@@ -509,19 +509,23 @@ The hot inlet draws a short stub only when a pipe is connected to it: red, or th
 colour when a `hotwater` pipe feeds it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
-`"label": "Netz"`. On a source or check valve, optional `active` takes the same forms as a
-pipe's `active` and animates the short internal pipe with the connected line. Without it,
-the stubs stay idle, except when a well's legacy built-in pump is running.
+`"label": "Netz"`. On a house connection, cistern, side-outlet well or check valve, optional
+`active` takes the same forms as a pipe's `active` and animates the short internal pipe with
+the connected line. Without it, that pipe stays idle, except when a side-outlet well's
+built-in pump is running. A well's cover outlets do not use `active`: each one animates while
+the pipe connected to it carries flow, so outlets feeding pumps that run independently are
+animated independently.
 
 New wells start with one cover outlet. In either designer, select the well and use
 **Add outlet** or **Remove outlet** under **Ports**. Outlets are spaced evenly across the
 cover and named from left to right: `out`, `out2`, `out3`, and so on. Removal takes the
 last outlet first and asks before deleting any attached pipes; the first outlet always
-remains. Draw pumps as separate parts on their respective pipes. A version 1 well without
-`outlets` keeps its original right-side `out`; adding an outlet moves it to the cover
-without changing the name used by port-referenced pipes. Existing `pumpOn` bindings
-continue to display the built-in pump, but the designer does not offer that field for
-new wells.
+remains. Like the side outlet, `out` needs a pipe (otherwise validation reports an open
+end); further outlets may stay unused. Draw pumps as separate parts on their respective
+pipes, as the demo's water tab does. A version 1 well without `outlets` keeps its original
+right-side `out`; adding an outlet moves it to the cover without changing the name used by
+port-referenced pipes. Existing `pumpOn` bindings continue to display the built-in pump, but
+the designer does not offer that field for new wells.
 
 Bind cumulative readings and period totals in `mL`, `L`, `m³`/`m3`, `ft³`, `CCF`, or
 `gal` (US gallons; `imp gal` is also supported). Rates can use those volume units per `s`,

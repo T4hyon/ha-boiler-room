@@ -8,8 +8,13 @@ All notable changes to Heating Panel are documented here. The format is based on
 ### Added
 
 - Wells can have one to eight pipe outlets along the shaft cover. Both designers can add
-  or remove them and ask before removing an attached pipe. Draw new pumps as separate
-  parts; existing wells keep their side outlet and any built-in pump binding.
+  or remove them and ask before removing an attached pipe. Each outlet animates with the
+  pipe connected to it. Draw new pumps as separate parts; existing wells keep their side
+  outlet and any built-in pump binding.
+
+### Changed
+
+- The demo's well uses a cover outlet with a separate well pump on its pipe.
 
 ## [0.10.0] - 2026-12-03
 
