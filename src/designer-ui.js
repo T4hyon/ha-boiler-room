@@ -1037,12 +1037,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     wheelSum = 0;
     doStep(el.dataset.step, dir, ev.altKey);
   }, { passive: false });
-  $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step]')) ev.preventDefault(); });
+  $('props').addEventListener('mousedown', (ev) => { if (ev.target.closest('button[data-step], [data-prop-tab]')) ev.preventDefault(); });
   $('props').addEventListener('click', (ev) => {
     const tab = ev.target.closest('[data-prop-tab]');
     if (tab) {
+      if (ev.detail) { root.activeElement?.blur(); if (embedded) svg.focus({ preventScroll: true }); }
       activatePropertyTab(tab);
-      if (ev.detail) { tab.blur(); if (embedded) svg.focus({ preventScroll: true }); }
       return;
     }
     const s = ev.target.closest('button[data-step]');
