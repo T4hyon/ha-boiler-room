@@ -757,12 +757,13 @@ file ask first when the drawing has changes that you have not downloaded or copi
    - Pipes with an absolute route (`pts`) keep their points when parts move; edit them in
      the pipe's raw JSON.
 4. **Properties**: in both designers, a selected part shows only the tabs it needs:
-   *General* (id, label, position, orientation, scale and raw JSON), *Connections* (ports,
-   tank coils and heating rod), *Values/Links* (slots, readings, display options and links
-   to other drawings), and *Style* (such as colours, frames and text formatting). Pipes
-   have *General* for routing, flow settings and raw JSON, and *Style* for corner and hop
-   overrides. The editor remembers the last tab used for each part type (and for pipes)
-   while it is open. Use the left/right arrows to switch when a property tab has focus.
+   *General* (id, label, type, position, size, orientation, scale and raw JSON), *Connections*
+   (ports, connection sides, tank coils and heating rod), *Values/Links* (slots, readings,
+   display options and links to other drawings), and *Style* (such as colours, frames and
+   text formatting). Pipes have *General* for routing, flow settings and raw JSON, and
+   *Style* for corner and hop overrides. The editor remembers the last tab used for each
+   part type (and for pipes) while it is open. Use the left/right arrows to switch when a
+   property tab has focus.
    Bindings are still written as `$slot` or an expression such as `{ "$": "mixer", "gt": 0 }`;
    actual entity assignments remain in panel setup. With nothing selected, the side panel
    shows layout-wide pipe style, drawing size, *Fit to content*, header, chips and slot
