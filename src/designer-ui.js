@@ -34,7 +34,7 @@ window.HPDesignerUI = { mount(root, embedded) {
   const view = Object.assign({ zoom: 1, grid: 10, snap: true, precision: D.PRECISION },
     embedded ? pick1(safeParse(viewSaved), 'precision') : safeParse(viewSaved), { mode: 'edit', pxSteps: false });
   if (!PRECISIONS.includes(view.precision)) view.precision = D.PRECISION;
-  let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null;
+  let gesture = null, hover = null, syncedAt = -1, testRev = 0, lastTap = null, spaceHeld = false;
   const svg = $('canvas'), stage = $('stage');
   const pointers = new Map();
   $('styles').innerHTML = HC.junction(); // the library's shared animation CSS
@@ -413,13 +413,19 @@ window.HPDesignerUI = { mount(root, embedded) {
     if (pointers.size === 2) { // pinch to zoom
       if (gesture) cancelEdit(gesture);
       const [a, b] = [...pointers.values()];
-      gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: view.zoom };
+      gesture = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]), z0: view.zoom, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
       return;
     }
-    if (ev.button > 0 || pointers.size > 2) return;
+    if (pointers.size > 2) return;
+    const mods = { button: ev.button, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, space: spaceHeld };
+    // Middle button or Space+drag pans anywhere, also over parts.
+    const early = D.pressIntent({ ...mods, onPart: true });
+    if (early !== 'pan' && ev.button > 0) return;
     if (embedded) svg.focus({ preventScroll: true });
     capture(svg, ev.pointerId);
+    if (early === 'pan') { ev.preventDefault(); startPan(ev); return; }
     const p = toLayout(ev);
+    const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
     if (view.mode === 'test') {
       const c = componentAt(ev.target) || smallComponentAt(ev.target);
       const target = linkTarget(c);
@@ -432,17 +438,17 @@ window.HPDesignerUI = { mount(root, embedded) {
         schedule();
         return;
       }
-      gesture = { type: 'pan', x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+      startPan(ev);
       return;
     }
     const handle = ev.target.closest && ev.target.closest('[data-h]');
-    if (handle?.dataset.h === 'housing' && !ev.shiftKey) {
+    if (handle?.dataset.h === 'housing' && !add) {
       const c = selectedHousing();
       if (!c) return;
       gesture = { type: 'housing', id: c.id, frame: D.housingFrame(c), edge: handle.dataset.k, start: p, started: false };
       return;
     }
-    if (handle?.dataset.h === 'label' && !ev.shiftKey) {
+    if (handle?.dataset.h === 'label' && !add) {
       const l = shownLabel(ed.component(handle.dataset.k));
       if (!l) return;
       gesture = { type: 'label', id: handle.dataset.k, at: [l.x, l.y], start: p, started: false };
@@ -489,33 +495,39 @@ window.HPDesignerUI = { mount(root, embedded) {
     }
     const hit = handle?.dataset.h === 'housing' ? { kind: 'comp', c: selectedHousing() } : pick(p, ev.target, ev.altKey);
     if (hit && hit.kind === 'port') {
-      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id, shift: ev.shiftKey };
+      gesture = { type: 'connect', anchor: hit.ref, cur: p, target: null, start: p, selectOnClick: hit.c?.id, shift: add };
       schedule();
       return;
     }
     if (hit && hit.kind === 'comp') {
       const key = `c:${hit.c.id}`;
-      if (ev.shiftKey) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key];
+      if (add) ed.sel = ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key];
       else if (!ed.sel.includes(key)) ed.sel = [key];
       const ids = [hit.c.id, ...ed.sel.filter((x) => x.startsWith('c:') && x !== key).map((x) => x.slice(2))];
       ed.beginGesture();
-      gesture = { type: 'move', key, plan: ed.dragPlan(ids), start: p, moved: false, shift: ev.shiftKey };
+      gesture = { type: 'move', key, plan: ed.dragPlan(ids), start: p, moved: false, shift: add };
       schedule();
       return;
     }
     if (hit && hit.kind === 'pipe') {
       const key = `p:${hit.i}`;
-      ed.sel = ev.shiftKey ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
+      ed.sel = add ? (ed.sel.includes(key) ? ed.sel.filter((x) => x !== key) : [...withoutTankPort(), key]) : [key];
       schedule();
       return;
     }
-    if (ev.shiftKey) gesture = { type: 'marquee', start: p, cur: p };
-    else {
-      ed.sel = [];
-      gesture = { type: 'pan', x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
-    }
+    // Empty space: drag a selection box (Shift adds to the selection), Ctrl/Cmd+drag pans.
+    const intent = D.pressIntent({ ...mods, onPart: false });
+    if (intent === 'pan') startPan(ev);
+    else gesture = { type: 'marquee', start: p, cur: p, add: intent === 'marquee-add', moved: false };
     schedule();
   });
+
+  function startPan(ev) {
+    gesture = { type: 'pan', x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+    svg.style.cursor = 'grabbing';
+  }
+  // macOS turns Ctrl+click into a context menu; on the drawing it toggles the selection instead.
+  svg.addEventListener('contextmenu', (ev) => { if (ev.ctrlKey && view.mode !== 'test') ev.preventDefault(); });
 
   svg.addEventListener('pointermove', (ev) => {
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, [ev.clientX, ev.clientY]);
@@ -525,8 +537,12 @@ window.HPDesignerUI = { mount(root, embedded) {
     const g = gesture;
     if (g.type === 'pinch') {
       if (pointers.size < 2) return;
-      const [a, b] = [...pointers.values()];
-      setZoom(g.z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (g.d0 || 1), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      // Two fingers: the midpoint pans, the distance zooms around it.
+      const [a, b] = [...pointers.values()], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      stage.scrollLeft -= mid[0] - g.mid[0];
+      stage.scrollTop -= mid[1] - g.mid[1];
+      g.mid = mid;
+      setZoom(g.z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (g.d0 || 1), mid);
       return;
     }
     if (g.type === 'pan') {
@@ -603,7 +619,10 @@ window.HPDesignerUI = { mount(root, embedded) {
       }
       g.cur = p;
       g.target = dropTarget(p, g);
-    } else if (g.type === 'marquee') g.cur = p;
+    } else if (g.type === 'marquee') {
+      g.cur = p;
+      g.moved ||= Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) >= px(4);
+    }
     schedule();
   });
 
@@ -634,11 +653,11 @@ window.HPDesignerUI = { mount(root, embedded) {
       const target = dropTarget(toLayout(ev), g);
       if (target?.ref && !ed.reconnect(g.i, g.end, target.ref)) flash('Cannot reconnect there.', true);
     } else if (g.type === 'marquee') {
-      const r = rectOf(g.start, g.cur);
-      const inside = (b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
-      const keys = ed.components.filter((c) => isObj(c) && isNum(c.x) && isNum(c.y) && inside(c.type === 'housing' ? D.housingFrame(c) : (c.type === 'tank' && D.tankBody(c)) || D.bbox(c))).map((c) => `c:${c.id}`);
-      ed.sel = [...new Set([...withoutTankPort(), ...keys])];
+      // A click on empty space clears the selection; Shift+click keeps it.
+      const keys = g.moved ? ed.componentsIn(rectOf(g.start, g.cur)) : [];
+      ed.sel = g.add ? [...new Set([...withoutTankPort(), ...keys])] : keys;
     }
+    if (g.type === 'pan') updateHover(toLayout(ev), ev.target, ev.altKey);
     schedule();
   }
   svg.addEventListener('pointerup', (ev) => finish(ev, false));
@@ -658,6 +677,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       return;
     }
     const prev = hover?.ref;
+    if (spaceHeld) {
+      hover = null;
+      svg.style.cursor = 'grab';
+      hint('Space+drag pans the drawing.');
+      if (prev) schedule();
+      return;
+    }
     const handle = targetEl.closest?.('[data-h="housing"], [data-h="end"], [data-h="label"]');
     if (handle) {
       hover = null;
@@ -672,9 +698,9 @@ window.HPDesignerUI = { mount(root, embedded) {
     svg.style.cursor = k === 'port' ? 'crosshair' : k === 'comp' || k === 'tank-port' ? 'move' : k === 'pipe' ? 'pointer' : 'grab';
     hint(k === 'tank-port' ? 'Click for port properties; drag to move, or Alt+drag to wire.'
       : k === 'port' ? `${fmtRef(hover.ref)}: drag to another port, a tank side or a pipe to connect.`
-      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.tankHandles(hover.c).length ? '; select it to drag its sensors, coils and heating rod' : ''}; Shift+click adds to the selection.`
+      : k === 'comp' ? `${hover.c.id} (${hover.c.type}): drag to move${hover.c.type === 'housing' ? ' with its contents' : hover.c.type === 'junction' ? '; select it and drag its + handle (or Alt+drag it) to start a pipe' : D.tankHandles(hover.c).length ? '; select it to drag its sensors, coils and heating rod' : ''}; Shift or Ctrl/Cmd+click adds to the selection.`
         : k === 'pipe' ? 'Click to select the pipe, then drag its handles to bend or reconnect it.'
-          : 'Drag to pan; Shift+drag to select an area. Drag parts from the palette.');
+          : 'Drag to select an area; Space+drag, middle-drag or Ctrl/Cmd+drag pans. Drag parts from the palette.');
     if (hover?.ref !== prev) schedule();
   }
 
@@ -1048,7 +1074,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     return `<h3>${ed.sel.length} items selected</h3>
 <div class="acts">${comps.length ? action('Duplicate', () => ed.duplicate(comps)) + action('Copy', () => copySel(comps)) : ''}${action('Delete', () => ed.deleteSelection(), 'danger')}</div>
-<p class="help">Drag one of them to move all. Shift+click toggles an item.</p>`;
+<p class="help">Drag one of them to move all. Shift+click or Ctrl/Cmd+click toggles an item; a click on empty space clears the selection.</p>`;
   }
 
   const SCALE_PRESETS = [50, 75, 100, 125, 150, 175, 200];
@@ -1584,10 +1610,12 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 <h4>Select, move, rotate</h4><ul>
 <li>Click a part to select it and edit its properties on the right; drag it to move it. With <i>Snap</i> on, ports land on the grid.</li>
 <li><i>Symbol scale</i> resizes fixed-size parts and their ports. Sized parts such as tanks keep their own dimensions.</li>
-<li>${k('Shift')}+click adds a part or pipe to the selection or removes it; ${k('Shift')}+drag on empty space selects an area; ${k('Ctrl', 'A')} selects all parts. Drag one selected part to move all of them.</li>
+<li>Drag on empty space to draw a selection box: it selects every part completely inside (with ${k('Shift')}, adds them). A click on empty space clears the selection.</li>
+<li>${k('Shift')}+click or ${k('Ctrl')}/${k('Cmd')}+click adds a part or pipe to the selection or removes it; ${k('Ctrl', 'A')} selects all parts. Drag one selected part to move all of them.</li>
 <li>${k('R')} rotates, ${k('M')} mirrors (or the buttons in the properties). Arrow keys nudge by one grid step, with ${k('Shift')} by 1 px.</li>
 <li>Drag a housing by its interior to move it with everything inside. Select it, then drag an edge or corner to resize it without moving any parts.</li>
-<li>Drag empty space to pan; ${k('Ctrl')}+wheel or pinch zooms; <b>Fit</b> shows the whole drawing.</li>
+<li>Pan: hold ${k('Space')} and drag, drag with the middle mouse button, ${k('Ctrl')}/${k('Cmd')}+drag on empty space, or scroll with two fingers on a trackpad. ${k('Ctrl')}+wheel or pinch zooms; <b>Fit</b> shows the whole drawing.</li>
+<li>Touch: one finger on empty space draws a selection box; two fingers pan, pinch zooms.</li>
 </ul>
 <h4>Connect pipes</h4><ul>
 <li>Drag from a port marker to another port. Drop on a tank edge to connect at that height, on a pipe to add a tee (junction), or in free space for an open end (a pipe that goes on but is not connected).</li>
@@ -1705,6 +1733,13 @@ ${save}
     if (root.querySelector('dialog[open]')) return;
     if (embedded && mod && key === 's') { ev.preventDefault(); embedded.save(); return; }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    // Space held: dragging pans (buttons and folds keep Space for themselves).
+    if (ev.key === ' ' && !mod && !ev.target.closest?.('button, a, summary')) {
+      ev.preventDefault();
+      if (!spaceHeld && !gesture) svg.style.cursor = 'grab';
+      spaceHeld = true;
+      return;
+    }
     const comps = ed.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2));
     let handled = true;
     if (mod && key === 'z') { if (ev.shiftKey) ed.redo(); else ed.undo(); } else if (mod && key === 'y') ed.redo();
@@ -1733,6 +1768,14 @@ ${save}
     } else handled = false;
     if (handled) { ev.preventDefault(); schedule(); }
   });
+
+  function releaseSpace() {
+    if (!spaceHeld) return;
+    spaceHeld = false;
+    if (!gesture) svg.style.cursor = '';
+  }
+  root.addEventListener('keyup', (ev) => { if (ev.key === ' ') releaseSpace(); });
+  window.addEventListener('blur', releaseSpace);
 
   // ------------------------------------------------------------------ autosave
   let savedAt = -1;

@@ -793,8 +793,16 @@ globe, diaphragm, control, angle and check valves, water filter, water meter, wa
 consumer, gate), <kbd>M</kbd> mirror (heat exchanger, tap, boiler side, 3-way and mixing valves),
 <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate, arrow keys
 nudge, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo /
-redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode. Shift+drag on
-an empty area selects a group. On a touch screen, drag on an empty area to pan.
+redo, <kbd>Ctrl</kbd>+wheel or pinch to zoom, <kbd>T</kbd> toggles test mode.
+
+Selecting and panning: drag on an empty area to draw a selection box; it selects every part
+completely inside (<kbd>Shift</kbd>+drag adds them to the selection). <kbd>Shift</kbd>+click or
+<kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+click adds a part or pipe to the selection or removes it, and a
+click on an empty area clears the selection. Drag any selected part to move the whole
+selection. To pan, hold <kbd>Space</kbd> and drag, drag with the middle mouse button,
+<kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+drag on an empty area, or scroll with two fingers on a
+trackpad. On a touch screen, one finger on an empty area draws a selection box, two fingers
+pan and a pinch zooms.
 <kbd>?</kbd> or **? Help** in the toolbar opens a short built-in guide (adding parts,
 connecting pipes, moving and rotating, multi-select, tabs and drawings, saving, shortcuts)
 in both the standalone designer and the editor in Home Assistant.
