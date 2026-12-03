@@ -819,20 +819,23 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
     : '<path data-outline d="M3 -9 A9.5 9.5 0 1 0 9 4 A7.5 7.5 0 1 1 3 -9Z" fill="#c9d3e6"/>'}</g>`;
 
   // ---------- flat-plate solar collector ----------
-  /** anchors: render-only fitted port endpoints (portAnchors); the headers run at their heights. */
+  /** anchors: render-only fitted port endpoints (portAnchors); a stub jogs outside the body to reach one. */
   function collector({ tTop = 20, tBot = 15, flow = false, sun = 0, connect, side, anchors } = {}) {
     const at = drawnSides('collector', { connect, side });
     const fit = presetSides('collector', { connect, side }) ? { connect, side, anchors } : {};
-    const top = drawnPort('collector', fit, 'out')?.point[1] ?? 36, bot = drawnPort('collector', fit, 'in')?.point[1] ?? 158;
-    const stub = (s, y, t) => `<path data-outline d="${s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`}" stroke="${tempColor(t)}" stroke-width="7"/>`;
+    const stub = (s, y, t, name) => {
+      const fy = drawnPort('collector', fit, name)?.point[1] ?? y;
+      const d = fy === y ? (s === 'left' ? `M0 ${y}H10` : `M140 ${y}H156`) : s === 'left' ? `M0 ${fy}H5V${y}H10` : `M140 ${y}H148V${fy}H156`;
+      return `<path data-outline d="${d}" fill="none" stroke="${tempColor(t)}" stroke-width="7" stroke-linejoin="round"/>`;
+    };
     const g = uid('sc');
     const risers = [];
-    for (let x = 30; x <= 120; x += 15) risers.push(`M${x} ${bot}V${top}`);
-    const hdrs = `M24 ${top}H126M24 ${bot}H126`;
+    for (let x = 30; x <= 120; x += 15) risers.push(`M${x} 158V36`);
+    const hdrs = 'M24 36H126M24 158H126';
     const night = sun <= 0;
     return svg('0 0 160 200', `
 <defs>
- <linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="0" y1="${bot}" x2="0" y2="${top}"><stop offset="0" stop-color="${tempColor(tBot)}"/><stop offset="1" stop-color="${tempColor(tTop)}"/></linearGradient>
+ <linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="0" y1="158" x2="0" y2="36"><stop offset="0" stop-color="${tempColor(tBot)}"/><stop offset="1" stop-color="${tempColor(tTop)}"/></linearGradient>
  <linearGradient id="${g}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#101826' : '#1b2c48'}"/><stop offset="1" stop-color="${night ? '#0b111b' : '#132036'}"/></linearGradient>
 </defs>
 <rect x="13" y="23" width="128" height="160" rx="7" fill="#000" opacity=".35"/>
@@ -843,7 +846,7 @@ ${label ? `<text data-outline x="64" y="147" text-anchor="middle" class="hc-txt"
 ${flow ? `<path class="hc-flow" style="--d:1.1s" d="${risers.join('')}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.8" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
 <polygon points="17,120 75,27 100,27 17,160" fill="#fff" opacity=".06"/>
 <polygon points="17,173 33,173 133,60 133,40" fill="#fff" opacity=".04"/>
-${stub(at.out, top, tTop)}${stub(at.in, bot, tBot)}
+${stub(at.out, 36, tTop, 'out')}${stub(at.in, 158, tBot, 'in')}
 ${weatherIcon(132, 20, sun)}
 <text data-outline x="75" y="196" text-anchor="middle" class="hc-txt" font-size="11" fill="${C.ink}">${ft(tTop)} / ${ft(tBot)}</text>`);
   }
@@ -876,11 +879,14 @@ ${fins.join('')}
   }
 
   // ---------- boiler ----------
-  /** anchors: render-only fitted port endpoints (portAnchors); the internal loop ends at them. */
+  /**
+   * anchors: render-only fitted port endpoints (portAnchors). The internal loop keeps its
+   * place above the burner; between the body and a fitted port it jogs to the port's height.
+   */
   function boiler({ on = false, fault = false, tFlow = 60, tRet = 40, label, side = 'right', flow = false, speed = 1, fuel = 'oil', anchors } = {}) {
     const L = side === 'left';
     const at = (name, y) => drawnPort('boiler', { side: L ? 'left' : 'right', anchors }, name)?.point[1] ?? y;
-    const fy = at('flow', 112), ry = at('return', 156), r = Math.max(0, Math.min(10, (ry - fy) / 2));
+    const fy = at('flow', 112), ry = at('return', 156), e = L ? 0 : 156, j = L ? 5 : 148;
     const gas = fuel === 'gas';
     if (label === undefined) label = gas ? 'Gas boiler' : 'Oil boiler';
     const g = uid('bo');
@@ -893,7 +899,7 @@ ${fins.join('')}
     return svg('0 0 160 200', `
 <defs>
  <linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${gas ? '#7d8796' : '#4d5665'}"/><stop offset="1" stop-color="${gas ? '#4e5765' : '#2b313b'}"/></linearGradient>
- <linearGradient id="${g}p" gradientUnits="userSpaceOnUse" x1="0" y1="${fy - 4}" x2="0" y2="${ry + 2}"><stop offset="0" stop-color="${tempColor(tFlow)}"/><stop offset="1" stop-color="${tempColor(tRet)}"/></linearGradient>
+ <linearGradient id="${g}p" gradientUnits="userSpaceOnUse" x1="0" y1="108" x2="0" y2="158"><stop offset="0" stop-color="${tempColor(tFlow)}"/><stop offset="1" stop-color="${tempColor(tRet)}"/></linearGradient>
  <radialGradient id="${g}f" cx=".5" cy=".85" r=".8"><stop offset="0" stop-color="#fff7c2"/><stop offset=".35" stop-color="#ffc233"/><stop offset=".75" stop-color="#ff6a1a"/><stop offset="1" stop-color="#d2301a" stop-opacity=".2"/></radialGradient>
  <radialGradient id="${g}b" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".35" stop-color="#6cc0ff"/><stop offset=".8" stop-color="#2f6be0"/><stop offset="1" stop-color="#ffb040" stop-opacity=".5"/></radialGradient>
  <radialGradient id="${g}g" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="${gas ? .4 : .55}"/><stop offset="1" stop-color="${gas ? '#4aa8ff' : '#ff8a2a'}" stop-opacity="0"/></radialGradient>
@@ -909,7 +915,7 @@ ${fins.join('')}
 ${burning ? `<rect x="22" y="98" width="106" height="74" rx="8" fill="url(#${g}g)"/>` : ''}
 ${flames}
 ${burning ? '<rect x="52" y="160" width="62" height="5" rx="2" fill="#6b7480"/>' : '<rect x="52" y="160" width="62" height="5" rx="2" fill="#3b4451"/>'}
-${(() => { const d = L ? `M0 ${ry}H${114 - r}Q114 ${ry} 114 ${ry - r}V${fy + r}Q114 ${fy} ${114 - r} ${fy}H0` : `M156 ${ry}H${36 + r}Q36 ${ry} 36 ${ry - r}V${fy + r}Q36 ${fy} ${36 + r} ${fy}H156`;
+${(() => { const d = `M${e} ${ry}${ry === 156 ? '' : `H${j}V156`}${L ? 'H104Q114 156 114 146V122Q114 112 104 112' : 'H46Q36 156 36 146V122Q36 112 46 112'}${fy === 112 ? '' : `H${j}V${fy}`}H${e}`;
   const dots = flow ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(speed) ? speed : 1)).toFixed(2)}s" d="${d}" fill="none" stroke="#fff" stroke-opacity=".92" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : '';
   return `<path data-outline d="${d}" fill="none" stroke="#06090d" stroke-opacity=".6" stroke-width="10" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="url(#${g}p)" stroke-width="7" stroke-linejoin="round" opacity="${flow ? 1 : IDLE}"/>${dots}`; })()}
 <text data-outline x="75" y="80" text-anchor="middle" class="hc-txt" font-size="10" fill="#c3ccd8">${label}</text>`);
@@ -918,11 +924,15 @@ ${(() => { const d = L ? `M0 ${ry}H${114 - r}Q114 ${ry} 114 ${ry - r}V${fy + r}Q
   // ---------- heat pump (monobloc outdoor unit) ----------
   /**
    * connected: render-only port names pipes use; the power port gets a nozzle when wired.
-   * anchors: render-only fitted port endpoints (portAnchors); flow and return lines run at their heights.
+   * anchors: render-only fitted port endpoints (portAnchors); flow and return lines jog
+   * outside the body to reach one.
    */
   function heatpump({ mode = 'off', cop = 0, tFlow = 35, tRet = 30, tOut = 4, connected, anchors } = {}) {
     const g = uid('hp');
-    const fy = drawnPort('heatpump', { anchors }, 'flow')?.point[1] ?? 134, ry = drawnPort('heatpump', { anchors }, 'return')?.point[1] ?? 152;
+    const line = (name, y, x) => {
+      const fy = drawnPort('heatpump', { anchors }, name)?.point[1] ?? y;
+      return fy === y ? `M0 ${y}H${x}` : `M0 ${fy}H4V${y}H${x}`;
+    };
     const running = mode === 'heat';
     const defrost = mode === 'defrost';
     const blades = [0, 120, 240].map((a) => `<path d="M0 0 C10 -6 24 -22 20 -40 C10 -40 2 -22 0 0Z" transform="rotate(${a})"/>`).join('');
@@ -943,12 +953,12 @@ ${(() => { const d = L ? `M0 ${ry}H${114 - r}Q114 ${ry} 114 ${ry - r}V${fy + r}Q
 <circle cx="96" cy="38" r="4" fill="${status[1]}"${defrost ? ' class="hc-pulse"' : ''}/>
 <text x="20" y="98" class="hc-txt" font-size="12" font-weight="600" fill="${status[1]}">${status[0]}</text>
 <text x="20" y="116" class="hc-txt" font-size="10" fill="#8f9bab">Outdoor ${ft(tOut)}</text>
-<g opacity="${running ? 1 : IDLE}"><path data-outline d="M0 ${fy}H58" stroke="${tempColor(tFlow)}" stroke-width="7"/>
-<path data-outline d="M0 ${ry}H58" stroke="${tempColor(tRet)}" stroke-width="7"/></g>
-<circle cx="58" cy="${fy}" r="5" fill="#59636f"/><circle cx="58" cy="${ry}" r="5" fill="#59636f"/>
-${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="M0 ${fy}H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/><path class="hc-flow" style="--d:.8s" d="M0 ${ry}H52" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round"/>` : ''}
-<text x="68" y="${fy + 4}" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${ft(tFlow)}</text>
-<text x="68" y="${ry + 4}" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${ft(tRet)}</text>
+<g opacity="${running ? 1 : IDLE}"><path data-outline d="${line('flow', 134, 58)}" fill="none" stroke="${tempColor(tFlow)}" stroke-width="7" stroke-linejoin="round"/>
+<path data-outline d="${line('return', 152, 58)}" fill="none" stroke="${tempColor(tRet)}" stroke-width="7" stroke-linejoin="round"/></g>
+<circle cx="58" cy="134" r="5" fill="#59636f"/><circle cx="58" cy="152" r="5" fill="#59636f"/>
+${running ? `<path class="hc-flow hc-rev" style="--d:.8s" d="${line('flow', 134, 52)}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/><path class="hc-flow" style="--d:.8s" d="${line('return', 152, 52)}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 12" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+<text x="68" y="138" class="hc-txt" font-size="10" fill="#c3ccd8">Flow ${ft(tFlow)}</text>
+<text x="68" y="156" class="hc-txt" font-size="10" fill="#c3ccd8">Return ${ft(tRet)}</text>
 <g transform="translate(184 88)">
  <circle data-outline r="58" fill="#1a1f27" stroke="#6b7685" stroke-opacity=".6" stroke-width="2"/>
  <g class="hc-rot${running ? ' hc-spin' : ''}" style="--d:.55s" fill="${running ? '#aab6c4' : '#5b6675'}"><circle r="42" fill="none"/>${blades}</g>
@@ -1997,10 +2007,8 @@ ${rowSvg}`);
     const openEnds = {};
     for (const { c, name, count, dirs } of ends.values()) {
       if (c.type === 'junction') {
-        if (count === 1 && dirs.length === 1) {
-          openEnds[c.id] = OPPOSITE[dirs[0]];
-          warnings.push(`junction "${c.id}": open end; only one pipe is connected.`);
-        } else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
+        if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
+        else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
       } else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
     }
     return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds };

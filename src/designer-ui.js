@@ -429,13 +429,13 @@ window.HPDesignerUI = { mount(root, embedded) {
       const ref = handle.dataset.k, port = ed.resolveRef(ref);
       if (!port) return;
       selectTankPort(ref);
-      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, target: null }
+      gesture = ev.altKey ? { type: 'connect', anchor: ref, cur: p, start: p, target: null }
         : { type: 'tank-port', ref, original: ref, start: p, at: port.point, started: false };
       schedule();
       return;
     }
     if (handle && handle.dataset.h === 'link') {
-      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, target: null };
+      gesture = { type: 'connect', anchor: handle.dataset.k, cur: p, start: p, target: null };
       schedule();
       return;
     }
@@ -589,9 +589,8 @@ window.HPDesignerUI = { mount(root, embedded) {
       } else if (g.target && g.target.ref) { if (ed.connect(g.anchor, g.target.ref) < 0) flash('These ports cannot be connected.', true); }
       else if (g.target && g.target.pipe != null) { if (ed.connectToPipe(g.anchor, g.target.pipe, g.target.point) < 0) flash('Cannot add a junction there.', true); }
       else {
-        // Dropped in free space, clear of the start: the pipe ends there, open.
-        const from = ed.resolveRef(g.anchor)?.point;
-        const far = from && g.cur && Math.hypot(g.cur[0] - from[0], g.cur[1] - from[1]) >= px(16);
+        // Dragged into free space: the pipe ends there, open.
+        const far = Math.hypot(g.cur[0] - g.start[0], g.cur[1] - g.start[1]) >= px(16);
         if (far && ed.connectToPoint(g.anchor, g.cur, { snap: view.snap }) >= 0) flash('Open pipe end added. Drag the end onto a port to connect it.');
         else flash('Drop the pipe on a port, a tank side or another pipe, or in free space for an open end.');
       }

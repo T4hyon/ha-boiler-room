@@ -38,6 +38,41 @@ function pathEnds(svg) {
   return ends;
 }
 
+/** Straight segments [[x1, y1], [x2, y2]] of the absolute-coordinate paths in an artwork. */
+function segments(svg) {
+  const out = [];
+  for (const [, d] of svg.matchAll(/ d="([^"]+)"/g)) {
+    if (/[a-z]/.test(d)) continue;
+    let cur = null;
+    for (const [, cmd, args] of d.matchAll(/([MLHVQA])([^MLHVQAZ]*)/g)) {
+      const n = args.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+      const next = cmd === 'H' ? [n.at(-1), cur[1]] : cmd === 'V' ? [cur[0], n.at(-1)] : n.slice(-2);
+      if ('LHV'.includes(cmd)) out.push([cur, next]);
+      cur = next;
+    }
+  }
+  return out;
+}
+
+// Inside the body the artwork keeps its native lines; only a stub between the body and a
+// fitted port jogs. Per type: a box [x0, x1, y0, y1] inside the body (for the boiler, over
+// the burner) and the native heights of the lines that run through it.
+const INNER = {
+  boiler: [[52, 114, 100, 175], [112, 156]],
+  collector: [[17, 133, 20, 180], [36, 158]],
+  heatpump: [[8, 58, 120, 170], [134, 152]],
+  radiator: [[10, 170, 26, 92], [36, 86]],
+};
+function innerHeights(svg, [x0, x1, y0, y1]) {
+  const ys = [];
+  for (const [a, b] of segments(svg)) {
+    const [lo, hi] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], [top, bottom] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    if (a[1] === b[1] && a[1] >= y0 && a[1] <= y1 && hi > x0 && lo < x1) ys.push(a[1]);
+    else if (a[0] === b[0] && a[0] > x0 && a[0] < x1 && bottom >= y0 && top <= y1) ys.push(a[1], b[1]);
+  }
+  return ys;
+}
+
 /** Whether the art reaches local point q of a port facing dir: a stub end there or a nozzle on it. */
 function reaches(svg, { point: [x, y], dir }) {
   if (svg.includes(`translate(${x} ${y})`)) return true;
@@ -69,6 +104,10 @@ test('internal lines, stubs and nozzles meet their fitted ports; no join is draw
             if (native.point.join() !== port.point.join()) fitted++;
             assert.ok(reaches(art, local), `${type} ${JSON.stringify(variant)} grid ${grid}: ${name} at ${local.point} is not met by its artwork`);
           }
+          if (INNER[type]) {
+            const [box, native] = INNER[type], ys = innerHeights(art, box);
+            assert.ok(ys.length && ys.every((y) => native.includes(y)), `${type} ${JSON.stringify(variant)} grid ${grid}: internal lines moved to ${ys}`);
+          }
           assert.equal(HC.portJoins(c, names), '', `${type} ${JSON.stringify(variant)} grid ${grid} draws a join`);
         }
       }
@@ -77,14 +116,19 @@ test('internal lines, stubs and nozzles meet their fitted ports; no join is draw
   assert.ok(fitted > 50, 'the sweep exercises fitted ports');
 });
 
-test('the captain\'s boiler: the return loop ends on the fitted return port, on either side', () => {
+test('the captain\'s boiler: the return loop ends on the fitted return port, on either side, clear of the burner', () => {
   for (const side of ['right', 'left']) {
     const x = side === 'left' ? 0 : 156;
+    for (const y of [160, 162]) {
+      const anchors = { [`${side}:${x},156`]: [x, y] };
+      const art = HC.boiler({ side, anchors, on: true });
+      assert.ok(reaches(art, { point: [x, y], dir: side }));
+      assert.ok(!reaches(art, { point: [x, 156], dir: side }), 'nothing ends at the unfitted return');
+      assert.ok(reaches(art, { point: [x, 112], dir: side }));
+      // The burner bar spans y 160-165 between x 52 and 114; the loop (stroke 7) stays above it.
+      assert.deepEqual([...new Set(innerHeights(art, INNER.boiler[0]))].sort(), [112, 156]);
+    }
     const anchors = { [`${side}:${x},156`]: [x, 160] };
-    const art = HC.boiler({ side, anchors });
-    assert.ok(reaches(art, { point: [x, 160], dir: side }));
-    assert.ok(!reaches(art, { point: [x, 156], dir: side }), 'nothing ends at the unfitted return');
-    assert.ok(reaches(art, { point: [x, 112], dir: side }));
     assert.equal(HC.portJoins({ type: 'boiler', x: 0, y: 0, props: { side }, portAnchors: anchors }, ['flow', 'return']), '');
   }
   // Without fitted ports the artwork is unchanged.

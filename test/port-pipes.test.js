@@ -257,9 +257,8 @@ test('layout validation reports both bad endpoints, invalid waypoints and an ope
     'pipes[1]: unknown port "buffer.right@1.1" at "to".',
     'pipes[2]: "via" must be a list of [x, y] points.',
   ]);
-  // One pipe at a junction is an intentional open end: a warning, drawn with an end cap.
-  const warnings = ['junction "dead_end": open end; only one pipe is connected.'];
-  assert.deepEqual(validateLayout(L), { fatal, errors, warnings });
+  // One pipe at a junction is an intentional open end: no warning, drawn with an end cap.
+  assert.deepEqual(validateLayout(L), { fatal, errors, warnings: [] });
   assert.deepEqual(prepareLayout(L).views[0].openEnds, { dead_end: 'down' });
   assert.deepEqual(pipes.map(({ i }) => i), [3]);
 });

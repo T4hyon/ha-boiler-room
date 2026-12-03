@@ -1386,11 +1386,15 @@
       });
     }
 
-    /** Delete selected parts and pipes. A deleted tee with exactly two pipes joins them. */
+    /**
+     * Delete selected parts and pipes. A deleted tee with exactly two pipes joins them. An open
+     * end goes with its pipe.
+     */
     deleteSelection() {
       const ids = new Set(this.sel.filter((k) => k.startsWith('c:')).map((k) => k.slice(2)));
       const removed = new Set(this.sel.filter((k) => k.startsWith('p:')).map((k) => +k.slice(2)));
       const touches = ({ from, to }) => [from, to].some((r) => typeof r === 'string' && ids.has(r.slice(0, r.indexOf('.'))));
+      const open = this._openEnds();
       this.edit((d) => {
         if (Array.isArray(d.pipes)) {
           const tees = d.components.filter((c) => c?.type === 'junction' && ids.has(c.id));
@@ -1412,6 +1416,7 @@
           d.pipes = next.filter((entry) => entry && !removed.has(entry.i) && !touches(entry)).map(({ p }) => p);
         }
         d.components = d.components.filter((c) => !(isObj(c) && ids.has(c.id)));
+        this._dropOpenEnds(d, open);
       });
       this.sel = [];
     }
@@ -1918,18 +1923,29 @@
       });
     }
 
+    /** Ids of junctions with exactly one pipe end (open ends); none while an absolute pipe may end at one. */
+    _openEnds() {
+      const n = new Map();
+      for (const q of this.pipes) {
+        if (!isObj(q)) continue;
+        if (Array.isArray(q.pts)) return new Set();
+        for (const r of [q.from, q.to]) if (typeof r === 'string') n.set(r, (n.get(r) || 0) + 1);
+      }
+      return new Set(this.components.filter((c) => isObj(c) && c.type === 'junction' && n.get(`${c.id}.port`) === 1).map((c) => c.id));
+    }
+    /** Inside an edit: remove the open ends in open (_openEnds before the edit) that no pipe uses any more. */
+    _dropOpenEnds(d, open) {
+      if (!open.size) return;
+      const used = new Set(this.pipes.flatMap((q) => (isObj(q) ? [q.from, q.to] : [])));
+      d.components = d.components.filter((c) => !(isObj(c) && open.has(c.id) && !used.has(`${c.id}.port`)));
+    }
+
     /** Move one end of a port pipe to another port. An open end it leaves behind goes away. */
     reconnect(i, end, ref) {
       const p = this.pipes[i];
       if (!isObj(p) || p.pts || (end !== 'from' && end !== 'to') || !this.resolveRef(ref) || p[end === 'from' ? 'to' : 'from'] === ref) return false;
-      const old = p[end], dot = typeof old === 'string' ? old.indexOf('.') : -1;
-      const left = dot > 0 && old.slice(dot + 1) === 'port' ? this.component(old.slice(0, dot)) : null;
-      this.edit((d) => {
-        p[end] = ref;
-        if (left?.type === 'junction' && !this.pipes.some((q) => isObj(q) && (q.from === old || q.to === old || Array.isArray(q.pts)))) {
-          d.components.splice(d.components.indexOf(left), 1);
-        }
-      });
+      const open = this._openEnds();
+      this.edit((d) => { p[end] = ref; this._dropOpenEnds(d, open); });
       return true;
     }
 
@@ -1945,10 +1961,12 @@
       });
     }
 
+    /** Set or (value undefined) remove a pipe field. An open end that from/to leaves behind goes away. */
     setPipe(i, key, value) {
       const p = this.pipes[i];
       if (!isObj(p)) return;
-      this.edit(() => { if (value === undefined) delete p[key]; else p[key] = value; });
+      const open = this._openEnds();
+      this.edit((d) => { if (value === undefined) delete p[key]; else p[key] = value; this._dropOpenEnds(d, open); });
     }
 
     /** Index at which a bend dragged out of route segment `seg` joins the via list. */

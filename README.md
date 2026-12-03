@@ -349,9 +349,11 @@ cross without meeting normally get a hop on the later pipe; shared endpoints do 
 
 **Open ends.** A junction with only one pipe is an *open end*: the pipe goes on but is not
 connected here, e.g. a line to a part of the house that is not drawn. It is drawn as an end cap
-with a short dashed tail instead of a dot, in the panel and both designers, and validation
-lists it as a warning. In the designer, drop a pipe you drag from a port in free space to end
-it open there; drag that end onto a port later to connect it (the open end goes away).
+with a short dashed tail instead of a dot, in the panel and both designers. It is drawn on
+purpose, so validation does not report it (a junction with no pipe at all is still an error).
+In the designer, drag a pipe from a port and drop it in free space to end it open there; drag
+that end onto a port later to connect it (the open end goes away). Deleting its pipe, or the
+part at the pipe's other end, removes the open end too.
 
 ### Two-port valves
 
@@ -544,7 +546,7 @@ even when a branch is listed before it. Routes are still drawn in list order.
 
 Layout validation reports **errors** for dotted component ids, unknown port references,
 missing `from`/`to` endpoints, unroutable pipes, and junctions with no attached pipe end.
-It reports **warnings** for open ends (a junction with one pipe), for required fixed ports with no pipe, e.g. a pump `in` or a
+It reports **warnings** for required fixed ports with no pipe, e.g. a pump `in` or a
 `valve3` `B`. Optional ports are marked in `HC.ports`: power wires (`heatpump.power`,
 `pv.out`/`pv.aux`, `regulator.left`/`right`) and a consumer's hot inlet (`hot`). Tank ports
 (sides, named ports, coils, heater) depend on the tank's geometry and are never required. The panel shows warnings in a yellow banner.

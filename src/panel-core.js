@@ -226,10 +226,8 @@
     const openEnds = {};
     for (const { c, name, count, dirs } of ends.values()) {
       if (c.type === 'junction') {
-        if (count === 1 && dirs.length === 1) {
-          openEnds[c.id] = OPPOSITE[dirs[0]];
-          warnings.push(`junction "${c.id}": open end; only one pipe is connected.`);
-        } else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
+        if (count === 1 && dirs.length === 1) openEnds[c.id] = OPPOSITE[dirs[0]];
+        else if (count < 2) errors.push(`junction "${c.id}": open end; connect at least two pipe ends.`);
       } else if (!count) warnings.push(`port "${c.id}.${name}": open end; no pipe is connected.`);
     }
     return { fatal: false, errors, warnings, pipes: pipes.filter(({ pts }) => pts).map(({ p, i, pts }) => ({ p, i, pts })), openEnds };

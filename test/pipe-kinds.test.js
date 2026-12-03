@@ -67,12 +67,12 @@ test('consumers, taps, the fresh-water station and valves follow an attached dom
   assert.doesNotMatch(HC.hx({}), new RegExp(HC.HOT_WATER));
 });
 
-test('one pipe at a junction is an open end: a warning and an end cap facing on', () => {
+test('one pipe at a junction is an open end: no warning, an end cap facing on', () => {
   const L = layout([{ id: 'pump', type: 'pump', x: 0, y: 0 }, { id: 'end', type: 'junction', x: 200, y: 40 }, { id: 'lone', type: 'junction', x: 300, y: 300 }],
     [{ from: 'pump.out', to: 'end.port' }]);
   const r = Lib.prepareLayout(L);
   assert.deepEqual(r.errors, ['junction "lone": open end; connect at least two pipe ends.']);
-  assert.ok(r.warnings.includes('junction "end": open end; only one pipe is connected.'));
+  assert.deepEqual(r.warnings, ['port "pump.in": open end; no pipe is connected.']);
   assert.deepEqual(r.views[0].openEnds, { end: 'right' });
   const open = Lib.drawProps(L.components[1], {}, { openEnds: r.views[0].openEnds }).open;
   assert.equal(open, 'right');
@@ -97,7 +97,7 @@ test('designer: dropping a pipe in free space ends it open; reconnecting removes
   assert.equal(ed.components.length, before + 1);
   assert.deepEqual([end.type, end.x, end.y], ['junction', 260, 140]);
   assert.deepEqual(ed.pipes[i], { from: out, to: `${end.id}.port` });
-  assert.ok(ed.validate().some((m) => m.level === 'warning' && m.text === `junction "${end.id}": open end; only one pipe is connected.`));
+  assert.deepEqual(ed.validate().filter((m) => m.text.includes(`"${end.id}"`)), [], 'an open end is not a problem');
   ed.undo();
   assert.equal(ed.components.length, before, 'one undo step');
   assert.equal(ed.pipes.length, 0);
@@ -110,4 +110,47 @@ test('designer: dropping a pipe in free space ends it open; reconnecting removes
   ed.grid = 20;
   const j = ed.connectToPoint(`${valve}.out`, [513, 137], { snap: false });
   assert.deepEqual(ed.resolveRef(ed.pipes[j].to).point, [513, 137]);
+});
+
+test('designer: an open end goes with its pipe, in the same undo step', () => {
+  const setup = () => {
+    const ed = new D.Editor(D.blankLayout());
+    ed.grid = 10;
+    const pump = ed.addComponent('pump', 100, 100), valve = ed.addComponent('valve2', 400, 100);
+    const tee = ed.addComponent('junction', 300, 300), lone = ed.addComponent('junction', 500, 400);
+    ed.connect(`${pump}.out`, `${tee}.port`);
+    ed.connect(`${tee}.port`, `${valve}.in`);
+    const i = ed.connectToPoint(`${valve}.out`, [600, 100]);
+    return { ed, pump, valve, tee, lone, i, end: ed.pipes[i].to.split('.')[0] };
+  };
+  // Deleting the pipe.
+  let { ed, pump, valve, tee, lone, i, end } = setup();
+  const before = ed.exportText(), steps = ed.undoStack.length;
+  ed.sel = [`p:${i}`];
+  ed.deleteSelection();
+  assert.equal(ed.component(end), null);
+  assert.ok(ed.component(lone), 'a junction that had no pipe is left alone');
+  assert.equal(ed.undoStack.length, steps + 1);
+  ed.undo();
+  assert.equal(ed.exportText(), before);
+  // Deleting the part at the pipe's other end (and the pump, so the tee loses both pipes).
+  ed.sel = [`c:${valve}`, `c:${pump}`];
+  ed.deleteSelection();
+  assert.equal(ed.component(end), null);
+  assert.ok(ed.component(tee), 'a tee that loses both pipes was no open end: it stays');
+  const errors = ed.validate().filter((m) => m.level === 'error').map((m) => m.text);
+  assert.ok(errors.includes(`junction "${tee}": open end; connect at least two pipe ends.`));
+  assert.ok(!errors.some((text) => text.includes(`"${end}"`)));
+  // Moving the end elsewhere in the pipe properties.
+  ({ ed, end, i } = setup());
+  ed.setPipe(i, 'to', `${lone}.port`);
+  assert.equal(ed.component(end), null);
+  assert.equal(ed.pipes[i].to, `${lone}.port`);
+  ed.setPipe(i, 'kind', 'hotwater');
+  assert.ok(ed.component(lone), 'the new open end stays');
+  // Deleting a pipe next to an open end keeps it.
+  ({ ed, end, i } = setup());
+  ed.sel = ['p:0'];
+  ed.deleteSelection();
+  assert.ok(ed.component(end));
 });
