@@ -8,7 +8,9 @@ All notable changes to Heating Panel are documented here. The format is based on
 ### Added
 
 - Both designers can resize fixed-size symbols from 50% to 200%. Labels, value chips and
-  ports scale with the artwork, and ports refit to the grid with Snap on.
+  ports scale with the artwork, and ports refit to the grid with Snap on. Layouts store it
+  as a top-level `scale` percentage; an invalid value, or a `scale` on a type that cannot
+  be scaled such as a tank, draws at 100% with a layout warning.
 
 ## [0.9.0] - 2026-12-02
 

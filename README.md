@@ -234,8 +234,8 @@ optional top-level `"scale": 75` (percent, 50–200; default 100). This resizes 
 symbol uniformly, including its labels and value chips, and moves its ports with it. Tanks,
 housings, gates, tiles, text, temperature badges and junctions are not affected. Any other
 value, or a `scale` on one of those types, draws the symbol at 100% with a layout warning.
-This is separate from `scale` inside a binding expression. Port-referenced pipes follow the resized symbol;
-legacy `pts` pipes keep their absolute coordinates.
+This is separate from `scale` inside a binding expression. Port-referenced pipes follow the
+resized symbol; legacy `pts` pipes keep their absolute coordinates.
 
 **Storage tanks (`tank`)** are configured, not chosen from separate symbols:
 
