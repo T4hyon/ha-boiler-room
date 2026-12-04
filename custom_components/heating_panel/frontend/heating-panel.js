@@ -2091,24 +2091,15 @@ ${rowSvg}`);
     }
     // A drain never draws by itself: only a valve in front of it opens it. Its zone is what
     // it reaches without crossing a valve; a source there has nothing to open.
-    const drains = new Map(), lone = new Set();
+    const drains = new Map();
     for (const [ref, { c }] of ports) if (c.type === 'drain') {
       const zone = new Set([ref]), bounds = new Set();
       for (const node of zone) for (const e of incident.get(node) || []) {
         if (e.setting) bounds.add(e);
         else zone.add(e.a === node ? e.b : e.a);
       }
-      const front = new Set([...bounds].filter((e) => !zone.has(e.a) || !zone.has(e.b)));
-      drains.set(ref, { zone, front });
-      const shared = [...zone].some((node) => {
-        const type = ports.get(node)?.c.type;
-        return type !== 'drain' && (WATER_ENDPOINTS.has(type) || type === 'gate');
-      });
-      if (front.size === 1 && !shared) front.forEach((e) => lone.add(e));
+      drains.set(ref, { zone, front: new Set([...bounds].filter((e) => !zone.has(e.a) || !zone.has(e.b))) });
     }
-    // A valve whose every passage is the only way into a zone of drains feeds nothing else.
-    const drainValves = new Set(passages.filter((e) => lone.has(e)).map(({ id }) => id)
-      .filter((id) => passages.every((e) => e.id !== id || lone.has(e))));
     // Heating pipes only opt in when they share a closed loop with a pump, even if it is stopped.
     const loopGroups = blocks([...edges.values(), ...passages]);
     const pumped = (edge) => loopGroups.get(edge)?.some((e) => e.type === 'pump');
@@ -2116,29 +2107,29 @@ ${rowSvg}`);
     const circuit = new Set([...loops, ...[...edges].filter(([, edge]) => water.has(edge.a)).map(([i]) => i)]);
     const valves = new Set(passages.filter((e) => e.setting && (pumped(e) || water.has(e.a))).map(({ id }) => id));
     const waterPorts = new Set([...ports.keys()].filter((ref) => water.has(ref)));
-    return { edges, passages, loops, circuit, valves, drainValves, networks, waterPorts, drains };
+    return { edges, passages, loops, circuit, valves, networks, waterPorts, drains };
   }
 
   // Keep the assumed position separate from sensor readings and legacy pipe demand.
-  // An unsensed valve that feeds only drains is closed.
-  function valveAssumptions(comps, { valves, drainValves }, hasBinding) {
+  function valveAssumptions(comps, valves, hasBinding) {
     const assumed = new Map();
     for (const { c } of comps) {
       if (!valves.has(c.id)) continue;
       const setting = VALVE_PROPS.get(c.type);
       if (hasSignal(c.props?.[setting], hasBinding)) continue;
-      assumed.set(c.id, ASSUMED[setting][c.props?.assumeClosed === true || drainValves.has(c.id) ? 1 : 0]);
+      assumed.set(c.id, ASSUMED[setting][c.props?.assumeClosed === true ? 1 : 0]);
     }
     return assumed;
   }
 
+  const valveLabel = ({ id, type, to }) => `valve ${id}${type === 'valve3' || type === 'mixer' ? ` (${to})` : ''}`;
   function valvePassage(edge, value, assumed) {
-    const { setting, id, type, to } = edge;
+    const { setting, to } = edge;
     const known = setting === 'path' ? value === 'A' || value === 'B'
       : setting === 'pos' ? number(value) && value >= 0 && value <= 1 : HC.valvePosition(value) !== null;
     const open = known && (setting === 'path' ? value === to
       : setting === 'pos' ? (to === 'A' ? value > 0 : value < 1) : HC.valvePosition(value) > 0);
-    const label = `valve ${id}${type === 'valve3' || type === 'mixer' ? ` (${to})` : ''}`;
+    const label = valveLabel(edge);
     if (open) return { ...edge, pass: 2, valve: `${label} open` };
     const reason = assumed ? 'assumed closed' : known ? 'closed' : 'position unknown';
     return { ...edge, pass: 0, blocked: `${label} (${reason})` };
@@ -2395,12 +2386,12 @@ ${rowSvg}`);
       const pipes = [...network.edges].filter((e) => e.pipe !== undefined);
       const edges = [...network.edges].map((e) => parts.get(e) || e);
       const base = { edges, open: adjacency(edges) }, views = new Map();
-      // An unsensed valve in front of a drain counts as closed for routes to that drain only.
+      // An unsensed valve in front of a drain does not open routes to that drain; other routes keep its assumption.
       const view = (sink) => {
         const drain = graph.drains.get(sink.ref);
         if (!drain) return base;
         if (!views.has(sink)) {
-          const own = [...network.edges].map((e) => drain.front.has(e) && assumed.has(e.id) ? valvePassage(e, null, true) : parts.get(e) || e);
+          const own = [...network.edges].map((e) => drain.front.has(e) && assumed.has(e.id) ? { ...e, pass: 0, unsignalled: valveLabel(e) } : parts.get(e) || e);
           views.set(sink, { edges: own, open: adjacency(own) });
         }
         return views.get(sink);
@@ -2437,6 +2428,8 @@ ${rowSvg}`);
           if (unopened(source, sink)) return `Idle: no valve opens the path to ${sink.label}; a drain does not draw by itself.`;
           const blocked = source.blocked || steps.map(blocker).find(Boolean);
           if (blocked) return `Idle: a possible supply path is blocked by ${blocked}.`;
+          const valve = steps.find(({ edge: e }) => e.unsignalled)?.edge.unsignalled;
+          if (valve) return `Idle: ${valve} has no signal to open ${sink.label}; a drain does not draw by itself.`;
           if (source.needsPump && !steps.some(pumpsForward)) return 'Idle: no running pump on an open path from this water source.';
         }
         return null;
@@ -2446,7 +2439,8 @@ ${rowSvg}`);
         if (!waterKind(edge.kind) && graph.loops.has(edge.pipe)) return loopReason();
         if (!demand.length) return loopReason() || 'Idle: no consumer drawing.';
         if (!sources.length) return loopReason() || 'Idle: no water source connected.';
-        return blockedReason(edge) || loopReason() || 'Idle: not on an open path from a source to a drawing consumer.';
+        return blockedReason(edge) || loopReason() || (demand.some((s) => !graph.drains.has(s.ref))
+          ? 'Idle: not on an open path from a source to a drawing consumer.' : 'Idle: no consumer drawing.');
       });
     });
     const partsById = new Map(graph.networks.flatMap(({ terminals }) => terminals.map(({ c }) => [c.id, c])));
@@ -2467,7 +2461,7 @@ ${rowSvg}`);
   const cache = new WeakMap();
   function evaluate(pipes, comps, hasBinding = () => true) {
     if (!cache.has(pipes)) cache.set(pipes, { graph: topology(pipes, comps) });
-    const memo = cache.get(pipes), assumed = valveAssumptions(comps, memo.graph, hasBinding);
+    const memo = cache.get(pipes), assumed = valveAssumptions(comps, memo.graph.valves, hasBinding);
     const graph = memo.graph, passages = passageStates(graph.passages, comps, assumed);
     const water = waterStates(graph, comps, hasBinding);
     const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed], water.map(({ sources, sinks, meters }) => [sources, sinks, [...meters]])]);
