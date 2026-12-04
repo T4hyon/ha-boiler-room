@@ -174,7 +174,7 @@
     valve: [['type', 'valveType'], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
-    watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['active', 'bind']],
+    watersource: [['kind', 'enum', ['mains', 'well', 'cistern']], ['label', 'text'], ['p', 'bind'], ['t', 'bind'], ['level', 'bind'], ['pumpOn', 'bind'], ['fill', 'bind'], ['open', 'bind'], ['active', 'bind']],
     meter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['reading', 'bind'], ['flow', 'bind'], ['error', 'bind'],
       ['scan', 'bind'], ['freshness', 'num'], ['today', 'bind'], ['showToday', 'bool', false], ['month', 'bind'], ['showMonth', 'bool', false]],
     filter: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['label', 'text'], ['active', 'bind'], ['status', 'bind']],
@@ -207,7 +207,7 @@
       ['color', 'color', { def: '#e6ebf1' }], ['bg', 'color', { def: 'none', none: true }], ['frame', 'color', { def: '#9aa6b5', none: true }],
       ['frameWidth', 'num'], ['frameStyle', 'enum', HC.TEXT_STYLES],
       ['padding', 'num'], ['radius', 'num'], ['w', 'num']],
-    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water', 'hotwater', 'circulation']], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
+    gate: [['tab', 'tab'], ['label', 'text'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['kind', 'enum', ['pipe', 'water', 'hotwater', 'circulation']], ['waterRole', 'enum', ['source', 'sink']], ['flow', 'bind'], ['value', 'bind'], ['unit', 'text'], ['t', 'bind'], ['w', 'num']],
     tile: [['tab', 'tab'], ['title', 'text'], ['status', 'bind'], ['w', 'num']],
   };
   /**
@@ -2264,7 +2264,7 @@
   const CONTROL = {
     pump: ['on', 'speed'], valve3: ['path'], valve2: ['open'], valve: ['position'], anglevalve: ['position'],
     mixer: ['pos'], boiler: ['on', 'flow'], heatpump: ['mode'],
-    tap: ['flow'], meter: ['flow'], consumer: ['active', 'flow'], filter: ['active'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
+    tap: ['flow'], gate: ['flow'], watersource: ['open', 'pumpOn'], meter: ['flow'], consumer: ['active', 'flow'], filter: ['active'], hx: ['primary', 'secondary'], collector: ['flow', 'sun'], pv: ['power', 'sun'], regulator: ['power'],
     tank: ['heater.power', 'heater.on'], radiator: ['flow'], vessel: ['p'], gauge: ['p'], badge: ['t'],
   };
 
@@ -2306,6 +2306,9 @@
     for (const D of Lib.isProject(L) ? Object.values(Lib.drawingsOf(L)).filter(isObj) : [L]) {
       for (const c of Array.isArray(D.components) ? D.components : []) if (isObj(c)) {
         walk(boundProps(c), null);
+        if (D.flow === 'automatic' && ['tap', 'consumer', 'gate'].includes(c.type)) {
+          for (const key of slotsIn(c.props?.flow)) get(key).demand = true;
+        }
         if (c.type === 'meter') for (const [prop, value] of Object.entries(METER_VOLUMES)) {
           for (const key of slotsIn(c.props?.[prop])) {
             const u = get(key);
@@ -2349,7 +2352,7 @@
     if (kind === 'valvePosition') return [100, 35, 0];
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
     if (kind === 'running') return [false, true];
-    if (kind in FREE) return [FREE[kind], 0];
+    if (kind in FREE) return u?.demand ? [0, FREE[kind]] : [FREE[kind], 0];
     if (kind === 'temperature') return u?.props.has('tFlue') ? [140, 180, 90] : [20, 45, 65];
     return null;
   }

@@ -5,6 +5,14 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Automatic water flow follows open paths from mains, pumped wells or a fresh-water
+  station to drawing taps, consumers and drains. Check valves enforce direction and
+  running circulation pumps drive closed return loops. The designer explains the
+  path or why it is idle. The Water demo uses automatic flow; Manual drawings and
+  explicit pipe overrides keep their behavior.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

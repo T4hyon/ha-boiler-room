@@ -449,8 +449,8 @@ percentage chip. Unlinked or unavailable valves are neutral grey. An unavailable
 binding shows `–%`, as does a control valve without a value. The symbol follows the attached
 pipe's colour unless you set `color` explicitly.
 
-In Manual mode and for domestic water pipes, runs connected by port references through
-position valves animate only while the run has demand, and stop when any valve in the run
+In Manual mode, runs connected by port references through position valves animate only
+while the run has demand, and stop when any valve in the run
 is closed or unknown. Partial
 openings slow down the flow dots. Explicit pipe `active` expressions and water-consumer
 demand still gate each pipe. Pipes without either use the demand elsewhere in the run.
@@ -521,22 +521,23 @@ A consumer animates while it runs and shows *Running*, or *Idle* when its `activ
 reads off or 0. While a bound `active` or `flow` has no value, it shows a grey *–*; with
 neither prop set, it shows no status. Chips appear only for the
 props you set: `flow`, `today` (in L) and `month` (in m³), in any unit the meter accepts.
-A pipe without its own `active` that ends at a consumer's `in` or `hot` port flows while
-water flows into the consumer, so the feeding pipe needs no expression; pipes further
-upstream still use `active`. With `flow` set, that pipe (and the inlet stubs) follow `flow`
-above 0, so a washing machine bound by its power shows *Running* for the whole cycle but
-water only while it fills; without `flow`, they follow `active`.
+In Manual mode, a pipe without its own `active` that ends at a consumer's `in` or `hot`
+port follows the consumer's `flow` if configured, otherwise its `active`. Pipes further
+upstream still need a demand expression. In [Automatic mode](#automatic-water-flow), a
+drawing consumer asks for water all the way back to the source. A measured zero intake
+wins over `active`, so a washing machine bound by its power shows *Running* for the whole
+cycle but water only while it fills.
 For a power sensor, `{ "$": "washer_power", "gt": 5 }` ignores standby power.
 The hot inlet draws a short stub only when a pipe is connected to it: red, or the hot-water
 colour when a `hotwater` pipe feeds it.
 
 Every source draws its name; `label` replaces the default (`Mains`, `Well` or `Cistern`), e.g.
 `"label": "Netz"`. On a house connection, cistern, side-outlet well or check valve, optional
-`active` takes the same forms as a pipe's `active` and animates the short internal pipe with
-the connected line. Without it, that pipe stays idle, except when a side-outlet well's
-built-in pump is running. A well's cover outlets do not use `active`: each one animates while
-the pipe connected to it carries flow, so outlets feeding pumps that run independently are
-animated independently.
+`active` takes the same forms as a pipe's `active` and animates the short internal pipe.
+Without it, the stub follows the connected pipe in Automatic mode. In Manual mode it
+stays idle, except when a side-outlet well's built-in pump is running. A well's cover
+outlets do not use `active`: each follows its own attached pipe, so outlets feeding
+separate pumps animate independently.
 
 New wells start with one cover outlet. In either designer, select the well and use
 **Add outlet** or **Remove outlet** under **Ports**. Outlets are spaced evenly across the
@@ -612,7 +613,7 @@ Test mode, click pumps and valves or change their test input values to try other
   uses A, and a mixer sits at 50 % and opens both branches. **Assume closed without a
   signal** (`props.assumeClosed: true`) changes that fallback: a two-way valve is closed,
   a three-way valve passes neither branch, and a mixer sits at 0 %: the B bypass stays
-  open rather than blocking both branches. In a pumped heating loop the symbol shows
+  open rather than blocking both branches. On an automatic network the symbol shows
   the assumed setting, but a missing percentage still reads `–%`. An assigned but
   unavailable or invalid reading blocks the passage instead of using an assumption.
 - Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
@@ -626,13 +627,47 @@ Test mode, click pumps and valves or change their test input values to try other
   pipes. A forced-on pipe with no computed direction animates from `from` to `to`.
 
 This is diagram logic, not a hydraulic simulation: all open parallel branches can flow,
-without calculating quantities or splits. Absolute `pts` routes, domestic water pipes
-(including circulation), wires, and heating pipes that are not on a loop with a pump (dead
-legs, consumer feeds, loops without a drawn pump) do not take part in heating-loop
-inference. Their `active` conditions, valve runs and water consumer behavior work as in
-Manual. In the demo **Heating** tab,
-the separate pumps drive the heating loops; the heat pump circuit (no separate pump drawn)
-and domestic lines keep their explicit flow conditions.
+without calculating quantities or splits. Absolute `pts` routes, wires, and heating
+pipes that are not on a loop with a pump keep their manual behavior. In the demo
+**Heating** tab, separate pumps drive the heating loops; the heat pump circuit (no
+separate pump drawn) keeps its explicit flow conditions.
+
+### Automatic water flow
+
+The same drawing **Flow → Automatic** setting applies to port-connected `water`,
+`hotwater` and `circulation` pipes, plus default-kind (`pipe`) pipes connected to that
+network or to a water source, consumer, tap or drain. Pipe `kind` still sets the colour;
+it does not establish a connection. With no open route from a supply to a drawing
+endpoint, the pipe stays idle.
+
+- **Supply:** A `watersource` of kind `mains` is available by default. To model a
+  built-in supply shut-off, bind optional `props.open` to a valve or switch; a closed
+  or unavailable assigned reading blocks the supply. A well or cistern needs a running
+  pump in the correct direction on the path from its outlet to the endpoint (a legacy
+  side-outlet well can also use its built-in `pumpOn`). A running well pump does not
+  start water flow by itself; there must be demand. A fresh-water station (`hx`) passes
+  cold water from `secondaryIn` to the hot network at `secondaryOut`, separately from
+  its heating side. When the cold inlet is not drawn, the secondary outlet acts as a
+  supply boundary for the hot network.
+- **Demand:** A consumer draws when `flow` is positive, or when `active` says it is
+  running without a measured flow. A tap draws when its `flow` is positive. A `drain`
+  accepts flow whenever it has an open path from a supply; add a shut-off upstream
+  if the discharge is normally closed. A meter, filter or pressure reducer passes
+  water without starting flow. Valves and check valves follow the same rules as in
+  heating. A domestic circulation loop can flow with its pump running even while
+  no consumer draws; the cold supply branch stays idle unless there is demand.
+- **Animation:** Dots follow the direction from supply to demand, regardless of how a
+  pipe is drawn. A positive measured consumer (or tap) flow sets the speed; otherwise a
+  positive meter flow on the path can set it, with a default speed for unmeasured paths.
+  A pipe's `speed` can override this. `active` still forces only that pipe on or off;
+  it does not change passage elsewhere. No pressure, allocation between parallel paths,
+  or combined flow rate is calculated.
+- **Between drawings:** A `gate` is a navigation link, not an inferred pipe across
+  drawings. On the gate set **Automatic water flow** to *Supply from another drawing*
+  (`waterRole: "source"`) to indicate an available source, or to *Demand in another
+  drawing* (`waterRole: "sink"`) with a `flow` binding in L/min or another supported
+  rate unit. With no role it neither supplies nor draws. The **Water** demo uses gates
+  for the fresh-water station's cold demand and the incoming hot feed.
 
 ### Pipe corners and bridges
 
@@ -854,11 +889,10 @@ file ask first when the drawing has changes that you have not downloaded or copi
      grid, the setting belongs to the designer, not the layout file.
 5. **Test mode**: click pumps, valves, the boiler, the heat pump, a tap or a water consumer
    to switch them, and select a pipe to see why it flows or is idle. In an
-   [Automatic](#automatic-heating-flow) drawing, pipes on a loop with a pump follow the
-   running pumps and open valves; a pipe's own `active` still wins. All other pipes, and
-   every pipe in a Manual drawing, show flow through their `active` expressions; a pipe
-   without one that feeds a consumer flows while water flows into it (its `flow`, else its
-   `active`), and [two-port valves](#two-port-valves) gate them as in the panel. A click
+   Automatic drawing, [pumped loops](#automatic-heating-flow) and [water paths](#automatic-water-flow)
+   show flow from component states; a pipe's own `active` still wins. All other pipes,
+   and every pipe in a Manual drawing, follow their `active` expressions, consumer feeds
+   and [two-port valve](#two-port-valves) runs as in the panel. A click
    steps a valve's position from open to 35 % to closed. A click on a consumer switches its `active`
    and `flow` on or off together. A slot that the layout compares with `gt` or `lt` gets numbers on both sides of the threshold.
    Every input is listed with a test

@@ -563,10 +563,11 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
    * stub when a pipe is connected to `hot` (always, when connected is not given). media
    * (render-only) colours a stub like its attached domestic water pipe.
    */
-  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected, media } = {}) {
+  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected, media, livePorts } = {}) {
     if (!CONSUMER_KINDS.includes(kind)) kind = 'toilet';
     if (!DIRECTIONS.includes(dir)) dir = 'right';
-    const run = consumerRunning({ active, flow }), feed = consumerFeeding({ active, flow });
+    const run = consumerRunning({ active, flow });
+    const feed = (port) => livePorts ? livePorts.includes(port) : consumerFeeding({ active, flow });
     const bound = [active, flow].filter((v) => v !== undefined);
     const status = run ? ['Running', C.ok] : bound.includes(null) ? ['–', C.muted] : bound.length ? ['Idle', '#8f9bab'] : null;
     const { bx, tx, ports } = consumerFrame(dir);
@@ -578,8 +579,8 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
     if (today !== undefined) chips.push([volumeText('Today', today), C.ink]);
     if (month !== undefined) chips.push([volumeText('Month', month), C.ink]);
     return svg('0 0 200 120', `
-${waterStub(consumerStub(ports.in), feed, mediumAt(media, 'in', WATER))}
-${hot ? waterStub(consumerStub(ports.hot), feed, mediumAt(media, 'hot', C.hot)) : ''}
+${waterStub(consumerStub(ports.in), feed('in'), mediumAt(media, 'in', WATER))}
+${hot ? waterStub(consumerStub(ports.hot), feed('hot'), mediumAt(media, 'hot', C.hot)) : ''}
 <g transform="translate(${bx} 20)">
 <rect data-outline="body" width="80" height="80" rx="10" fill="#262d37" stroke="${run ? WATER : '#697787'}"/>
 <rect x="5" y="5" width="70" height="70" rx="7" fill="#161c24"/>
@@ -870,8 +871,10 @@ ${sens}${nozzles}`);
    * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C. media (render-only)
    * colours a stub like its attached domestic water pipe instead of by temperature.
    */
-  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false, media } = {}) {
+  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false, media, livePorts } = {}) {
     const g = uid('hx');
+    const inlet = livePorts ? livePorts.includes('secondaryIn') : secondary;
+    const outlet = livePorts ? livePorts.includes('secondaryOut') : secondary;
     // mirror: primary on the right, secondary on the left (ports mirrored at x = 130 - x)
     const plates = [];
     const n = 11;
@@ -891,12 +894,12 @@ ${on ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 
 <g${mirror ? ' transform="translate(130 0) scale(-1 1)"' : ''}>
 ${pipe('M0 35H36', tPin, primary, speedP, 'primaryIn')}
 ${pipe('M36 115H0', tPout, primary, speedP, 'primaryOut')}
-${pipe('M130 115H94', tSin, secondary, speedS, 'secondaryIn')}
-${pipe('M94 35H130', tSout, secondary, speedS, 'secondaryOut')}
+${pipe('M130 115H94', tSin, inlet, speedS, 'secondaryIn')}
+${pipe('M94 35H130', tSout, outlet, speedS, 'secondaryOut')}
 <rect x="33" y="17" width="68" height="118" rx="5" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
 <rect x="30" y="14" width="68" height="8" rx="3" fill="url(#${g}b)"/><rect x="30" y="124" width="68" height="8" rx="3" fill="url(#${g}b)"/>
-<g opacity="${primary || secondary ? 1 : 0.6}">${plates.join('')}</g>
+<g opacity="${primary || inlet || outlet ? 1 : 0.6}">${plates.join('')}</g>
 <rect x="34" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="34" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 <rect x="87" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="87" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 </g>
@@ -1377,14 +1380,15 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
   // ---------- tap / consumer ----------
   /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
   /** media (render-only): the inlet and stream take the colour of an attached domestic water pipe. */
-  function tap({ flow = null, t = null, mirror = false, media } = {}) {
-    const open = num(flow) && flow > 0.05;
+  function tap({ flow = null, t = null, mirror = false, media, livePorts } = {}) {
+    const open = num(flow) && flow > (livePorts ? 0 : 0.05);
+    const live = livePorts ? livePorts.includes('in') : open;
     const col = mediumAt(media, 'in', tempColor(t));
-    const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
+    const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${live ? '' : ` opacity="${IDLE}"`}/>
 <rect data-outline="body" x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
 <path data-outline d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path data-outline d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
 <path data-outline d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
-${open ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
+${open && live ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
     const txt = open ? `${flow.toFixed(1)} L/min · ${ft(t)}` : 'closed';
     return svg('0 0 70 76', `
 <g${mirror ? ' transform="translate(70 0) scale(-1 1)"' : ''}>${body}</g>
@@ -1986,19 +1990,21 @@ ${rowSvg}`);
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
     MAX_WELL_OUTLETS, validWellOutlets,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, CONSUMER_LABELS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
-/* Topological flow for closed heating circuits. No pressure or flow balancing. */
+/* Topological flow for heating loops and domestic water. No pressure or flow balancing. */
 (function (root) {
   const HC = root.HC;
   const DEFAULT_SPEED = 0.8;
   // Each physical edge has a passage: 0 = blocked, 1 = a → b, 2 = either way.
-  const heatingPipe = (p) => p.kind === undefined || p.kind === 'pipe';
+  const waterKind = (kind) => kind === 'water' || kind === 'hotwater' || kind === 'circulation';
+  const WATER_ENDPOINTS = new Set(['watersource', 'tap', 'consumer', 'drain']);
+  const gateRole = (c) => ['source', 'sink'].includes(c.props?.waterRole) ? c.props.waterRole : null;
   const VALVE_PROPS = new Map(Object.entries({ valve2: 'open', valve: 'position', anglevalve: 'position', valve3: 'path', mixer: 'pos' }));
   // Setting of a valve without a signal: [assumed open, assumed closed]. A closed mixer sits at 0 % (B only).
   const ASSUMED = { open: [true, false], position: [true, false], path: ['A', null], pos: [0.5, 0] };
@@ -2039,8 +2045,8 @@ ${rowSvg}`);
       // All of a tank's body connections share one reservoir; its coils do not.
       return c.type === 'tank' && HC.tankConnection(name, c.props?.ports) ? `${id}.(reservoir)` : ref;
     };
-    const edges = new Map(pipes.filter(({ p }) => heatingPipe(p) && p.pts === undefined)
-      .map(({ p, i }) => [i, { a: node(p.from), b: node(p.to), pipe: i, pass: 2 }]));
+    const edges = new Map(pipes.filter(({ p }) => p.pts === undefined && (p.kind === undefined || p.kind === 'pipe' || waterKind(p.kind)))
+      .map(({ p, i }) => [i, { a: node(p.from), b: node(p.to), pipe: i, pass: 2, kind: p.kind }]));
     const passages = [];
     for (const [id, names] of attached) {
       const c = parts.get(id), { type } = c;
@@ -2053,12 +2059,45 @@ ${rowSvg}`);
         passages.push({ a: `${id}.${from}`, b: `${id}.${to}`, id, type, to, setting });
       }
     }
-    // A pipe is automatic when it shares a loop with a pump, whatever the pump and valve states.
-    const groups = blocks([...edges.values(), ...passages]);
-    const pumped = (edge) => groups.get(edge)?.some((e) => e.type === 'pump');
-    const circuit = new Set([...edges].filter(([, edge]) => pumped(edge)).map(([i]) => i));
-    const valves = new Set(passages.filter((edge) => edge.setting && pumped(edge)).map(({ id }) => id));
-    return { edges, passages, circuit, valves };
+    // Classify by actual hydraulic connectivity, independent of the current valve states.
+    // In particular, two sides of an exchanger and two inlets of a consumer do not mix.
+    const incident = new Map(), seeds = new Set(), ports = new Map();
+    for (const e of [...edges.values(), ...passages]) {
+      add(incident, e.a, e); add(incident, e.b, e);
+      if (waterKind(e.kind)) seeds.add(e.a);
+    }
+    for (const [id, names] of attached) {
+      const c = parts.get(id);
+      for (const name of new Set(names)) {
+        const ref = `${id}.${name}`;
+        ports.set(ref, { c, name });
+        if (WATER_ENDPOINTS.has(c.type) || (c.type === 'gate' && (waterKind(c.props?.kind) || gateRole(c)))) seeds.add(ref);
+      }
+    }
+    const water = new Set(), networks = [];
+    for (const start of seeds) {
+      if (water.has(start)) continue;
+      const nodes = [start], network = { edges: new Set(), terminals: [] };
+      water.add(start);
+      for (const ref of nodes) {
+        if (ports.has(ref)) network.terminals.push(ports.get(ref));
+        for (const e of incident.get(ref) || []) {
+          network.edges.add(e);
+          const next = e.a === ref ? e.b : e.a;
+          if (!water.has(next)) { water.add(next); nodes.push(next); }
+        }
+      }
+      networks.push(network);
+    }
+    // Heating pipes only opt in when they share a closed loop with a pump, even if it is stopped.
+    const loopGroups = blocks([...edges.values(), ...passages]);
+    const pumped = (edge) => loopGroups.get(edge)?.some((e) => e.type === 'pump');
+    const loops = new Set([...edges].filter(([, edge]) => pumped(edge)).map(([i]) => i));
+    const waterPipes = [...edges].filter(([, edge]) => water.has(edge.a)).map(([i]) => i);
+    const circuit = new Set([...loops, ...waterPipes]);
+    const valves = new Set(passages.filter((e) => e.setting && (pumped(e) || water.has(e.a))).map(({ id }) => id));
+    const waterPorts = new Set([...ports.keys()].filter((ref) => water.has(ref)));
+    return { edges, passages, loops, circuit, valves, networks, waterPorts, waterPipes: new Set(waterPipes) };
   }
 
   // Keep the assumed position separate from sensor readings and legacy pipe demand.
@@ -2152,53 +2191,94 @@ ${rowSvg}`);
     return steps.reverse();
   }
 
-  // Return a simple pump-out -> pipe -> pump-in path. Reachability alone is not enough:
-  // the two legs might require reusing a tee. Try shortest legs first; only search for
-  // alternatives if those legs overlap. Prune prefixes once either leg becomes impossible.
-  function returnPaths(group, pump, relaxed = false) {
-    const start = pump.b, stop = pump.a, adj = new Map(), rev = new Map();
+  function adjacency(edges, relaxed = false) {
+    const adj = new Map(), rev = new Map();
     const arc = (edge, from, to, dir) => {
       add(adj, from, { edge, from, to, dir });
       add(rev, to, { to: from });
     };
-    for (const e of group) if (e !== pump) {
+    for (const e of edges) if (e.pass || relaxed) {
       arc(e, e.a, e.b, 1);
       if (relaxed || e.pass === 2) arc(e, e.b, e.a, -1);
     }
-    const fromPump = walk(adj, start, undefined, new Set([stop]));
-    const toPump = walk(rev, stop, undefined, new Set([start]));
+    return { adj, rev };
+  }
+
+  const pumpsForward = ({ edge, dir }) => edge.type === 'pump' && edge.pass === 1 && dir === 1;
+  // Find a simple path that contains a running pump, if the shortest path bypasses it.
+  function pumpedPath({ adj, rev }, start, stop, avoid) {
+    const towardStop = walk(rev, stop, undefined, avoid);
+    const reachable = walk(adj, start, undefined, new Set([...avoid, stop]));
+    if (![...reachable.keys()].some((n) => adj.get(n)?.some((step) => pumpsForward(step) && !avoid.has(step.to) && towardStop.has(step.to)))) return null;
+    const used = new Set([...avoid, start]);
+    function search(node) {
+      for (const step of adj.get(node) || []) {
+        if (used.has(step.to) || !towardStop.has(step.to)) continue;
+        if (pumpsForward(step)) {
+          const tail = path(adj, step.to, stop, used);
+          if (tail) return [step, ...tail];
+        }
+        if (step.to === stop) continue;
+        used.add(step.to);
+        const found = search(step.to);
+        used.delete(step.to);
+        if (found) return [step, ...found];
+      }
+      return null;
+    }
+    return search(start);
+  }
+
+  // Reachability alone is not enough: two legs might require reusing a tee. Try
+  // shortest legs first, then search alternatives only if they overlap or miss the pump.
+  function pathsThrough(graph, start, stop, needsPump = false) {
+    const { adj, rev } = graph;
+    const fromStart = walk(adj, start, undefined, new Set([stop]));
+    const toStop = walk(rev, stop, undefined, new Set([start]));
+    if (needsPump && ![...fromStart.keys()].some((n) => adj.get(n)?.some((s) => pumpsForward(s) && toStop.has(s.to)))) return () => null;
     return (edge, dir) => {
       const [a, b] = dir === 1 ? [edge.a, edge.b] : [edge.b, edge.a];
-      if (a === stop || b === start || !fromPump.has(a) || !toPump.has(b)) return null;
-      const prefix = path(adj, start, a, new Set([b, stop]));
-      const suffix = path(adj, b, stop, new Set([start, a]));
-      if (!prefix || !suffix) return null;
+      if (a === b || a === stop || b === start || !fromStart.has(a) || !toStop.has(b)) return null;
       const middle = { edge, from: a, to: b, dir };
-      const used = new Set([start, ...prefix.map((step) => step.to)]);
-      if (!suffix.some((step) => used.has(step.to))) return [...prefix, middle, ...suffix];
-
+      const prefix = path(adj, start, a, new Set([b, stop]));
+      if (!prefix) return null;
+      const suffix = (used, pumped) => {
+        const tail = path(adj, b, stop, used);
+        if (!tail || !needsPump || pumped || tail.some(pumpsForward)) return tail;
+        return pumpedPath(graph, b, stop, used);
+      };
+      const first = suffix(new Set([start, ...prefix.map((step) => step.to)]), [...prefix, middle].some(pumpsForward));
+      if (first) return [...prefix, middle, ...first];
+      if (!path(adj, b, stop, new Set([start, a]))) return null;
+      // The suffix can only get harder to reach as the prefix claims more vertices.
       const towardA = walk(rev, a, undefined, new Set([b, stop, start]));
-      const visited = new Set([start, b, stop]), lead = [];
-      // The sink and target head are reserved for the suffix, not blocked in it.
-      const avoided = new Set([start]);
-      function search(node) {
-        const tail = path(adj, b, stop, avoided);
-        if (!tail) return null;
-        if (node === a) return [...lead, middle, ...tail];
+      const visited = new Set([start, b, stop]), lead = [], avoided = new Set([start]);
+      function search(node, pumped) {
+        if (node === a) {
+          const tail = suffix(avoided, pumped);
+          return tail && [...lead, middle, ...tail];
+        }
+        if (!path(adj, b, stop, avoided)) return null;
         for (const step of adj.get(node) || []) {
           if (visited.has(step.to) || !towardA.has(step.to)) continue;
           lead.push(step); visited.add(step.to); avoided.add(step.to);
-          const found = search(step.to);
+          const found = search(step.to, pumped || pumpsForward(step));
           if (found) return found;
           lead.pop(); visited.delete(step.to); avoided.delete(step.to);
         }
         return null;
       }
-      return search(start);
+      return search(start, pumpsForward(middle));
     };
   }
 
-  function solve({ edges, circuit }, passages) {
+  function returnPaths(group, pump, relaxed = false) {
+    return pathsThrough(adjacency(group.filter((e) => e !== pump), relaxed), pump.b, pump.a);
+  }
+  const blocker = ({ edge: e, dir }) => e.blocked || (dir === -1 && e.pass === 1
+    ? `${e.type === 'checkvalve' ? 'check valve' : 'pump'} ${e.id} (opposite direction)` : null);
+
+  function solveLoops({ edges, waterPipes }, passages) {
     const all = [...edges.values(), ...passages], pumps = passages.filter((e) => e.type === 'pump');
     const running = pumps.filter((p) => p.pass).sort((a, b) => b.speed - a.speed);
     const groupOf = blocks(running.length ? all.filter((e) => e.pass) : []);
@@ -2229,7 +2309,8 @@ ${rowSvg}`);
       const flow = flows.get(i);
       if (flow) {
         const valves = [...new Set(flow.loop.map(({ edge }) => edge.valve).filter(Boolean))];
-        return `Flows: closed loop via pump ${flow.pump}${valves.length ? `; ${valves.join(', ')}` : ''}.`;
+        const loop = waterPipes.has(i) ? 'circulation loop' : 'closed loop';
+        return `Flows: ${loop} via pump ${flow.pump}${valves.length ? `; ${valves.join(', ')}` : ''}.`;
       }
       const edge = edges.get(i);
       potential ??= blocks(all);
@@ -2239,13 +2320,113 @@ ${rowSvg}`);
       for (const pump of candidates) {
         const route = returnPaths(group, pump, true);
         const loop = route(edge, 1) || route(edge, -1);
-        const blocked = loop?.map(({ edge: e, dir }) => e.blocked || (dir === -1 && e.pass === 1
-          ? `${e.type === 'checkvalve' ? 'check valve' : 'pump'} ${e.id} (opposite direction)` : null)).find(Boolean);
+        const blocked = loop?.map(blocker).find(Boolean);
         if (blocked) return `Idle: a possible loop is blocked by ${blocked}.`;
       }
       return 'Idle: no open return path through this pipe in the pump’s direction.';
     }
-    return { flows, explain, circuit };
+    return { flows, explain };
+  }
+
+  const positive = (v) => number(v) && v > 0;
+  const rateOf = (p) => positive(p.flow) ? p.flow : null;
+  const partName = (c, fallback = c.id) => c.props?.label || c.label || fallback;
+
+  function waterStates({ networks, waterPorts }, comps, hasBinding) {
+    const props = new Map(comps.map(({ c, p }) => [c.id, p]));
+    return networks.map(({ terminals }) => {
+      const sources = [], sinks = [], meters = new Map();
+      for (const { c, name } of terminals) {
+        const { id, type } = c, p = props.get(id), ref = `${id}.${name}`;
+        if (type === 'watersource') {
+          const kind = p.kind || 'mains';
+          const label = partName(c, kind === 'well' ? `Well ${id}${name === 'out' ? '' : ` (${name})`}` : kind === 'cistern' ? 'Cistern' : 'Mains');
+          const blocked = hasSignal(c.props?.open, hasBinding) && !(HC.valvePosition(p.open) > 0) ? `supply ${label} (closed or unavailable)` : null;
+          const builtIn = kind === 'well' && !HC.validWellOutlets(c.props?.outlets) && p.pumpOn === true;
+          sources.push({ ref, label, blocked, needsPump: kind !== 'mains' && !builtIn });
+        } else if (type === 'hx' && name === 'secondaryOut' && !waterPorts.has(`${id}.secondaryIn`)) {
+          sources.push({ ref, label: partName(c, 'Fresh-water station') });
+        } else if (type === 'gate' && gateRole(c) === 'source') {
+          sources.push({ ref, label: partName(c) });
+        } else if (type === 'meter' && name === 'in' && !['stale', 'error'].includes(p.quality)) {
+          meters.set(id, rateOf(p));
+        } else if (type === 'consumer') {
+          // A measured zero is authoritative (e.g. a powered washer between fills).
+          const drawing = number(p.flow) ? positive(p.flow) : HC.consumerRunning({ active: p.active });
+          sinks.push({ ref, drawing, rate: rateOf(p), label: `${partName(c, HC.CONSUMER_LABELS[p.kind || 'toilet'])} (running)` });
+        } else if (type === 'tap' || type === 'drain' || (type === 'gate' && gateRole(c) === 'sink')) {
+          const drawing = type === 'drain' || positive(p.flow);
+          sinks.push({ ref, drawing, rate: rateOf(p), label: partName(c, type === 'tap' ? 'Tap (open)' : type === 'drain' ? 'Drain' : c.id) });
+        }
+      }
+      return { sources, sinks, meters };
+    });
+  }
+
+  // Measure only animation speed; do not infer hydraulic rates or add up shared feeds.
+  const waterSpeed = (rate) => Math.min(1, Math.max(0.15, rate / 15));
+
+  function solveWater(graph, passages, state, loops) {
+    const parts = new Map(passages.map((e, i) => [graph.passages[i], e]));
+    const flows = new Map(loops.flows), reasons = new Map();
+    graph.networks.forEach((network, n) => {
+      const { sources, sinks, meters } = state[n];
+      const demand = sinks.filter((s) => s.drawing);
+      const pipes = [...network.edges].filter((e) => e.pipe !== undefined);
+      const edges = [...network.edges].map((e) => parts.get(e) || e);
+      const open = adjacency(edges);
+      for (const source of sources) if (!source.blocked) for (const sink of demand) {
+        const route = pathsThrough(open, source.ref, sink.ref, source.needsPump);
+        const witnessed = new Set();
+        for (const edge of pipes) {
+          if (witnessed.has(edge)) continue;
+          const steps = route(edge, 1) || route(edge, -1);
+          if (!steps) continue;
+          const rate = sink.rate ?? steps.map(({ edge: e }) => e.type === 'meter' ? meters.get(e.id) : null).find(positive);
+          const rank = rate ?? 0;
+          const witness = { source, sink, steps, rank, speed: rate ? waterSpeed(rate) : DEFAULT_SPEED };
+          for (const { edge: e, dir } of steps) if (e.pipe !== undefined) {
+            witnessed.add(e);
+            const previous = flows.get(e.pipe);
+            const improves = !previous || (previous.loop ? rank > 0 && dir === previous.direction : rank > previous.rank);
+            if (improves) flows.set(e.pipe, { ...witness, direction: dir });
+          }
+        }
+      }
+      let relaxed;
+      const possible = new Map();
+      const blockedReason = (edge) => {
+        relaxed ??= adjacency(edges, true);
+        for (const source of sources) for (const sink of demand) {
+          if (!possible.has(source)) possible.set(source, new Map());
+          const routes = possible.get(source);
+          if (!routes.has(sink)) routes.set(sink, pathsThrough(relaxed, source.ref, sink.ref));
+          const route = routes.get(sink), steps = route(edge, 1) || route(edge, -1);
+          if (!steps) continue;
+          const blocked = source.blocked || steps.map(blocker).find(Boolean);
+          if (blocked) return `Idle: a possible supply path is blocked by ${blocked}.`;
+          if (source.needsPump && !steps.some(pumpsForward)) return 'Idle: no running pump on an open path from this water source.';
+        }
+        return null;
+      };
+      for (const edge of pipes) reasons.set(edge.pipe, () => {
+        const loopReason = () => graph.loops.has(edge.pipe) ? loops.explain(edge.pipe) : null;
+        if (!demand.length) return loopReason() || 'Idle: no consumer drawing.';
+        if (!sources.length) return loopReason() || 'Idle: no water source connected.';
+        return blockedReason(edge) || loopReason() || 'Idle: not on an open path from a source to a drawing consumer.';
+      });
+    });
+    const partsById = new Map(graph.networks.flatMap(({ terminals }) => terminals.map(({ c }) => [c.id, c])));
+    const explain = (i) => {
+      const flow = flows.get(i);
+      if (flow?.steps) {
+        const inline = flow.steps.filter(({ edge }) => edge.id).map(({ edge }) => partName(partsById.get(edge.id)));
+        return `Flows: ${[flow.source.label, ...new Set(inline), flow.sink.label].join(' → ')}.`;
+      }
+      if (flow?.loop || !reasons.has(i)) return loops.explain(i);
+      return reasons.get(i)();
+    };
+    return { flows, explain };
   }
 
   // Routed arrays live until the drawing changes. Re-solve only when passage, direction
@@ -2254,9 +2435,14 @@ ${rowSvg}`);
   function evaluate(pipes, comps, hasBinding = () => true) {
     if (!cache.has(pipes)) cache.set(pipes, { graph: topology(pipes, comps) });
     const memo = cache.get(pipes), assumed = valveAssumptions(comps, memo.graph.valves, hasBinding);
-    const passages = passageStates(memo.graph.passages, comps, assumed);
-    const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed]]);
-    if (key !== memo.key) { memo.key = key; memo.result = { ...solve(memo.graph, passages), assumed }; }
+    const graph = memo.graph, passages = passageStates(graph.passages, comps, assumed);
+    const water = waterStates(graph, comps, hasBinding);
+    const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed], water.map(({ sources, sinks, meters }) => [sources, sinks, [...meters]])]);
+    if (key !== memo.key) {
+      const loops = solveLoops(graph, passages);
+      memo.result = { ...solveWater(graph, passages, water, loops), assumed, circuit: graph.circuit, waterPorts: graph.waterPorts };
+      memo.key = key;
+    }
     return memo.result;
   }
 
@@ -2632,7 +2818,13 @@ ${rowSvg}`);
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
     const live = livePorts?.get(c.id);
+    const waterAt = (name) => flow?.waterPorts.has(`${c.id}.${name}`);
     if (LIVE_PORT_TYPES.includes(c.type) && live) p.livePorts = [...live];
+    if ((c.type === 'watersource' && waterAt('out')) || (['filter', 'checkvalve'].includes(c.type) && (waterAt('in') || waterAt('out')))) {
+      p.active ??= !!live?.size;
+    }
+    if ((c.type === 'hx' && (waterAt('secondaryIn') || waterAt('secondaryOut'))) ||
+        (c.type === 'consumer' && (waterAt('in') || waterAt('hot'))) || (c.type === 'tap' && waterAt('in'))) p.livePorts = [...(live || [])];
     if (c.type === 'drain' || c.type === 'pressurereducer') {
       p.active = !!(live?.has('in') || (c.type === 'pressurereducer' && live?.has('out')));
     }
@@ -2641,7 +2833,8 @@ ${rowSvg}`);
   }
   /** Geometry, text, label placement and flow assumptions are static, never bindings. */
   const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
-    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt' || key === 'assumeClosed';
+    || (c.type === 'watersource' && key === 'outlets') || (c.type === 'gate' && key === 'waterRole')
+    || c.type === 'text' || key === 'labelPos' || key === 'labelAt' || key === 'assumeClosed';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -2854,7 +3047,8 @@ ${rowSvg}`);
   const TYPE_PROP_KIND = {
     boiler: { pelletLevel: 'percent', tFlue: 'temperature', burnPhase: 'state' },
     tap: { flow: 'number', t: 'temperature' },
-    watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
+    watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary', open: 'valvePosition' },
+    gate: { flow: 'waterRate' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
     consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
     filter: { status: 'any' },
@@ -3686,14 +3880,17 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         p.position = position(c.props?.position);
         p.positionMissing = percentage && HC.valvePosition(p.position) === null;
       }
-      if (c.type === 'valve2' && c.props?.open !== undefined) p.open = position(c.props.open);
+      if (['valve2', 'watersource'].includes(c.type) && c.props?.open !== undefined) p.open = position(c.props.open);
       p.connected = [...(refs.get(c.id) || [])];
       if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
       p.link = !!this._linkOf(c);
-      if (c.type === 'gate') p.unit = this._valueUnit(raw.value, p.unit);
+      if (c.type === 'gate') {
+        p.unit = this._valueUnit(raw.value, p.unit);
+        if (raw.waterRole === 'sink') this._waterProps(raw, p, ['flow']);
+      }
       if (c.type === 'tile' && Array.isArray(p.rows)) {
         p.rows = p.rows.map((row, k) => (isObj(row) && Array.isArray(raw.rows) && isObj(raw.rows[k]) ? { ...row, unit: this._valueUnit(raw.rows[k].value, row.unit) } : row));
       }
