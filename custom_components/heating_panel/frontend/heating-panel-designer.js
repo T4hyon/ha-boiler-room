@@ -27,7 +27,7 @@
   /** Axes (0 = x, 1 = y) across a port's direction; an undirected junction uses both. */
   const acrossAxes = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
 
-  const blankLayout = () => ({ version: 1, width: 1200, height: 800, components: [], pipes: [] });
+  const blankLayout = () => ({ version: 1, flow: 'automatic', width: 1200, height: 800, components: [], pipes: [] });
 
   // ------------------------------------------------------------------ component catalogue
   const TITLES = {
@@ -164,13 +164,14 @@
     if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
     return HC.motorSides(type, props);
   }];
-  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
+  const ASSUME_CLOSED = ['assumeClosed', 'bool', false];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE, ASSUME_CLOSED];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE, ASSUME_CLOSED];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
-    valve2: [['type', 'valveType'], ['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
+    valve2: [['type', 'valveType'], ['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE, ASSUME_CLOSED],
     valve: [['type', 'valveType'], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -242,9 +243,10 @@
   }
   /** Props of a valve converted from zone valve props, as `type`. open becomes position (unset: open). */
   function zoneToValveProps(props, type) {
-    const { open = 'open', motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
+    const { open, motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
     const motorised = motor !== false;
-    const next = { type, actuator: motorised ? 'motor' : 'manual', position: open };
+    const next = { type, actuator: motorised ? 'motor' : 'manual' };
+    if (open !== undefined || rest.assumeClosed !== true) next.position = open === undefined ? 'open' : open;
     if (color !== undefined) next.color = color;
     if (dir !== undefined) next.dir = dir;
     if (motorised) carryMotorSide('valve2', 'valve', { dir, motorSide }, next);
@@ -878,7 +880,10 @@
     _newDrawing(title) {
       const { width, height } = this.cur;
       const id = this._free(slugify(title), new Set(Object.keys(this.doc.drawings)));
-      this.doc.drawings[id] = { version: 1, title, width: isNum(width) && width > 0 ? width : 1200, height: isNum(height) && height > 0 ? height : 800, components: [], pipes: [] };
+      const drawing = blankLayout();
+      if (isNum(width) && width > 0) drawing.width = width;
+      if (isNum(height) && height > 0) drawing.height = height;
+      this.doc.drawings[id] = { ...drawing, title };
       return id;
     }
     /**
@@ -2251,8 +2256,8 @@
   }
 
   // ------------------------------------------------------------------ test mode
-  // Fake slot values, so pumps and valves can be switched and the pipes show flow through
-  // their existing "active" expressions. Values are internal units, like the panel's.
+  // Fake slot values, so pumps and valves can be switched to try both automatic flow
+  // and explicit "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'], burnPhase: ['heating up', 'burning', 'burning out'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
@@ -2337,6 +2342,10 @@
         groups.get(sig).push(v);
       }
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
+    }
+    if (kind === 'percent' && u?.props.has('pos')) {
+      const full = u.scales.size ? Math.max(...[...u.scales].map((scale) => 1 / scale)) : 1;
+      return [0, full / 2, full];
     }
     if (kind === 'valvePosition') return [100, 35, 0];
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];
@@ -2587,6 +2596,7 @@ window.HPDesignerUI = { mount(root, embedded) {
     return `<circle data-grab="${esc(c.id)}" cx="${x}" cy="${y}" r="${px(8)}" fill="transparent"/>`;
   }
 
+  let pipeExplanation = '';
   function scene(W, H) {
     const { v } = ed.prepared();
     const edit = view.mode === 'edit';
@@ -2603,15 +2613,19 @@ window.HPDesignerUI = { mount(root, embedded) {
     for (const c of comps) if (c.type === 'housing') s += symbol(c);
     const pipes = v.pipes || [];
     const paths = HC.routeWithHops(pipes, { ...ed.cur.pipeStyle });
-    const feeds = Lib.consumerFeeds(comps.filter((c) => c.type === 'consumer').map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) })));
-    const valves = new Map(comps.filter((c) => HC.isPositionValve(c.type)).map((c) => [c.id, Lib.resolveProps(c, (k) => test.val(k))]));
-    const { states, valveColors, media, livePorts } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), feeds);
+    const resolved = comps.map((c) => ({ c, p: Lib.resolveProps(c, (k) => test.val(k)) }));
+    const props = new Map(resolved.map(({ c, p }) => [c, p]));
+    const valves = new Map(resolved.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
+    const flow = Lib.automaticFlow(ed.cur, pipes, resolved);
+    const { states, valveColors, media, livePorts } = Lib.pipeStates(pipes, valves, (v) => test.resolve(v), Lib.consumerFeeds(resolved), flow);
     for (const [id, color] of valveColors) valves.get(id).color ??= color;
-    const drawn = (c) => Lib.drawProps(c, valves.get(c.id) || (c.type === 'junction' ? {} : Lib.resolveProps(c, (k) => test.val(k))), { media, livePorts, openEnds: v.openEnds });
+    const drawn = (c) => Lib.drawProps(c, props.get(c), { media, livePorts, openEnds: v.openEnds, flow });
+    const i = selectedPipe();
+    pipeExplanation = isObj(ed.pipes[i]) ? Lib.explainPipe({ p: ed.pipes[i], i, state: states[pipes.findIndex((r) => r.i === i)], flow }) : '';
     pipes.forEach(({ p, i }, k) => {
-      const d = paths[k], { color, on, sp, pv } = states[k];
+      const d = paths[k], { color, on, sp, pv, direction } = states[k];
       s += p.kind === 'wire' ? `<g pointer-events="none">${HC.wire(d, { on, speed: sp, pv })}</g>`
-        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color, flow: on ? 1 : 0, speed: sp })}</g>`;
+        : `<g pointer-events="none" opacity="${on ? 1 : 0.45}">${HC.pipePath(d, { color, flow: on ? direction : 0, speed: sp })}</g>`;
       if (sel.has(`p:${i}`)) s += `<path class="sel-pipe" d="${d}" stroke-width="${px(2)}"/>`;
     });
     for (const c of comps) s += grabZone(c);
@@ -2909,6 +2923,9 @@ window.HPDesignerUI = { mount(root, embedded) {
         schedule();
         return;
       }
+      const pipe = !c && ed.pipeAt(p, px(7));
+      if (pipe) { ed.sel = [`p:${pipe.i}`]; schedule(); return; }
+      if (!c && ed.sel.length) { ed.sel = []; schedule(); }
       startPan(ev);
       return;
     }
@@ -3573,6 +3590,8 @@ ${field('drawing', 'drawing', T.drawing, (v) => { if (v !== undefined) ed.setTab
 ${ed.project ? field('title', 'text', L.title, (v) => ed.setDrawingTitle(did, v)) + field('id (file)', 'text', did, (v) => { const err = ed.setDrawingId(did, v); if (err) throw new Error(err); }) : ''}
 ${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
 ${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
+${field('Flow', 'enum', L.flow, (v) => ed.setLayout('flow', v ?? 'manual'), ['manual', 'automatic'], { manual: 'Manual', automatic: 'Automatic' })}
+<p class="help">Automatic flow finds closed heating loops through running pumps and open valves. Select a pipe to see why it does or does not flow.</p>
 <div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
 ${clipboard ? `<div class="acts">${action(`Paste ${clipboard.components.length} copied part${clipboard.components.length > 1 ? 's' : ''} (Ctrl+V)`, pasteClip)}</div>` : ''}
 ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips', v))}
@@ -3654,7 +3673,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius',
         pumpOn: 'Legacy built-in pump', pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase',
-        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)' };
+        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)', assumeClosed: 'Assume closed without a signal' };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
         : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;
@@ -3820,7 +3839,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
     const set = (key) => (v) => ed.setPipe(i, key, v);
     const wire = p.kind === 'wire', medium = HC.mediumColor(p.kind);
     const title = `<h3>${wire ? 'Wire' : medium ? PIPE_KIND_LABELS[p.kind] : 'Pipe'}<small>pipes[${i}]</small></h3>`;
-    let h = '';
+    let h = `<p class="help">${esc(pipeExplanation)}</p>`;
     if (Array.isArray(p.pts)) h += `<p class="help">Absolute route with ${p.pts.length} points (<code>pts</code>). Edit it as JSON below.</p>`;
     else {
       h += field('from', 'ports', p.from, set('from'));
@@ -3887,7 +3906,8 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Pipes light up through their <code>active</code> expressions; a pipe without one that feeds a consumer flows while water flows into it (its <code>flow</code>, else its <code>active</code>). A click on a consumer switches its <code>active</code> and <code>flow</code> together. These values only exist here; they are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Select a pipe to see why it flows or is idle. Automatic mode finds closed heating loops; a pipe’s own <code>active</code> condition still wins. These test values are not exported.</p>
+${pipeExplanation ? `<p class="help"><b>Pipe ${selectedPipe()}</b> · ${esc(pipeExplanation)}</p>` : ''}
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;
   }
@@ -4226,7 +4246,7 @@ ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The 
 <li>${k('Ctrl', 'C')} / ${k('Ctrl', 'V')} copies parts, also into another drawing.</li>
 </ul>
 <h4>Test and save</h4><ul>
-<li><b>Test</b> (${k('T')}): click pumps and valves to switch them and check the flow; gates and tiles open their tab.</li>
+<li><b>Test</b> (${k('T')}): click pumps and valves to switch them. Click a pipe to see why it flows or is idle. Gates and tiles open their tab.</li>
 <li>Open <b>Parts</b> to search the current drawing by name, type or ID. Use <b>Problems only</b> to find parts needing attention and select a row to jump to it.</li>
 <li>The badge next to Test counts validation problems; the list below the properties jumps to each.</li>
 ${save}

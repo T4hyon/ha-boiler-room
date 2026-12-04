@@ -26,7 +26,7 @@
   /** Axes (0 = x, 1 = y) across a port's direction; an undirected junction uses both. */
   const acrossAxes = (dir) => (dir === 'up' || dir === 'down' ? [0] : dir === 'left' || dir === 'right' ? [1] : [0, 1]);
 
-  const blankLayout = () => ({ version: 1, width: 1200, height: 800, components: [], pipes: [] });
+  const blankLayout = () => ({ version: 1, flow: 'automatic', width: 1200, height: 800, components: [], pipes: [] });
 
   // ------------------------------------------------------------------ component catalogue
   const TITLES = {
@@ -163,13 +163,14 @@
     if (HC.isPositionValve(type) ? props.actuator !== 'motor' : type !== 'mixer' && props.motor === false) return null;
     return HC.motorSides(type, props);
   }];
-  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE];
-  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE];
+  const ASSUME_CLOSED = ['assumeClosed', 'bool', false];
+  const THREE_WAY_FIELDS = [DIR_FIELD, ['mirror', 'bool', false], MOTOR_SIDE, ASSUME_CLOSED];
+  const VALVE_FIELDS = [['actuator', 'enum', ['manual', 'motor', 'diaphragm']], ['position', 'bind'], ['color', 'bind'], DIR_FIELD, MOTOR_SIDE, ASSUME_CLOSED];
   const SCHEMA = {
     pump: [['on', 'bind'], ['speed', 'bind'], ['fault', 'bind'], ['dir', 'enum', ['right', 'down', 'left', 'up']], ['showPct', 'bool', true]],
     valve3: [['path', 'bind'], ['color', 'bind'], ['motor', 'bool', true], ...THREE_WAY_FIELDS],
     mixer: [['pos', 'bind'], ['tA', 'bind'], ['tB', 'bind'], ...THREE_WAY_FIELDS],
-    valve2: [['type', 'valveType'], ['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE],
+    valve2: [['type', 'valveType'], ['open', 'bind'], ['color', 'bind'], ['motor', 'bool', true], DIR_FIELD, MOTOR_SIDE, ASSUME_CLOSED],
     valve: [['type', 'valveType'], ...VALVE_FIELDS],
     anglevalve: VALVE_FIELDS,
     checkvalve: [['dir', 'enum', ['right', 'down', 'left', 'up']], ['active', 'bind']],
@@ -241,9 +242,10 @@
   }
   /** Props of a valve converted from zone valve props, as `type`. open becomes position (unset: open). */
   function zoneToValveProps(props, type) {
-    const { open = 'open', motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
+    const { open, motor, motorSide, color, dir, ...rest } = isObj(props) ? props : {};
     const motorised = motor !== false;
-    const next = { type, actuator: motorised ? 'motor' : 'manual', position: open };
+    const next = { type, actuator: motorised ? 'motor' : 'manual' };
+    if (open !== undefined || rest.assumeClosed !== true) next.position = open === undefined ? 'open' : open;
     if (color !== undefined) next.color = color;
     if (dir !== undefined) next.dir = dir;
     if (motorised) carryMotorSide('valve2', 'valve', { dir, motorSide }, next);
@@ -877,7 +879,10 @@
     _newDrawing(title) {
       const { width, height } = this.cur;
       const id = this._free(slugify(title), new Set(Object.keys(this.doc.drawings)));
-      this.doc.drawings[id] = { version: 1, title, width: isNum(width) && width > 0 ? width : 1200, height: isNum(height) && height > 0 ? height : 800, components: [], pipes: [] };
+      const drawing = blankLayout();
+      if (isNum(width) && width > 0) drawing.width = width;
+      if (isNum(height) && height > 0) drawing.height = height;
+      this.doc.drawings[id] = { ...drawing, title };
       return id;
     }
     /**
@@ -2250,8 +2255,8 @@
   }
 
   // ------------------------------------------------------------------ test mode
-  // Fake slot values, so pumps and valves can be switched and the pipes show flow through
-  // their existing "active" expressions. Values are internal units, like the panel's.
+  // Fake slot values, so pumps and valves can be switched to try both automatic flow
+  // and explicit "active" expressions. Values are internal units, like the panel's.
   const ENUMS = { path: ['A', 'B'], mode: ['off', 'heat', 'defrost'], burnPhase: ['heating up', 'burning', 'burning out'] };
   const HIGH = { percent: 100, power: 2000, pressure: 1.5, number: 10, waterRate: 12 };
   const FREE = { percent: 70, power: 1500, pressure: 1.5, number: 3, waterVolume: 128.437, waterRate: 6.4 };
@@ -2336,6 +2341,10 @@
         groups.get(sig).push(v);
       }
       return [...groups.values()].map((g) => (g.includes(0) ? 0 : g.includes(high) ? high : g[0])).sort((a, b) => a - b);
+    }
+    if (kind === 'percent' && u?.props.has('pos')) {
+      const full = u.scales.size ? Math.max(...[...u.scales].map((scale) => 1 / scale)) : 1;
+      return [0, full / 2, full];
     }
     if (kind === 'valvePosition') return [100, 35, 0];
     if (kind === 'waterVolume' && u?.volume !== undefined) return [u.volume, 0];

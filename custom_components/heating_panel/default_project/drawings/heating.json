@@ -1,5 +1,6 @@
 {
  "version": 1,
+ "flow": "automatic",
  "title": "Heating",
  "width": 1310,
  "height": 850,
@@ -514,42 +515,32 @@
      60
     ]
    ],
-   "t": "$collector",
-   "active": "$pump_solar",
-   "speed": {
-    "$": "pump_solar_speed",
-    "scale": 0.01
-   }
+   "t": "$collector"
   },
   {
    "from": "buffer.coil1.out",
    "to": "tee_solar.port",
-   "t": "$buffer_bottom",
-   "active": "$pump_solar"
+   "t": "$buffer_bottom"
   },
   {
    "from": "tee_solar.port",
    "to": "pump_solar.in",
-   "t": "$buffer_bottom",
-   "active": "$pump_solar"
+   "t": "$buffer_bottom"
   },
   {
    "from": "pump_solar.out",
    "to": "collector.in",
-   "t": "$buffer_bottom",
-   "active": "$pump_solar"
+   "t": "$buffer_bottom"
   },
   {
    "from": "boiler.flow",
    "to": "pump_boiler.in",
-   "t": "$boiler",
-   "active": "$pump_boiler"
+   "t": "$boiler"
   },
   {
    "from": "pump_boiler.out",
    "to": "buffer.right@0.266666666667",
-   "t": "$boiler",
-   "active": "$pump_boiler"
+   "t": "$boiler"
   },
   {
    "from": "buffer.right@0.72",
@@ -559,22 +550,12 @@
      "$buffer_mid",
      "$buffer_bottom"
     ]
-   },
-   "active": "$pump_boiler"
+   }
   },
   {
    "from": "buffer.top@0.5",
    "to": "buffer_angle_valve.in",
-   "t": "$buffer_top",
-   "active": {
-    "all": [
-     "$pump_heating",
-     {
-      "$": "mixer",
-      "gt": 0
-     }
-    ]
-   }
+   "t": "$buffer_top"
   },
   {
    "from": "buffer_angle_valve.out",
@@ -584,14 +565,12 @@
   {
    "from": "mixer.AB",
    "to": "pump_heating.in",
-   "t": "$flow",
-   "active": "$pump_heating"
+   "t": "$flow"
   },
   {
    "from": "pump_heating.out",
    "to": "radiator_control_valve.in",
-   "t": "$flow",
-   "active": "$pump_heating"
+   "t": "$flow"
   },
   {
    "from": "radiator_control_valve.out",
@@ -601,22 +580,12 @@
   {
    "from": "radiator.out",
    "to": "tee_radiator.port",
-   "t": "$return",
-   "active": "$pump_heating"
+   "t": "$return"
   },
   {
    "from": "tee_radiator.port",
    "to": "mixer.B",
-   "t": "$return",
-   "active": {
-    "all": [
-     "$pump_heating",
-     {
-      "$": "mixer",
-      "lt": 100
-     }
-    ]
-   }
+   "t": "$return"
   },
   {
    "from": "heatpump.flow",
@@ -733,42 +702,22 @@
      830
     ]
    ],
-   "t": "$return",
-   "active": {
-    "all": [
-     "$pump_heating",
-     {
-      "$": "mixer",
-      "gt": 0
-     }
-    ]
-   }
+   "t": "$return"
   },
   {
    "from": "tee_vessel.port",
    "to": "buffer.bottom@0.5",
-   "t": "$return",
-   "active": {
-    "all": [
-     "$pump_heating",
-     {
-      "$": "mixer",
-      "gt": 0
-     }
-    ]
-   }
+   "t": "$return"
   },
   {
    "from": "tee_solar.port",
    "to": "mag_solar.port",
-   "t": "$buffer_bottom",
-   "active": false
+   "t": "$buffer_bottom"
   },
   {
    "from": "tee_vessel.port",
    "to": "mag_heating.port",
-   "t": "$return",
-   "active": false
+   "t": "$return"
   },
   {
    "from": "buffer.left@0.3",
@@ -779,41 +728,17 @@
      280
     ]
    ],
-   "t": "$buffer_top",
-   "active": {
-    "$": "fw_pump_speed",
-    "gt": 0
-   },
-   "speed": {
-    "$": "fw_pump_speed",
-    "scale": 0.01
-   }
+   "t": "$buffer_top"
   },
   {
    "from": "fws.primaryOut",
    "to": "pump_fw.in",
-   "t": "$fw_return",
-   "active": {
-    "$": "fw_pump_speed",
-    "gt": 0
-   },
-   "speed": {
-    "$": "fw_pump_speed",
-    "scale": 0.01
-   }
+   "t": "$fw_return"
   },
   {
    "from": "pump_fw.out",
    "to": "buffer.bottom@0.133333333333",
-   "t": "$fw_return",
-   "active": {
-    "$": "fw_pump_speed",
-    "gt": 0
-   },
-   "speed": {
-    "$": "fw_pump_speed",
-    "scale": 0.01
-   }
+   "t": "$fw_return"
   },
   {
    "from": "pv.aux",

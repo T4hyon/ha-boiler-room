@@ -86,7 +86,7 @@
     if (!isProject(L)) return { fatal: false, errors, warnings };
     if (!Array.isArray(L.tabs) || !L.tabs.length) return { fatal: true, errors: errors.concat('"tabs" must be a non-empty list.'), warnings };
     if ('drawings' in L && !isObj(L.drawings)) errors.push('"drawings" must be an object of drawings by id.');
-    for (const key of ['components', 'pipes', 'pipeStyle', 'chips']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
+    for (const key of ['components', 'pipes', 'pipeStyle', 'flow', 'chips']) if (key in L) errors.push(`"${key}" belongs in a drawing, not in the project.`);
     const ids = new Set(), drawings = drawingsOf(L);
     L.tabs.forEach((t, i) => {
       if (!isObj(t)) return errors.push(`tabs[${i}]: not an object.`);
@@ -142,6 +142,7 @@
     if (!(L.width > 0) || !(L.height > 0)) errors.push('"width" and "height" must be positive numbers.');
     if (!Array.isArray(L.components)) return { fatal: true, errors: errors.concat('"components" is missing or not a list.'), warnings };
     checkPipeStyle(L, errors);
+    if ('flow' in L && !['automatic', 'manual'].includes(L.flow)) errors.push('"flow" must be "automatic" or "manual".');
     const components = new Map(), indexes = new Map(), partIssues = new Map();
     const notePart = (index, level, text) => {
       if (index === undefined) return;
@@ -352,7 +353,14 @@
    * open-end direction of a junction with one pipe (openEnds, from
    * prepareDrawing). Mutates and returns p.
    */
-  function drawProps(c, p, { media, livePorts, openEnds } = {}) {
+  function drawProps(c, p, { media, livePorts, openEnds, flow } = {}) {
+    if (flow?.assumed.has(c.id)) {
+      const setting = flow.assumed.get(c.id);
+      if (c.type === 'valve2') p.open = setting;
+      else if (c.type === 'valve3') p.path = setting;
+      else if (c.type === 'mixer') { p.pos = setting; p.positionAssumed = true; }
+      else if (HC.isPositionValve(c.type)) { p.position = setting; p.positionAssumed = true; }
+    }
     if (isObj(c.portAnchors)) {
       p.anchors = c.portAnchors;
       p.anchorScale = c.scale;
@@ -366,9 +374,9 @@
     if (c.type === 'junction' && isObj(openEnds) && Object.hasOwn(openEnds, c.id)) p.open = openEnds[c.id];
     return p;
   }
-  /** Geometry, text symbol props and label placement are static, never bindings. */
+  /** Geometry, text, label placement and flow assumptions are static, never bindings. */
   const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
-    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt';
+    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt' || key === 'assumeClosed';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -406,9 +414,9 @@
    * Also returns valveColors (valve id -> colour of its medium), media (component id ->
    * {port: colour} for ports attached to a domestic water pipe; see MEDIA_TYPES) and
    * livePorts (component id -> Set of port names attached to a pipe with flow). */
-  function pipeStates(pipes, valveProps, resolve, feeds = new Map()) {
+  function pipeStates(pipes, valveProps, resolve, feeds = new Map(), flow = null) {
     const incident = new Map(), valveColors = new Map(), media = new Map();
-    const states = pipes.map(({ p }) => {
+    const states = pipes.map(({ p, i }) => {
       const medium = HC.mediumColor(p.kind);
       const t = medium || p.t === undefined ? null : resolve(p.t);
       const color = medium || HC.tempColor(t);
@@ -420,22 +428,25 @@
         if (!media.has(id)) media.set(id, {});
         media.get(id)[name] ??= medium;
       }
-      const on = pipeDemand(p, resolve, feeds);
-      const sp = (p.speed === undefined ? 0.8 : resolve(p.speed)) || 0.8;
+      const automatic = !!flow?.circuit.has(i);
+      const derived = automatic ? flow.flows.get(i) : null;
+      const on = automatic ? (p.active === undefined ? !!derived : !!resolve(p.active)) : pipeDemand(p, resolve, feeds);
+      const sp = (p.speed === undefined ? derived?.speed : resolve(p.speed)) || 0.8;
       const pv = p.pv === undefined ? 1 : resolve(p.pv);
       const valves = new Set();
-      const row = { t, color, on, sp, pv, valves };
+      const row = { t, color, on, sp, pv, direction: derived?.direction ?? 1, valves };
       if (p.kind !== 'wire' && p.pts === undefined && valveProps.size) for (const ref of [p.from, p.to]) {
         if (typeof ref !== 'string') continue;
         const dot = ref.indexOf('.'), name = ref.slice(dot + 1);
         if (dot < 0 || (name !== 'in' && name !== 'out')) continue;
         const id = ref.slice(0, dot);
-        if (!valveProps.has(id) || valves.has(id)) continue;
+        if (!valveProps.has(id)) continue;
+        // Follow the pipe medium unless the drawing supplies an explicit valve colour.
+        if (!valveColors.has(id) && (medium || p.t !== undefined)) valveColors.set(id, color);
+        if (automatic || valves.has(id)) continue;
         valves.add(id);
         if (!incident.has(id)) incident.set(id, []);
         incident.get(id).push(row);
-        // Follow the pipe medium unless the drawing supplies an explicit valve colour.
-        if (!valveColors.has(id) && (medium || p.t !== undefined)) valveColors.set(id, color);
       }
       return row;
     });
@@ -459,6 +470,21 @@
     }
     const livePorts = HC.pipeRefs(pipes.filter(({ p }, i) => p.kind !== 'wire' && p.pts === undefined && states[i].on === true).map(({ p }) => p));
     return { states, valveColors, media, livePorts };
+  }
+
+  function automaticFlow(drawing, pipes, comps, hasBinding) {
+    return drawing.flow === 'automatic' ? root.HeatingFlow.evaluate(pipes, comps, hasBinding) : null;
+  }
+
+  function explainPipe({ p, i, state, flow }) {
+    if (!state) return 'Idle: the pipe could not be routed.';
+    const status = state.on ? 'Flows' : 'Idle';
+    if (flow?.circuit.has(i)) {
+      return p.active === undefined ? flow.explain(i) : `${status}: this pipe’s active condition overrides automatic flow.`;
+    }
+    const scope = flow ? 'not on a pumped heating loop; ' : '';
+    if (p.active !== undefined) return `${status}: ${scope}manual flow (active condition and any connected position valves).`;
+    return state.on ? `Flows: ${scope}a connected consumer or valve run calls for flow.` : `Idle: ${scope}no manual flow demand is active.`;
   }
 
   // ---------------------------------------------------------------- units
@@ -1426,17 +1452,18 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
       if (this._openMeter && !this.$('pop').hidden) this._renderMeterRows(this._openMeter);
       const feeds = consumerFeeds(comps);
       const valves = new Map(comps.filter(({ c }) => HC.isPositionValve(c.type)).map(({ c, p }) => [c.id, p]));
-      const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds);
+      const flow = automaticFlow(L, this._pipes, comps, (key) => Object.hasOwn(this._bindings, key));
+      const { states, valveColors, media, livePorts } = pipeStates(this._pipes, valves, (v) => this._r(v), feeds, flow);
       for (const [id, color] of valveColors) valves.get(id).color ??= color;
       const openEnds = this._cur?.openEnds;
-      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds });
+      for (const { c, p } of comps) drawProps(c, p, { media, livePorts, openEnds, flow });
       const pipes = this._pipes.map((pipe, index) => ({ ...pipe, ...states[index] }));
       const status = this._setup ? this._compStatus() : null;
-      const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
+      const sig = JSON.stringify([this._shown, comps.map((x) => x.p), pipes.map((x) => [x.t == null ? null : Math.round(x.t * 2), x.on, x.direction, Math.round(x.sp * 20), Math.round((x.pv == null ? 1 : x.pv) * 20)]), status, this._sel]);
       this._once('card', sig, () => {
-        const pipeSvg = pipes.map(({ p, i, d, color, on, sp, pv }) => p.kind === 'wire'
+        const pipeSvg = pipes.map(({ p, i, d, color, on, sp, pv, direction }) => p.kind === 'wire'
           ? `<g data-cid="pipe${i}">${HC.wire(d, { on, speed: sp, pv })}</g>`
-          : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color, flow: on ? 1 : 0, speed: sp })}</g>`).join('');
+          : `<g data-cid="pipe${i}" class="pipe ${on ? 'live' : 'idle'}">${HC.pipePath(d, { color, flow: on ? direction : 0, speed: sp })}</g>`).join('');
         const outlineFor = (c, x, y, w, h, st) => this._setup && isNum(x) && isNum(y) && (this._sel === c.id || st)
           ? `<rect class="outline ${this._sel === c.id ? 'sel' : st}" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="10"/>` : '';
         const housings = comps.filter(({ c }) => c.type === 'housing').map(({ c, p }) => {
@@ -1768,6 +1795,6 @@ ${orphans.length ? `<div class="sec">Not used by the layout</div>${orphans.map((
   root.HeatingPanelLib = {
     validateLayout, prepareLayout, prepareDrawing, layoutProblems, layoutViews, homeView, ownerKey, deriveSlots, resolveBinding, resolveProps, staticProp,
     drawingParts, partSlotIssue, filterParts, PartsList, PARTS_CSS,
-    isProject, drawingsOf, waterValue, pipeOn, pipeStates, drawProps, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
+    isProject, drawingsOf, waterValue, pipeOn, pipeStates, automaticFlow, explainPipe, drawProps, consumerFeeds, meterSample, meterDays, KINDS, TYPES, LINK_TYPES, TAB_ID, MAIN_TAB, PROJECT_KEYS,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,6 +5,7 @@ const test = require('node:test');
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
 require('../src/components.js');
+require('../src/heating-flow.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
 const { Editor, TestValues, blankLayout, tankBody, targetOf, portList } = globalThis.HPDesigner;
@@ -457,11 +458,18 @@ test('hit testing finds ports, components (housings last) and pipes', () => {
   assert.equal(ed.pipeAt([5, 845], 5), null);
 });
 
-test('test mode switches pumps and valves and lights the pipes through their active expressions', () => {
+test('test mode switches pumps and valves and shows both automatic and overridden flow', () => {
   const L = clone(demo);
   const t = new TestValues().sync(L);
   const ed = new Editor(L, { tab: 'heating' });
-  const live = () => prepareLayout(L).views.find((v) => v.id === 'heating').pipes.filter(({ p }) => t.resolve(p.active)).map(({ p }) => p.from);
+  const { pipes } = prepareLayout(L).views.find((v) => v.id === 'heating');
+  const live = () => {
+    const Lib = globalThis.HeatingPanelLib;
+    const comps = ed.components.map((c) => ({ c, p: Lib.resolveProps(c, (k) => t.val(k)) }));
+    const flow = Lib.automaticFlow(ed.cur, pipes, comps);
+    const { states } = Lib.pipeStates(pipes, new Map(), (v) => t.resolve(v), new Map(), flow);
+    return pipes.filter((_, i) => states[i].on).map(({ p }) => p.from);
+  };
   assert.deepEqual(live(), []);
   assert.equal(t.controlSlot(ed.component('pump_solar')), 'pump_solar');
   assert.equal(t.controlSlot(ed.component('valve_hp')), 'valve_hp');
@@ -494,14 +502,15 @@ test('test mode clicks switch new parts with free values, and skip slots without
   const housing = ed.addComponent('housing', 0, 0);
   ed.setField(housing, 'more', 'notes');
   const t = new TestValues().sync(ed.doc);
-  assert.deepEqual(['tap_1_flow', 'mixer_1', 'vessel_1_pressure', 'regulator_1_power'].map((k) => t.val(k)), [3, 70, 1.5, 1500]);
+  assert.deepEqual(['tap_1_flow', 'mixer_1', 'vessel_1_pressure', 'regulator_1_power'].map((k) => t.val(k)), [3, 0, 1.5, 1500]);
   for (const id of ids) {
     const slot = t.controlSlot(ed.component(id));
     assert.ok(slot, `${id} is clickable`);
     const start = t.val(slot);
     const next = t.cycle(slot);
     assert.ok(next !== undefined && next !== start, `${id}: a click changes ${slot}`);
-    assert.equal(t.cycle(slot), start, `${id}: a second click switches back`);
+    if (slot === 'mixer_1') assert.equal(t.cycle(slot), 100, 'the mixer tests both extremes and a mixed position');
+    assert.equal(t.cycle(slot), start, `${id}: cycles back to its starting value`);
   }
   assert.equal(t.cands.get('notes'), null);
   assert.equal(t.controlSlot(ed.component(housing)), null);

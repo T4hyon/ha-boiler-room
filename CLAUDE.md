@@ -119,8 +119,8 @@ See README.md for the full reference. Key points:
    (click pumps/valves to see flow). Hosting: static (GitHub Pages); Docker/nginx optional.
    Entities are NOT assigned here; that stays in HA setup mode.
 3. **Housing `members`** (auto-sized around member ids + padding) and **topology-derived
-   flow**: a graph from ports/pipes; pumps give direction, valves open/close paths. The
-   computed active pipes and directions replace most manual `active` expressions (keep them
+   heating flow** *(implemented)*: a graph from ports/pipes; pumps give direction, valves
+   open/close paths. The computed active pipes and directions replace most manual `active` expressions (keep them
    as an optional override). This also powers the designer's test mode.
 4. **Designer embedded in the panel** *(implemented)*: save the project (`panel.json` + `drawings/`) or
    layout file directly via websocket. Warn when the file changed underneath an open editor.

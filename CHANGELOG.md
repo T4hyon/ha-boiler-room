@@ -5,6 +5,15 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Automatic heating flow: closed loops follow running pumps and open valves, with direction
+  and animation speed from the pump. The designer explains each pipe's state. New drawings
+  and the Heating demo use automatic flow; existing drawings stay manual until switched.
+  Explicit pipe conditions still override automatic flow. Pipes that are not on a loop
+  with a pump keep their manual conditions. Unsensed valves in pumped loops show their
+  assumed position without presenting it as a sensor reading.
+
 ### Changed
 
 - Save is highlighted only when there are unsaved changes in either layout designer. Without an

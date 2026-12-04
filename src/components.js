@@ -236,7 +236,7 @@ ${head.art}
 <polygon data-outline points="25,78 55,78 40,50" fill="${cAB}" ${VSTROKE}/>
 <polygon points="14,35 14,65 40,50" fill="none" ${VSTROKE}/><polygon points="66,35 66,65 40,50" fill="none" ${VSTROKE}/>
 <circle cx="40" cy="50" r="3" fill="#e3e9f0"/>
-</g>${head.label}${percentChip(...frame.point(67.5, 16), known ? Math.round(pos * 100) : '–')}`);
+</g>${head.label}${percentChip(...frame.point(67.5, 16), known && !props.positionAssumed ? Math.round(pos * 100) : '–')}`);
   }
 
   /** 2-way zone valve. open reads like a valve position (> 0 is open); unset draws open. */
@@ -272,7 +272,7 @@ ${open ? '' : '<line x1="40" y1="36" x2="40" y2="64" stroke="#ff4d4f" stroke-wid
     return num(value) && value >= 0 && value <= 100 ? value : null;
   }
 
-  function positionValve({ type, actuator: head = 'manual', position, positionMissing, color = C.hot, dir, motorSide } = {}, angle = false) {
+  function positionValve({ type, actuator: head = 'manual', position, positionMissing, positionAssumed, color = C.hot, dir, motorSide } = {}, angle = false) {
     if (!VALVE_TYPES.includes(type)) type = angle ? 'globe' : 'ball';
     const pct = valvePosition(position), open = pct > 0, closed = pct === 0;
     const partial = pct > 0 && pct < 100;
@@ -316,9 +316,9 @@ ${pct === null ? '' : `<path d="M32.43 ${y - 3.4}H47.57A8.3 8.3 0 0 1 47.57 ${y 
 ${ball ? `<circle data-outline cx="63" cy="${stemY}" r="3" fill="#c3ccd8"/>` : ''}`;
     }
     let chip = '';
-    if (partial || control || (pct === null && positionMissing)) {
+    if (partial || control || ((pct === null || positionAssumed) && positionMissing)) {
       const [x, cy] = angle ? point(67.5, 16) : dir === 'down' ? [62.5, 73] : dir === 'up' ? [14.5, 71] : [67.5, 16];
-      const label = pct === null ? '–' : partial && pct < 1 ? '&lt;1' : partial && pct > 99 ? '&gt;99' : Math.round(pct);
+      const label = pct === null || positionAssumed ? '–' : partial && pct < 1 ? '&lt;1' : partial && pct > 99 ? '&gt;99' : Math.round(pct);
       chip = percentChip(x, cy, label);
     }
     // The box/dome are shifted just enough to stay inside the angle valve's viewBox.
