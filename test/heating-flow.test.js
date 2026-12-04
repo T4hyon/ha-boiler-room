@@ -351,6 +351,49 @@ test('drains draw from a connected supply only through an open path; pipe condit
   assert.deepEqual(run({ ...L, flow: 'manual' }, { open: 100, force: false }).on, [false, false]);
 });
 
+test('a drain cock without a signal keeps its drain closed; a sensed one opens it', () => {
+  const L = drawing([['mains', 'watersource'], ['Tank', 'tank'], ['tap', 'tap', { flow: '$draw' }],
+    ['rv', 'valve2', { open: '$relief' }], ['drain', 'drain']], [
+    ['mains.out', 'Tank.left@0.8', { kind: 'water' }], ['Tank.right@0.2', 'tap.in', { kind: 'hotwater' }],
+    ['Tank.bottom@0.5', 'rv.in'], ['rv.out', 'drain.in']]);
+  const unsensed = run(L, { draw: 0 }, { hasBinding: (slot) => slot === 'draw' });
+  assert.deepEqual(unsensed.on, [false, false, false, false]);
+  assert.match(unsensed.why(2), /blocked by valve rv \(assumed closed\)/);
+  assert.equal(unsensed.drawn('rv').open, false);
+  assert.equal(unsensed.drawn('drain').active, false);
+  assert.deepEqual(run(L, { draw: 6 }, { hasBinding: (slot) => slot === 'draw' }).on, [true, true, false, false]);
+  const opened = run(L, { draw: 0, relief: true });
+  assert.deepEqual(opened.on, [true, false, true, true]);
+  assert.match(opened.why(3), /^Flows: Mains → rv → Drain\.$/);
+  assert.equal(opened.drawn('drain').active, true);
+  assert.deepEqual(run(L, { draw: 0, relief: false }).on, [false, false, false, false]);
+  L.pipes[3].active = true;
+  assert.equal(run(L, { draw: 0 }, { hasBinding: (slot) => slot === 'draw' }).drawn('drain').active, true);
+});
+
+test('a relief drain on a heating loop with a fill line neither drives flow nor relabels the loop', () => {
+  const L = drawing([pump, ['B', 'boiler'], ['R', 'radiator'], ['mains', 'watersource'], ['fv', 'valve', { type: 'ball' }],
+    ['rv', 'valve2', { open: '$relief' }], ['drain', 'drain'], ['F', 'junction'], ['T', 'junction']], [
+    ['P1.out', 'F.port'], ['F.port', 'B.return'], ['B.flow', 'T.port'], ['T.port', 'R.in'], ['R.out', 'P1.in'],
+    ['mains.out', 'fv.in', { kind: 'water' }], ['fv.out', 'F.port'], ['T.port', 'rv.in'], ['rv.out', 'drain.in']]);
+  const unsensed = { hasBinding: (slot) => slot !== 'relief' };
+  assert.deepEqual(run(L, { running: false }, unsensed).on, Array(9).fill(false));
+  const pumped = run(L, { running: true }, unsensed);
+  assert.deepEqual(pumped.on, [true, true, true, true, true, false, false, false, false]);
+  assert.match(pumped.why(0), /^Flows: closed loop via pump P1/);
+  assert.match(pumped.why(5), /blocked by valve rv \(assumed closed\)/);
+  assert.equal(pumped.drawn('fv').position, true);
+  assert.deepEqual(run(L, { running: false, relief: true }).on, [false, true, true, false, false, true, true, true, true]);
+});
+
+test('a drain reached from a supply without any valve does not draw', () => {
+  const L = drawing([['mains', 'watersource'], ['filter', 'filter'], ['drain', 'drain']],
+    [['mains.out', 'filter.in', { kind: 'water' }], ['filter.out', 'drain.in']]);
+  const r = run(L);
+  assert.deepEqual(r.on, [false, false]);
+  assert.match(r.why(1), /no valve opens the path to Drain; a drain does not draw by itself/);
+});
+
 test('consumer activity requests water and a meter sets speed when there is no consumer rate', () => {
   const L = drawing([['mains', 'watersource'], ['meter', 'meter', { flow: '$rate' }],
     ['washer', 'consumer', { kind: 'washer', active: '$run', flow: '$draw' }]],

@@ -514,7 +514,7 @@ pipe in that pipe's colour; with a heating pipe they keep their own colours.
 | `meter` | `reading` (cumulative volume); optional `flow`, `today`, `month`, `error` and `scan`. `showToday` and `showMonth` independently enable the corresponding chips. |
 | `filter` | Inline water filter (e.g. a backwash filter). Optional `label` (under a horizontal filter, beside a vertical one), `active` (animates the pipe through it, like a check valve) and `status` (a dot: `ok`/`on` green, `warn` amber, `alarm`/`fault` red, or a colour). |
 | `pressurereducer` | Inline pressure reducer. Optional `pOut` is a fixed setting in bar (e.g. `3`) or a pressure sensor slot. Optional `pIn` is an inlet pressure slot. Configured values appear as **In** and **Out** chips in the panel's pressure unit, with a dash if the sensor is unavailable. This is a display only; it does not set or simulate the pressure. It animates while a pipe at `in` or `out` flows, without an `active` binding of its own. |
-| `drain` | Compact funnel at the end of a discharge pipe, e.g. from a valve's `out` (a drain cock, or a valve standing in for a relief valve) or from a junction. Connect the pipe to `in`. The drain animates when that pipe flows; it needs no binding of its own. |
+| `drain` | Compact funnel at the end of a discharge pipe, e.g. from a valve's `out` (a drain cock, or a valve standing in for a relief valve) or from a junction. Connect the pipe to `in`. The drain animates when that pipe flows; it needs no binding of its own. In [Automatic mode](#automatic-water-flow) it takes water only through a valve with a signal in front of it. |
 | `consumer` | `kind`: `toilet` (default), `dishwasher`, `washer` (washing machine), `shower`, `bathtub`, `basin` (washbasin or sink) or `garden` (outside tap). All optional: `active` (on/off, or a number such as a power sensor in W; above 0 = running), `flow` (L/min; above 0 also counts as running), `today` and `month` (water used, shown as chips like the meter's), `label` (defaults to the kind's name; `""` hides it). |
 
 A consumer animates while it runs and shows *Running*, or *Idle* when its `active` or `flow`
@@ -613,8 +613,10 @@ Test mode, click pumps and valves or change their test input values to try other
   uses A, and a mixer sits at 50 % and opens both branches. **Assume closed without a
   signal** (`props.assumeClosed: true`) changes that fallback: a two-way valve is closed,
   a three-way valve passes neither branch, and a mixer sits at 0 %: the B bypass stays
-  open rather than blocking both branches. On an automatic network the symbol shows
-  the assumed setting, but a missing percentage still reads `–%`. An assigned but
+  open rather than blocking both branches. A valve in front of a
+  [drain](#automatic-water-flow) always uses this closed fallback. On an automatic
+  network the symbol shows the assumed setting, but a missing percentage still reads
+  `–%`. An assigned but
   unavailable or invalid reading blocks the passage instead of using an assumption.
 - Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
   through; a heat exchanger's two sides stay separate. A tank's body ports share a
@@ -647,13 +649,16 @@ endpoint, the pipe stays idle.
   side-outlet well can also use its built-in `pumpOn`). A running well pump does not
   start water flow by itself; there must be demand. A fresh-water station (`hx`) passes
   cold water from `secondaryIn` to the hot network at `secondaryOut`, separately from
-  its heating side. When the cold inlet is not drawn, the secondary outlet acts as a
-  supply boundary for the hot network.
+  its heating side. When `secondaryIn` is not drawn, the station's hot side
+  (`secondaryOut`) is itself an always-available hot-water source.
 - **Demand:** A consumer draws when `flow` is positive, or when `active` says it is
   running without a measured flow. A tap draws when its `flow` is positive. A `drain`
-  accepts flow whenever it has an open path from a supply; add a shut-off upstream
-  if the discharge is normally closed. A meter, filter or pressure reducer passes
-  water without starting flow. Valves and check valves follow the same rules as in
+  never draws by itself: it takes water only when a valve in front of it (the first
+  valve on each path back from the drain, e.g. a drain cock or a valve standing in for
+  a relief valve) opens with a signal. Without a signal, such a valve is assumed closed.
+  A drain connected to a supply with no valve in between stays idle; a pipe's own
+  `active` can still force its discharge line on. A meter, filter or pressure reducer
+  passes water without starting flow. Valves and check valves follow the same rules as in
   heating. A domestic circulation loop can flow with its pump running even while
   no consumer draws; the cold supply branch stays idle unless there is demand.
 - **Animation:** Dots follow the direction from supply to demand, regardless of how a
