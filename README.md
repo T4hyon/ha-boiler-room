@@ -613,10 +613,10 @@ Test mode, click pumps and valves or change their test input values to try other
   uses A, and a mixer sits at 50 % and opens both branches. **Assume closed without a
   signal** (`props.assumeClosed: true`) changes that fallback: a two-way valve is closed,
   a three-way valve passes neither branch, and a mixer sits at 0 %: the B bypass stays
-  open rather than blocking both branches. A valve in front of a
-  [drain](#automatic-water-flow) always uses this closed fallback. On an automatic
-  network the symbol shows the assumed setting, but a missing percentage still reads
-  `–%`. An assigned but
+  open rather than blocking both branches. For routes to a
+  [drain](#automatic-water-flow), a valve in front of it is always closed without a
+  signal. On an automatic network the symbol shows the assumed setting, but a missing
+  percentage still reads `–%`. An assigned but
   unavailable or invalid reading blocks the passage instead of using an assumption.
 - Radiators, boilers, heat pumps, collectors, filters, meters and pressure reducers pass
   through; a heat exchanger's two sides stay separate. A tank's body ports share a
@@ -655,8 +655,10 @@ endpoint, the pipe stays idle.
   running without a measured flow. A tap draws when its `flow` is positive. A `drain`
   never draws by itself: it takes water only when a valve in front of it (the first
   valve on each path back from the drain, e.g. a drain cock or a valve standing in for
-  a relief valve) opens with a signal. Without a signal, such a valve is assumed closed.
-  A drain connected to a supply with no valve in between stays idle; a pipe's own
+  a relief valve) opens with a signal. Without a signal, such a valve counts as closed
+  for the drain only; taps, consumers and heating loops behind the same valve keep the
+  usual assumption. A valve that feeds nothing but drains is also drawn closed. A drain
+  connected to a supply with no valve in between stays idle; a pipe's own
   `active` can still force its discharge line on. A meter, filter or pressure reducer
   passes water without starting flow. Valves and check valves follow the same rules as in
   heating. A domestic circulation loop can flow with its pump running even while

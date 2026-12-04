@@ -92,15 +92,24 @@
     }
     // A drain never draws by itself: only a valve in front of it opens it. Its zone is what
     // it reaches without crossing a valve; a source there has nothing to open.
-    const drains = new Map(), drainValves = new Set();
+    const drains = new Map(), lone = new Set();
     for (const [ref, { c }] of ports) if (c.type === 'drain') {
-      const zone = new Set([ref]);
+      const zone = new Set([ref]), bounds = new Set();
       for (const node of zone) for (const e of incident.get(node) || []) {
-        if (e.setting) drainValves.add(e.id);
+        if (e.setting) bounds.add(e);
         else zone.add(e.a === node ? e.b : e.a);
       }
-      drains.set(ref, zone);
+      const front = new Set([...bounds].filter((e) => !zone.has(e.a) || !zone.has(e.b)));
+      drains.set(ref, { zone, front });
+      const shared = [...zone].some((node) => {
+        const type = ports.get(node)?.c.type;
+        return type !== 'drain' && (WATER_ENDPOINTS.has(type) || type === 'gate');
+      });
+      if (front.size === 1 && !shared) front.forEach((e) => lone.add(e));
     }
+    // A valve whose every passage is the only way into a zone of drains feeds nothing else.
+    const drainValves = new Set(passages.filter((e) => lone.has(e)).map(({ id }) => id)
+      .filter((id) => passages.every((e) => e.id !== id || lone.has(e))));
     // Heating pipes only opt in when they share a closed loop with a pump, even if it is stopped.
     const loopGroups = blocks([...edges.values(), ...passages]);
     const pumped = (edge) => loopGroups.get(edge)?.some((e) => e.type === 'pump');
@@ -112,7 +121,7 @@
   }
 
   // Keep the assumed position separate from sensor readings and legacy pipe demand.
-  // An unsensed valve in front of a drain counts as closed.
+  // An unsensed valve that feeds only drains is closed.
   function valveAssumptions(comps, { valves, drainValves }, hasBinding) {
     const assumed = new Map();
     for (const { c } of comps) {
@@ -378,7 +387,7 @@
   // Measure only animation speed; do not infer hydraulic rates or add up shared feeds.
   const waterSpeed = (rate) => Math.min(1, Math.max(0.15, rate / 15));
 
-  function solveWater(graph, passages, state, loops) {
+  function solveWater(graph, passages, state, loops, assumed) {
     const parts = new Map(passages.map((e, i) => [graph.passages[i], e]));
     const flows = new Map(loops.flows), reasons = new Map();
     graph.networks.forEach((network, n) => {
@@ -386,11 +395,21 @@
       const demand = sinks.filter((s) => s.drawing);
       const pipes = [...network.edges].filter((e) => e.pipe !== undefined);
       const edges = [...network.edges].map((e) => parts.get(e) || e);
-      const open = adjacency(edges);
-      const unopened = (source, sink) => graph.drains.get(sink.ref)?.has(source.ref);
+      const base = { edges, open: adjacency(edges) }, views = new Map();
+      // An unsensed valve in front of a drain counts as closed for routes to that drain only.
+      const view = (sink) => {
+        const drain = graph.drains.get(sink.ref);
+        if (!drain) return base;
+        if (!views.has(sink)) {
+          const own = [...network.edges].map((e) => drain.front.has(e) && assumed.has(e.id) ? valvePassage(e, null, true) : parts.get(e) || e);
+          views.set(sink, { edges: own, open: adjacency(own) });
+        }
+        return views.get(sink);
+      };
+      const unopened = (source, sink) => graph.drains.get(sink.ref)?.zone.has(source.ref);
       for (const source of sources) if (!source.blocked) for (const sink of demand) {
         if (unopened(source, sink)) continue;
-        const route = pathsThrough(open, source.ref, sink.ref, source.needsPump);
+        const route = pathsThrough(view(sink).open, source.ref, sink.ref, source.needsPump);
         const witnessed = new Set();
         for (const edge of pipes) {
           if (witnessed.has(edge)) continue;
@@ -407,14 +426,13 @@
           }
         }
       }
-      let relaxed;
       const possible = new Map();
       const blockedReason = (edge) => {
-        relaxed ??= adjacency(edges, true);
         for (const source of sources) for (const sink of demand) {
           if (!possible.has(source)) possible.set(source, new Map());
-          const routes = possible.get(source);
-          if (!routes.has(sink)) routes.set(sink, pathsThrough(relaxed, source.ref, sink.ref));
+          const routes = possible.get(source), v = view(sink);
+          v.relaxed ??= adjacency(v.edges, true);
+          if (!routes.has(sink)) routes.set(sink, pathsThrough(v.relaxed, source.ref, sink.ref));
           const route = routes.get(sink), steps = route(edge, 1) || route(edge, -1);
           if (!steps) continue;
           if (unopened(source, sink)) return `Idle: no valve opens the path to ${sink.label}; a drain does not draw by itself.`;
@@ -426,6 +444,7 @@
       };
       for (const edge of pipes) reasons.set(edge.pipe, () => {
         const loopReason = () => graph.loops.has(edge.pipe) ? loops.explain(edge.pipe) : null;
+        if (!waterKind(edge.kind) && graph.loops.has(edge.pipe)) return loopReason();
         if (!demand.length) return loopReason() || 'Idle: no consumer drawing.';
         if (!sources.length) return loopReason() || 'Idle: no water source connected.';
         return blockedReason(edge) || loopReason() || 'Idle: not on an open path from a source to a drawing consumer.';
@@ -455,7 +474,7 @@
     const key = JSON.stringify([passages.map((e) => [e.pass, e.speed, e.blocked]), [...assumed], water.map(({ sources, sinks, meters }) => [sources, sinks, [...meters]])]);
     if (key !== memo.key) {
       const loops = solveLoops(graph, passages);
-      memo.result = { ...solveWater(graph, passages, water, loops), assumed, circuit: graph.circuit, waterPorts: graph.waterPorts };
+      memo.result = { ...solveWater(graph, passages, water, loops, assumed), assumed, circuit: graph.circuit, waterPorts: graph.waterPorts };
       memo.key = key;
     }
     return memo.result;
