@@ -5,6 +5,8 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
 ### Added
 
 - Automatic heating flow: closed loops follow running pumps and open valves, with direction
