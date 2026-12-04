@@ -367,7 +367,13 @@
     }
     if (MEDIA_TYPES.includes(c.type) && media && media.has(c.id)) p.media = media.get(c.id);
     const live = livePorts?.get(c.id);
+    const waterAt = (name) => flow?.waterPorts.has(`${c.id}.${name}`);
     if (LIVE_PORT_TYPES.includes(c.type) && live) p.livePorts = [...live];
+    if ((c.type === 'watersource' && waterAt('out')) || (['filter', 'checkvalve'].includes(c.type) && (waterAt('in') || waterAt('out')))) {
+      p.active ??= !!live?.size;
+    }
+    if ((c.type === 'hx' && (waterAt('secondaryIn') || waterAt('secondaryOut'))) ||
+        (c.type === 'consumer' && (waterAt('in') || waterAt('hot'))) || (c.type === 'tap' && waterAt('in'))) p.livePorts = [...(live || [])];
     if (c.type === 'drain' || c.type === 'pressurereducer') {
       p.active = !!(live?.has('in') || (c.type === 'pressurereducer' && live?.has('out')));
     }
@@ -376,7 +382,8 @@
   }
   /** Geometry, text, label placement and flow assumptions are static, never bindings. */
   const staticProp = (c, key) => (c.type === 'tank' && (key === 'ports' || key === 'cornerRadius'))
-    || (c.type === 'watersource' && key === 'outlets') || c.type === 'text' || key === 'labelPos' || key === 'labelAt' || key === 'assumeClosed';
+    || (c.type === 'watersource' && key === 'outlets') || (c.type === 'gate' && key === 'waterRole')
+    || c.type === 'text' || key === 'labelPos' || key === 'labelAt' || key === 'assumeClosed';
   /** A text without a "more" slot is decoration: not clickable, no setup status. */
   const passive = (c) => c.type === 'text' && !c.more;
   /** Props of a component with bindings resolved, except static ones. */
@@ -589,7 +596,8 @@
   const TYPE_PROP_KIND = {
     boiler: { pelletLevel: 'percent', tFlue: 'temperature', burnPhase: 'state' },
     tap: { flow: 'number', t: 'temperature' },
-    watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary' },
+    watersource: { p: 'pressure', t: 'temperature', level: 'number', fill: 'percent', pumpOn: 'binary', open: 'valvePosition' },
+    gate: { flow: 'waterRate' },
     meter: { reading: 'waterVolume', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume', error: 'any', scan: 'any' },
     consumer: { active: 'running', flow: 'waterRate', today: 'waterVolume', month: 'waterVolume' },
     filter: { status: 'any' },
@@ -1421,14 +1429,17 @@ ${this._isAdmin ? (this._setup ? '<button class="pill primary" data-action="done
         p.position = position(c.props?.position);
         p.positionMissing = percentage && HC.valvePosition(p.position) === null;
       }
-      if (c.type === 'valve2' && c.props?.open !== undefined) p.open = position(c.props.open);
+      if (['valve2', 'watersource'].includes(c.type) && c.props?.open !== undefined) p.open = position(c.props.open);
       p.connected = [...(refs.get(c.id) || [])];
       if (c.type === 'consumer') { const raw = isObj(c.props) ? c.props : {}; this._waterProps(raw, p, ['flow', 'today', 'month'].filter((k) => raw[k] !== undefined)); }
       if (!LINK_TYPES.includes(c.type)) return p;
       const raw = isObj(c.props) ? c.props : {};
       p.target = this._view(raw.tab) ? this._viewTitle(raw.tab) : '';
       p.link = !!this._linkOf(c);
-      if (c.type === 'gate') p.unit = this._valueUnit(raw.value, p.unit);
+      if (c.type === 'gate') {
+        p.unit = this._valueUnit(raw.value, p.unit);
+        if (raw.waterRole === 'sink') this._waterProps(raw, p, ['flow']);
+      }
       if (c.type === 'tile' && Array.isArray(p.rows)) {
         p.rows = p.rows.map((row, k) => (isObj(row) && Array.isArray(raw.rows) && isObj(raw.rows[k]) ? { ...row, unit: this._valueUnit(raw.rows[k].value, row.unit) } : row));
       }

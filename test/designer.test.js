@@ -502,7 +502,7 @@ test('test mode clicks switch new parts with free values, and skip slots without
   const housing = ed.addComponent('housing', 0, 0);
   ed.setField(housing, 'more', 'notes');
   const t = new TestValues().sync(ed.doc);
-  assert.deepEqual(['tap_1_flow', 'mixer_1', 'vessel_1_pressure', 'regulator_1_power'].map((k) => t.val(k)), [3, 0, 1.5, 1500]);
+  assert.deepEqual(['tap_1_flow', 'mixer_1', 'vessel_1_pressure', 'regulator_1_power'].map((k) => t.val(k)), [0, 0, 1.5, 1500]);
   for (const id of ids) {
     const slot = t.controlSlot(ed.component(id));
     assert.ok(slot, `${id} is clickable`);

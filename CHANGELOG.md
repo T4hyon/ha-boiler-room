@@ -5,6 +5,24 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Automatic water flow follows open paths from mains, pumped wells or a fresh-water
+  station to drawing taps and consumers, and to drains opened by a valve with a signal.
+  A fresh-water station whose cold inlet is not drawn supplies its hot side by itself.
+  Check valves enforce direction and running circulation pumps drive closed return
+  loops. The designer explains the path or why it is idle. The Water demo uses
+  automatic flow; Manual drawings and explicit pipe overrides keep their behavior.
+
+### Changed
+
+- In Automatic drawings, domestic water pipes (and default-kind pipes connected to
+  water parts) no longer keep their manual conditions: they need a drawn supply or a
+  gate with **Automatic water flow** (`waterRole`) set. Consumer feeds no longer start
+  them, and valves on the path gate the computed flow; a pipe's own `active` overrides
+  it without two-port valve runs applying. A water gate without `waterRole` neither
+  supplies nor draws.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

@@ -562,10 +562,11 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
    * stub when a pipe is connected to `hot` (always, when connected is not given). media
    * (render-only) colours a stub like its attached domestic water pipe.
    */
-  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected, media } = {}) {
+  function consumer({ kind = 'toilet', dir = 'right', label, active, flow, today, month, connected, media, livePorts } = {}) {
     if (!CONSUMER_KINDS.includes(kind)) kind = 'toilet';
     if (!DIRECTIONS.includes(dir)) dir = 'right';
-    const run = consumerRunning({ active, flow }), feed = consumerFeeding({ active, flow });
+    const run = consumerRunning({ active, flow });
+    const feed = (port) => livePorts ? livePorts.includes(port) : consumerFeeding({ active, flow });
     const bound = [active, flow].filter((v) => v !== undefined);
     const status = run ? ['Running', C.ok] : bound.includes(null) ? ['–', C.muted] : bound.length ? ['Idle', '#8f9bab'] : null;
     const { bx, tx, ports } = consumerFrame(dir);
@@ -577,8 +578,8 @@ ${run ? `${FALL(56, 46, 66)}<ellipse cx="56" cy="70" rx="10" ry="2.5" fill="${WA
     if (today !== undefined) chips.push([volumeText('Today', today), C.ink]);
     if (month !== undefined) chips.push([volumeText('Month', month), C.ink]);
     return svg('0 0 200 120', `
-${waterStub(consumerStub(ports.in), feed, mediumAt(media, 'in', WATER))}
-${hot ? waterStub(consumerStub(ports.hot), feed, mediumAt(media, 'hot', C.hot)) : ''}
+${waterStub(consumerStub(ports.in), feed('in'), mediumAt(media, 'in', WATER))}
+${hot ? waterStub(consumerStub(ports.hot), feed('hot'), mediumAt(media, 'hot', C.hot)) : ''}
 <g transform="translate(${bx} 20)">
 <rect data-outline="body" width="80" height="80" rx="10" fill="#262d37" stroke="${run ? WATER : '#697787'}"/>
 <rect x="5" y="5" width="70" height="70" rx="7" fill="#161c24"/>
@@ -869,8 +870,10 @@ ${sens}${nozzles}`);
    * primary / secondary: flow active; tPin, tPout, tSin, tSout in °C. media (render-only)
    * colours a stub like its attached domestic water pipe instead of by temperature.
    */
-  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false, media } = {}) {
+  function hx({ primary = false, secondary = false, tPin = 60, tPout = 30, tSin = 12, tSout = 50, label = '', speedP = 1, speedS = 1, mirror = false, media, livePorts } = {}) {
     const g = uid('hx');
+    const inlet = livePorts ? livePorts.includes('secondaryIn') : secondary;
+    const outlet = livePorts ? livePorts.includes('secondaryOut') : secondary;
     // mirror: primary on the right, secondary on the left (ports mirrored at x = 130 - x)
     const plates = [];
     const n = 11;
@@ -890,12 +893,12 @@ ${on ? `<path class="hc-flow" style="--d:${(0.9 / Math.max(0.15, num(sp) ? sp : 
 <g${mirror ? ' transform="translate(130 0) scale(-1 1)"' : ''}>
 ${pipe('M0 35H36', tPin, primary, speedP, 'primaryIn')}
 ${pipe('M36 115H0', tPout, primary, speedP, 'primaryOut')}
-${pipe('M130 115H94', tSin, secondary, speedS, 'secondaryIn')}
-${pipe('M94 35H130', tSout, secondary, speedS, 'secondaryOut')}
+${pipe('M130 115H94', tSin, inlet, speedS, 'secondaryIn')}
+${pipe('M94 35H130', tSout, outlet, speedS, 'secondaryOut')}
 <rect x="33" y="17" width="68" height="118" rx="5" fill="#000" opacity=".35"/>
 <rect data-outline="body" x="30" y="14" width="68" height="118" rx="5" fill="#2a3039" stroke="#b5bfcc" stroke-opacity=".5"/>
 <rect x="30" y="14" width="68" height="8" rx="3" fill="url(#${g}b)"/><rect x="30" y="124" width="68" height="8" rx="3" fill="url(#${g}b)"/>
-<g opacity="${primary || secondary ? 1 : 0.6}">${plates.join('')}</g>
+<g opacity="${primary || inlet || outlet ? 1 : 0.6}">${plates.join('')}</g>
 <rect x="34" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="34" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 <rect x="87" y="31" width="7" height="8" rx="2" fill="#6b7480"/><rect x="87" y="111" width="7" height="8" rx="2" fill="#6b7480"/>
 </g>
@@ -1376,14 +1379,15 @@ ${label ? `<rect data-outline x="${labelAlign === 'right' ? w - tw - 14 : 14}" y
   // ---------- tap / consumer ----------
   /** faucet as end point of a hot-water line. flow in L/min (> 0 = open), t = water temp. Port [0,30] ([70,30] if mirror). */
   /** media (render-only): the inlet and stream take the colour of an attached domestic water pipe. */
-  function tap({ flow = null, t = null, mirror = false, media } = {}) {
-    const open = num(flow) && flow > 0.05;
+  function tap({ flow = null, t = null, mirror = false, media, livePorts } = {}) {
+    const open = num(flow) && flow > (livePorts ? 0 : 0.05);
+    const live = livePorts ? livePorts.includes('in') : open;
     const col = mediumAt(media, 'in', tempColor(t));
-    const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${open ? '' : ` opacity="${IDLE}"`}/>
+    const body = `<path data-outline d="M0 30H24" stroke="${col}" stroke-width="7"${live ? '' : ` opacity="${IDLE}"`}/>
 <rect data-outline="body" x="22" y="22" width="20" height="16" rx="4" fill="#9aa6b5" stroke="#d6dde6" stroke-opacity=".6"/>
 <path data-outline d="M32 22V14" stroke="#c3ccd8" stroke-width="3" stroke-linecap="round"/><path data-outline d="M32 14L${open ? 22 : 42} 11" stroke="#c3ccd8" stroke-width="3.2" stroke-linecap="round"/>
 <path data-outline d="M42 27H54Q61 27 61 34V38" fill="none" stroke="#c3ccd8" stroke-width="6" stroke-linecap="round"/>
-${open ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
+${open && live ? `<path class="hc-flow" style="--d:.35s" d="M61 41V62" stroke="${col}" stroke-width="3.2" stroke-dasharray="7 5" stroke-linecap="round"/>` : ''}`;
     const txt = open ? `${flow.toFixed(1)} L/min · ${ft(t)}` : 'closed';
     return svg('0 0 70 76', `
 <g${mirror ? ' transform="translate(70 0) scale(-1 1)"' : ''}>${body}</g>
@@ -1985,7 +1989,7 @@ ${rowSvg}`);
   root.HC = {
     UNITS, setUnits, ft, ftL, fpv, fmt: f, place, canScale, validScale, symbolScale, routeWithHops,
     MAX_WELL_OUTLETS, validWellOutlets,
-    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
+    C, WATER, HOT_WATER, CIRCULATION, PIPE_KINDS, mediumColor, openEnd, tempColor, pipePath, pump, valve3, mixer, valve2, valve, anglevalve, valvePosition, VALVE_TYPES, isPositionValve, watersource, checkvalve, filter, pressurereducer, drain, consumer, consumerRunning, consumerFeeding, CONSUMER_KINDS, CONSUMER_LABELS, HOT_KINDS, meter, meterTotal, tank, collector, radiator, boiler, BOILER_FUELS, heatpump, crossing, badge, pv, wire, vessel, gauge, hx, regulator, wireDemo, housing, text, TEXT_STYLES, TEXT_ALIGN, cssColor, isNone, tap, junction,
     gate, tile, fmtValue, statusColor, motorSides, vesselSides,
     LABEL_TYPES, LABEL_SIDES, partLabel, partLabelSvg, labelPose,
     ports, requiredPorts, resolvePort, drawnPort, portNames, portKey, portJoins, routePorts, tankDefaults, tankBody, tankCoilPoints, tankHeaterEdge, tankReading, tankConnection, pipeRefs, tankSideRefs, tankNozzle, TANK_SIDES,

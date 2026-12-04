@@ -1113,7 +1113,7 @@ ${ed.project ? field('title', 'text', L.title, (v) => ed.setDrawingTitle(did, v)
 ${field('width', 'num', L.width, (v) => ed.setLayout('width', v))}
 ${field('height', 'num', L.height, (v) => ed.setLayout('height', v))}
 ${field('Flow', 'enum', L.flow, (v) => ed.setLayout('flow', v ?? 'manual'), ['manual', 'automatic'], { manual: 'Manual', automatic: 'Automatic' })}
-<p class="help">Automatic flow finds closed heating loops through running pumps and open valves. Select a pipe to see why it does or does not flow.</p>
+<p class="help">Automatic flow finds pumped loops and open paths from water supplies to drawing consumers. Select a pipe to see why it flows or is idle.</p>
 <div class="acts">${action('Fit to content', () => { ed.fitToContent(20); zoomFit(); })}</div>
 ${clipboard ? `<div class="acts">${action(`Paste ${clipboard.components.length} copied part${clipboard.components.length > 1 ? 's' : ''} (Ctrl+V)`, pasteClip)}</div>` : ''}
 ${jsonEditor('Chips (quick-access buttons)', L.chips, (v) => ed.setLayout('chips', v))}
@@ -1148,7 +1148,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
   const valueProps = new Set(['display', 'sensorStyle', 'unit', 'showPct', 'showToday', 'showMonth', 'freshness', 'peak', 'maxPower', 'min', 'max', 'relief', 'scaleMax']);
   const styleProps = new Set(['color', 'cornerRadius', 'labelAlign', 'labelPos']);
   function componentPropertyTab(type, path, kind) {
-    if (connectionProps.has(path) || (type === 'gate' && path === 'kind')) return 'connections';
+    if (connectionProps.has(path) || (type === 'gate' && ['kind', 'waterRole'].includes(path))) return 'connections';
     if (styleProps.has(path) || (type === 'text' && path !== 'text')) return 'style';
     if (kind === 'bind' || kind === 'tab' || valueProps.has(path)) return 'values';
     return 'general';
@@ -1182,9 +1182,10 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
         }, spec);
         continue;
       }
-      if (source && !['label', 'active'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
+      if (source && !['label', 'active', 'open'].includes(path) && !({ mains: ['p', 't'], well: ['level', 'pumpOn'], cistern: ['fill'] }[sourceKind] || []).includes(path)) continue;
       if (well && path === 'pumpOn' && props.pumpOn == null) continue;
       if (cover && path === 'active') continue;
+      if (c.type === 'gate' && path === 'flow' && props.waterRole !== 'sink') continue;
       if (kind === 'valveType') {
         const t = D.valveTypeField(c);
         sections.general += field('type', 'enum', t.value, (v) => ed.setValveType(id, v), { opts: t.opts, def: t.def }, t.labels);
@@ -1195,10 +1196,12 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       const titles = { freshness: 'freshness (seconds; empty or 0 = off)', scan: 'scan (last-scan timestamp)',
         motorSide: 'Motor side', orientation: 'Orientation', portSide: 'Connection side', display: 'Display', cornerRadius: 'Corner radius',
         pumpOn: 'Legacy built-in pump', pelletLevel: 'Pellet level (%)', tFlue: 'Flue gas temperature', burnPhase: 'Burn phase',
-        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)', assumeClosed: 'Assume closed without a signal' };
+        pIn: 'Inlet pressure', pOut: 'Outlet pressure (bar or slot)', assumeClosed: 'Assume closed without a signal',
+        waterRole: 'Automatic water flow', ...(source ? { open: 'Supply open (optional)' } : {}) };
       const labels = path === 'display' && c.type === 'vessel'
         ? { 'analog-digital': 'Analog + digital', analog: 'Analog only', digital: 'Digital only', level: 'Digital + pressure level' }
-        : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS : undefined;
+        : path === 'kind' && c.type === 'gate' ? PIPE_KIND_LABELS
+        : path === 'waterRole' ? { source: 'Supply from another drawing', sink: 'Demand in another drawing' } : undefined;
       const o = c.type === 'tank' && path === 'sensorStyle' ? { opts: opt, def: D.defaultSensorStyle(props) } : opt;
       const value = ed.getProp(id, path);
       sections[componentPropertyTab(c.type, path, kind)] += kind === 'num'
@@ -1428,7 +1431,7 @@ ${jsonEditor('Slot labels', ed.doc.slots, (v) => ed.setLayout('slots', v))}
       return `<label class="k" for="in-${k}" title="${esc(s.key)} · ${esc(s.kind)}">${esc(s.key)}<small>${esc(s.kind)}</small></label>${input}`;
     });
     return `<h3>Test mode</h3>
-<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Select a pipe to see why it flows or is idle. Automatic mode finds closed heating loops; a pipe’s own <code>active</code> condition still wins. These test values are not exported.</p>
+<p class="help">Click pumps, valves, the boiler, a tap or a water consumer to switch them. Select a pipe to see why it flows or is idle. Automatic mode finds pumped loops and open paths from water sources to drawing consumers; a pipe’s own <code>active</code> condition still wins. These test values are not exported.</p>
 ${pipeExplanation ? `<p class="help"><b>Pipe ${selectedPipe()}</b> · ${esc(pipeExplanation)}</p>` : ''}
 <div class="acts">${action('Reset values', () => { test.values.clear(); test.sync(ed.doc); testRev++; })}${action('Back to editing', () => setMode('edit'))}</div>
 ${rows.length ? `<div class="tv">${rows.join('')}</div>` : '<p class="help">The layout has no <code>$slot</code> inputs yet.</p>'}`;

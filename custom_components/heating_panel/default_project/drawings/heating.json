@@ -394,15 +394,6 @@
      "$": "fw_pump_speed",
      "gt": 0
     },
-    "secondary": {
-     "any": [
-      {
-       "$": "fw_flow",
-       "gt": 0
-      },
-      "$pump_circ"
-     ]
-    },
     "tPin": "$buffer_top",
     "tPout": "$fw_return",
     "tSin": "$fw_cold",
@@ -501,7 +492,8 @@
     "label": "Cold water",
     "t": "$fw_cold",
     "kind": "water",
-    "dir": "right"
+    "dir": "right",
+    "waterRole": "source"
    }
   }
  ],
@@ -769,55 +761,32 @@
      430
     ]
    ],
-   "kind": "hotwater",
-   "active": {
-    "any": [
-     {
-      "$": "fw_flow",
-      "gt": 0
-     },
-     "$pump_circ"
-    ]
-   }
+   "kind": "hotwater"
   },
   {
    "from": "tee_fw_hot.port",
    "to": "tap.in",
-   "kind": "hotwater",
-   "active": {
-    "$": "fw_flow",
-    "gt": 0
-   }
+   "kind": "hotwater"
   },
   {
    "from": "tee_fw_hot.port",
    "to": "pump_circ.in",
-   "kind": "circulation",
-   "active": "$pump_circ"
+   "kind": "circulation"
   },
   {
    "from": "pump_circ.out",
    "to": "tee_fw_cold.port",
-   "kind": "circulation",
-   "active": "$pump_circ"
+   "kind": "circulation"
   },
   {
    "from": "gate_mains.port",
    "to": "tee_fw_cold.port",
-   "kind": "water",
-   "active": {
-    "$": "fw_flow",
-    "gt": 0
-   }
+   "kind": "water"
   },
   {
    "from": "tee_fw_cold.port",
    "to": "fws.secondaryIn",
-   "kind": "water",
-   "active": {
-    "$": "fw_flow",
-    "gt": 0
-   }
+   "kind": "water"
   }
  ],
  "chips": [

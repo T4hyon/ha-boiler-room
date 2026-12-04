@@ -4,6 +4,7 @@ const test = require('node:test');
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => true };
 require('../src/components.js');
+require('../src/heating-flow.js');
 require('../src/panel-core.js');
 require('../src/designer-model.js');
 require('../src/sim.js');
@@ -106,11 +107,14 @@ test('the demo well feeds a separate pump part from its cover outlet', () => {
   assert.equal(pump.type, 'pump');
   assert.deepEqual(Lib.prepareDrawing(water).warnings, []);
   const { pipes } = Lib.prepareDrawing(water);
-  for (const flow of [0, 4.2]) {
-    const { livePorts } = Lib.pipeStates(pipes, new Map(), (v) => Lib.resolveBinding(v, (k) => (k === 'water_well_flow' ? flow : 0)));
-    const p = Lib.drawProps(well, Lib.resolveProps(well, () => null), { livePorts });
-    assert.deepEqual(liveNozzles(HC.watersource(p)), flow ? [60] : []);
-    assert.equal(Lib.resolveBinding(pump.props.on, (k) => (k === 'water_well_flow' ? flow : 0)), flow > 0);
+  for (const rate of [0, 4.2]) {
+    const val = (k) => ({ water_well_flow: rate, water_well_open: true, water_cold_flow: 4.2 })[k] ?? 0;
+    const comps = water.components.map((c) => ({ c, p: Lib.resolveProps(c, val) }));
+    const flow = Lib.automaticFlow(water, pipes, comps);
+    const { livePorts } = Lib.pipeStates(pipes, new Map(), (v) => Lib.resolveBinding(v, val), Lib.consumerFeeds(comps), flow);
+    const p = Lib.drawProps(well, Lib.resolveProps(well, val), { livePorts, flow });
+    assert.deepEqual(liveNozzles(HC.watersource(p)), rate ? [60] : []);
+    assert.equal(Lib.resolveBinding(pump.props.on, val), rate > 0);
   }
 });
 
