@@ -5,6 +5,8 @@ All notable changes to Heating Panel are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-04
+
 ### Added
 
 - Automatic water flow follows open paths from mains, pumped wells or a fresh-water
